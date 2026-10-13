@@ -53,7 +53,7 @@ startup. It does not replace the normal `codex` command.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENT_IDLE_MINUTES` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
-| `AGENT_IDLE_SHELLSAVER` | `true` | Use Shellsaver; `false` uses a static idle message. |
+| `AGENT_IDLE_SHELLSAVER` | `true` | Use Shellsaver; `no`, `No`, `false`, `FALSE`, or `0` uses a static idle message. |
 | `AGENT_IDLE_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
 | `AGENT_IDLE_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
 | `AGENT_IDLE_BIN` | Installed plugin's `target/release/agent-idle` | Optional helper executable override. |

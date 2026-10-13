@@ -48,11 +48,10 @@ impl Config {
                     }
                 }
                 Some("--shellsaver") => {
-                    config.shellsaver = match value.to_str() {
-                        Some("true") => true,
-                        Some("false") => false,
-                        _ => return Err("shellsaver must be true or false".into()),
-                    }
+                    config.shellsaver = !matches!(
+                        value.to_str(),
+                        Some("no" | "No" | "false" | "FALSE" | "0")
+                    )
                 }
                 Some("--scene") => match value.to_str() {
                     Some(scene @ ("aquarium" | "logo" | "hermit" | "party")) => {
@@ -78,6 +77,15 @@ mod tests {
                 .to_vec(),
         )
     }
+    fn shellsaver(value: &str) -> bool {
+        Config::parse(
+            ["--shellsaver", value, "--", "codex"]
+                .map(Into::into)
+                .to_vec(),
+        )
+        .unwrap()
+        .shellsaver
+    }
     #[test]
     fn timers_are_finite_nonnegative_durations() {
         assert_eq!(parse("0").unwrap().timeout, Duration::ZERO);
@@ -95,5 +103,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.args[1], "/tmp/a b;$(false)");
+    }
+    #[test]
+    fn shellsaver_defaults_true_and_falsy_values_disable() {
+        assert!(Config::parse(["--", "codex"].map(Into::into).to_vec()).unwrap().shellsaver);
+        for value in ["true", "yes", "1", "anything-else"] {
+            assert!(shellsaver(value), "{value}");
+        }
+        for value in ["no", "No", "false", "FALSE", "0"] {
+            assert!(!shellsaver(value), "{value}");
+        }
     }
 }
