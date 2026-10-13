@@ -1,0 +1,161 @@
+# agent-idle
+
+Close an idle Codex terminal client and resume its saved conversation with a
+keypress. One small Rust supervisor stays alive per managed terminal session.
+Codex's shared server remains running.
+
+## Try it
+
+From the `agent-idle/` repository root:
+
+```zsh
+cargo build --release --manifest-path Cargo.toml
+source "$PWD/agent-idle.plugin.zsh"
+AGENT_IDLE_MINUTES=15
+AGENT_IDLE_SHELLSAVER=false
+agent-idle codex
+```
+
+To use the downloaded Shellsaver implementation:
+
+```zsh
+AGENT_IDLE_SHELLSAVER=true
+AGENT_IDLE_SHELLSAVER_ROOT="$PWD/../ohmyzsh"
+AGENT_IDLE_SCENE=aquarium
+agent-idle codex
+```
+
+The supervisor waits until Codex is idle and the conversation is saved. After
+the configured period without keyboard input, it requests a normal client exit.
+A keypress resumes the exact session ID. The wake key is consumed. Ctrl-C at
+the idle screen exits the supervisor. Unsent text may be discarded.
+
+**A new empty conversation cannot hibernate until its first turn is saved.**
+Codex assigns an ID before it can resume that conversation. The supervisor
+keeps the client open until it sees a completed turn or an existing saved
+conversation. It does not submit a prompt on your behalf.
+
+## Oh My Zsh installation
+
+Build the release binary first. Link this directory into your custom plugins
+directory, using its absolute path:
+
+```zsh
+ln -s /absolute/path/to/agent-idle "${ZSH_CUSTOM:-$ZSH/custom}/plugins/agent-idle"
+```
+
+Add `agent-idle` to the existing `plugins=(...)` list in `.zshrc`. Start a new
+shell. The plugin does not compile software or start a supervisor during shell
+startup. It does not replace the normal `codex` command.
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_IDLE_MINUTES` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
+| `AGENT_IDLE_SHELLSAVER` | `true` | Use Shellsaver; `false` uses a static idle message. |
+| `AGENT_IDLE_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
+| `AGENT_IDLE_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
+| `AGENT_IDLE_BIN` | Installed plugin's `target/release/agent-idle` | Optional helper executable override. |
+
+Missing or failed Shellsaver falls back to the static message. Settings apply
+when a managed session starts. Nothing edits your shell or Codex configuration.
+
+Examples:
+
+```zsh
+agent-idle codex -m gpt-5.6-luna
+agent-idle codex -C /path/to/project
+agent-idle codex resume SESSION_ID
+```
+
+## Compatibility and limits
+
+Verified on Linux with Zsh 5.9 and Codex CLI/shared server 0.162.1. Rust is needed
+to build; the installed executable needs no Rust runtime or Python interpreter.
+The optional Shellsaver needs Zsh and its normal terminal capabilities.
+
+The Codex driver uses a private local WebSocket proxy to observe the structured
+messages between the TUI and the shared server. Protocol payloads are not logged
+or retained as terminal history. The proxy directory is private to your user and
+is removed on normal cleanup. The server starts through Codex's normal daemon
+command if it is not already running. The driver reads the effective configuration
+and forwards its selected named permission profile explicitly. An explicit `-s`
+sandbox option takes precedence. No configuration file is edited.
+
+Codex connects through its explicit remote transport, even though the server is
+local. That mode differs from normal local-daemon mode for some configuration
+features. The first version accepts interactive launches, explicit `resume`,
+`-C`, `-m`, `-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and individual
+`-i` attachments. Initial prompts and attachments are not replayed on wake.
+Custom profiles, `-c`, worktrees, additional workspace roots, externally supplied
+remote targets, ambiguous launch forms, and noninteractive subcommands are
+rejected. This prevents silently ignoring launch settings that need more
+compatibility work. A configuration preflight also rejects multiple explicit
+workspace roots. Named permission profiles are preserved through their profile
+IDs, so the server applies their filesystem and network settings.
+
+Active turns, approvals, input requests, observed descendant work, and running
+commands prevent hibernation. Unknown state also prevents it. Side chats and
+subagent navigation disable automatic hibernation when root selection becomes
+ambiguous. If a background command's exit is not observable, the supervisor
+keeps the client open. Existing running clients are not adopted. Terminal focus
+and terminal reconnection are outside the first version.
+
+Hidden feature threads, such as title generation, block hibernation while they
+work. They do not replace the saved conversation or inherit broader permissions.
+Codex's normal folder-trust prompt still applies. Complete it yourself before
+using a new directory; this plugin does not change trust settings.
+
+The supervisor exits after deliberate client exit or unexpected failure. A failed
+graceful exit does not trigger an automatic restart. Error cleanup closes only
+the owned TUI process group and restores the terminal where possible; the
+shared server is never stopped. SIGKILL cannot run terminal cleanup.
+
+## Extending it
+
+`src/adapter/mod.rs` defines `AgentDriver` for launch/service behavior and
+`AgentAdapter` for state, session selection, exit input, and resume arguments.
+`src/adapter/codex.rs` contains the Codex-specific commands and protocol rules.
+Register another driver in the factory and add its state adapter. An agent with
+a different event transport also needs a transport implementation. Terminal
+handling, idle timing, Shellsaver, and wake behavior remain common.
+
+## Verification
+
+```sh
+cargo test --manifest-path Cargo.toml
+cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
+cargo fmt --manifest-path Cargo.toml --check
+zsh -n agent-idle.plugin.zsh
+zsh tests/plugin.zsh
+python3 tests/pty_harness.py
+```
+
+Python is used only by the integration-test fixtures. They use the standard
+library and a fake Codex service. Shellsaver tests require an Oh My Zsh checkout
+with `tools/shellsaver.zsh` at `../ohmyzsh/`; it is not vendored in this repository.
+Run commands from the repository root.
+
+Live verification is explicit. This command creates a test conversation and
+sends one minimal turn using `gpt-5.6-luna`:
+
+```sh
+python3 tests/live_codex.py
+```
+
+To verify an already saved test conversation without another model request:
+
+```sh
+python3 tests/live_codex.py --resume SESSION_ID
+```
+
+Use `--cwd /already/trusted/directory` when the test's current directory is not
+trusted. The test does not accept folder-trust prompts automatically.
+
+`--debug` adds state-only diagnostics; `--turn` requests another minimal turn.
+`--shellsaver` tests the real Shellsaver wake path; `--minutes .05` uses a
+three-second idle timer for a saved-session test.
+`AGENT_IDLE_DEBUG=1` enables the same diagnostics when launching the helper.
+The [verification report](docs/verification/agent-idle.md) records actual
+memory and CPU observations rather than an assumed footprint.

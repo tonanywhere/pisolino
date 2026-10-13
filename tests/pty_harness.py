@@ -1,0 +1,315 @@
+import fcntl
+import json
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import socket
+import struct
+import subprocess
+import tempfile
+import termios
+import threading
+import time
+import unittest
+
+import ws
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / 'target/release/agent-idle'
+
+
+class Daemon:
+    def __init__(self, root):
+        self.path = root / 'app-server-control/app-server-control.sock'
+        self.path.parent.mkdir()
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(str(self.path))
+        self.listener.listen()
+        self.closed = False
+        self.config = {}
+        self.selected_permissions = []
+        self.config_directories = []
+        self.config_delay = 0
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while not self.closed:
+            try:
+                stream, _ = self.listener.accept()
+            except OSError:
+                break
+            threading.Thread(target=self.serve, args=(stream,), daemon=True).start()
+
+    def serve(self, stream):
+        lock = threading.Lock()
+        def send(message, opcode=1):
+            with lock:
+                ws.send(stream, message, opcode=opcode)
+        try:
+            ws.accept(stream)
+            while True:
+                opcode, payload = ws.receive(stream)
+                if opcode == 8:
+                    send(b'', 8)
+                    return
+                if opcode == 9:
+                    send(payload, 10)
+                    continue
+                message = json.loads(payload)
+                method = message.get('method')
+                if method == 'initialize':
+                    send({'id': message['id'], 'result': {}})
+                elif method == 'config/read':
+                    self.config_directories.append(message['params']['cwd'])
+                    time.sleep(self.config_delay)
+                    send({'id': message['id'], 'result': {'config': self.config}})
+                elif method in ('thread/start', 'thread/resume'):
+                    self.selected_permissions.append((message['params'].get('permissions'), message['params'].get('sandbox')))
+                    target = message['params'].get('threadId', 'fixture-session')
+                    send({'id': message['id'], 'result': {'cwd': str(ROOT), 'thread': {'id': target, 'path': str(ROOT / 'Cargo.toml'), 'status': {'type': 'idle'}}}})
+                elif method == 'turn/start':
+                    target = message['params']['threadId']
+                    send({'id': message['id'], 'result': {}})
+                    send({'method': 'thread/status/changed', 'params': {'threadId': target, 'status': {'type': 'active', 'activeFlags': []}}})
+                    def complete():
+                        time.sleep(1.4)
+                        try:
+                            send({'method': 'thread/status/changed', 'params': {'threadId': target, 'status': {'type': 'idle'}}})
+                        except OSError:
+                            pass
+                    threading.Thread(target=complete, daemon=True).start()
+        except (EOFError, OSError):
+            pass
+        finally:
+            stream.close()
+
+    def close(self):
+        self.closed = True
+        self.listener.close()
+
+
+class TerminalSession:
+    def __init__(self, env, minutes='.01', extra=(), agent_args=()):
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
+        self.saved = termios.tcgetattr(slave)
+        self.slave = slave
+        def setup_terminal():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        self.process = subprocess.Popen([str(BINARY), '--minutes', minutes, '--shellsaver', 'false',
+                                         *extra, '--', 'codex', *agent_args], stdin=slave, stdout=slave, stderr=slave,
+                                        env=env, preexec_fn=setup_terminal)
+        self.output = bytearray()
+        self.offset = 0
+
+    def read(self, duration=.05):
+        if select.select([self.master], [], [], duration)[0]:
+            try:
+                self.output.extend(os.read(self.master, 65536))
+            except OSError:
+                pass
+
+    def wait(self, marker, seconds=8):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.read()
+            if marker in self.output[self.offset:]:
+                self.offset = len(self.output)
+                return
+            if self.process.poll() is not None:
+                break
+        raise AssertionError(f'missing {marker!r}; exit={self.process.poll()}, output={bytes(self.output[-2000:])!r}')
+
+    def send(self, data):
+        os.write(self.master, data)
+
+    def finish(self):
+        self.process.wait(timeout=8)
+        assert self.process.returncode == 0, bytes(self.output[-2000:])
+        assert termios.tcgetattr(self.slave) == self.saved
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGTERM)
+            self.process.wait(timeout=8)
+        os.close(self.master)
+        os.close(self.slave)
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix='agent-idle-test-')
+        root = Path(self.directory.name)
+        self.daemon = Daemon(root)
+        self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
+                    'PATH': str(ROOT / 'tests/fake-bin') + ':' + os.environ['PATH']}
+        self.sessions = []
+
+    def session(self, **kwargs):
+        session = TerminalSession(self.env, **kwargs)
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        return session
+
+    def tearDown(self):
+        for session in self.sessions:
+            session.close()
+        self.daemon.close()
+        self.directory.cleanup()
+
+    def test_two_cycles_release_client_and_preserve_exact_resume_id(self):
+        session = self.session()
+        for _ in range(2):
+            session.wait(b'Codex client closed')
+            self.assertEqual(Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().strip(), '')
+            session.send(b'\x1b[A')
+            session.wait(b'READY fixture-session')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_busy_work_and_recent_input_prevent_early_hibernation(self):
+        session = self.session()
+        session.send(b'B')
+        for _ in range(20):
+            session.read(.05)
+        self.assertNotIn(b'Codex client closed', session.output)
+        session.wait(b'Codex client closed')
+
+    def test_selection_change_resumes_new_target(self):
+        session = self.session()
+        session.send(b'N')
+        session.wait(b'CHANGED fixture-second')
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-second')
+
+    def test_zero_timer_and_large_output_then_explicit_exit(self):
+        session = self.session(minutes='0')
+        session.send(b'L')
+        session.wait(b'END-LARGE')
+        self.assertGreater(len(session.output), 1024 * 1024)
+        self.assertNotIn(b'Codex client closed', session.output)
+        session.send(b'Q')
+        session.finish()
+
+    def test_draft_does_not_prevent_hibernation_and_other_supervisor_survives(self):
+        first = self.session()
+        second = self.session(minutes='0')
+        first.send(b'unsent draft')
+        first.wait(b'ECHO:unsent draft')
+        first.wait(b'Codex client closed')
+        first.send(b'\x03')
+        first.finish()
+        second.send(b'still here')
+        second.wait(b'ECHO:still here')
+        second.send(b'Q')
+        second.finish()
+
+    def test_graceful_exit_failure_never_resumes(self):
+        self.env['FAKE_IGNORE_EXIT'] = '1'
+        session = self.session()
+        deadline = time.monotonic() + 9
+        while session.process.poll() is None and time.monotonic() < deadline:
+            session.read()
+        self.assertEqual(session.process.returncode, 1)
+        self.assertNotIn(b'Codex client closed', session.output)
+        self.assertIn(b'did not exit normally', session.output)
+
+    def test_resize_reaches_the_agent_pty(self):
+        session = self.session(minutes='0')
+        fcntl.ioctl(session.slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 90, 0, 0))
+        session.process.send_signal(signal.SIGWINCH)
+        time.sleep(.05)
+        session.send(b'W')
+        session.wait(b'SIZE 30 90')
+        session.send(b'Q')
+        session.finish()
+
+    def test_failed_resume_reports_manual_command_without_restart(self):
+        self.env['FAKE_FAIL_RESUME'] = '1'
+        session = self.session()
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'Resume manually:')
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'fixture-session', session.output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+
+    def test_terminal_disconnect_reaps_owned_client(self):
+        session = self.session(minutes='0')
+        children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
+        os.close(session.master)
+        session.master = os.open(os.devnull, os.O_RDONLY)
+        session.process.wait(timeout=8)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_missing_shellsaver_falls_back_to_static_screen(self):
+        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
+        session.wait(b'Codex client closed')
+        self.assertIn(b'Shellsaver unavailable', session.output)
+        session.send(b'\x03')
+        session.finish()
+
+    def test_real_shellsaver_wakes_and_ctrl_c_exits_cleanly(self):
+        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(ROOT.parent / 'ohmyzsh')))
+        session.wait(b'\x1b[?1049h')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        session.wait(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_shellsaver_wake_survives_signals_during_resume_configuration(self):
+        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(ROOT.parent / 'ohmyzsh')))
+        session.wait(b'\x1b[?1049h')
+        self.daemon.config_delay = .3
+        session.send(b'x')
+        deadline = time.monotonic() + 4
+        while len(self.daemon.config_directories) < 2 and time.monotonic() < deadline:
+            session.read(.01)
+        self.assertEqual(len(self.daemon.config_directories), 2)
+        session.process.send_signal(signal.SIGCHLD)
+        session.wait(b'READY fixture-session')
+        self.assertNotIn(b'Interrupted system call', session.output)
+        session.wait(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_supervisor_signal_restores_terminal_and_reaps_client(self):
+        session = self.session(minutes='0')
+        children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
+        session.process.send_signal(signal.SIGTERM)
+        session.process.wait(timeout=8)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_named_permissions_are_forwarded_without_legacy_sandbox_override(self):
+        self.daemon.config = {'default_permissions': 'custom'}
+        session = self.session()
+        session.wait(b'Codex client closed')
+        self.assertEqual(self.daemon.selected_permissions[0], ('custom', None))
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        self.assertEqual(self.daemon.selected_permissions[1], ('custom', None))
+        self.assertEqual(self.daemon.config_directories[-1], str(ROOT))
+
+    def test_multiple_workspace_roots_are_rejected_before_launch(self):
+        self.daemon.config = {'workspace_roots': ['/tmp/a', '/tmp/b']}
+        session = TerminalSession(self.env)
+        self.sessions.append(session)
+        deadline = time.monotonic() + 5
+        while session.process.poll() is None and time.monotonic() < deadline:
+            session.read()
+        session.read()
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'multiple workspace roots', session.output)
+        self.assertNotIn(b'READY', session.output)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

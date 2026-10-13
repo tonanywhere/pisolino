@@ -1,0 +1,18 @@
+[package]
+name = "agent-idle"
+version = "0.1.0"
+edition = "2021"
+description = "Hibernate idle terminal agents and resume their saved conversations"
+license = "MIT"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+tempfile = "3"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
