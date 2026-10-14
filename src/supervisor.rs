@@ -137,8 +137,6 @@ fn run_client(
     let mut buffer = [0u8; 16384];
     let mut exiting: Option<Instant> = None;
     let mut next_exit = Instant::now();
-    let mut previous = None;
-    let mut warned = false;
     let debug = std::env::var_os("AGENT_IDLE_DEBUG").is_some();
     let mut last_diagnostics = String::new();
     let mut disconnected_at: Option<Instant> = None;
@@ -181,15 +179,6 @@ fn run_client(
                 eprintln!("\r\nagent-idle debug: {diagnostics}\r");
                 last_diagnostics = diagnostics;
             }
-        }
-        let selected = adapter
-            .resume_target()
-            .map(|target| target.session_id.clone());
-        if selected != previous {
-            if let Some(id) = &selected {
-                eprintln!("\r\nagent-idle: managing session {id}\r");
-            }
-            previous = selected;
         }
         if let Some(status) = client.child.try_wait()? {
             let mut drained = false;
@@ -312,16 +301,6 @@ fn run_client(
         {
             exiting = Some(Instant::now());
             next_exit = Instant::now();
-        }
-        if !warned
-            && proxy.is_some()
-            && adapter.resume_target().is_some()
-            && adapter.state() == crate::adapter::AgentState::Unknown
-        {
-            eprintln!(
-                "\r\nagent-idle: state unknown; hibernation disabled until idle is confirmed\r"
-            );
-            warned = true;
         }
     }
 }

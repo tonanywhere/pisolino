@@ -155,9 +155,9 @@ python3 tests/live_codex.py --resume SESSION_ID
 Use `--cwd /already/trusted/directory` when the test's current directory is not
 trusted. The test does not accept folder-trust prompts automatically.
 
-`--debug` adds state-only diagnostics; `--turn` requests another minimal turn.
-`--shellsaver` tests the real Shellsaver wake path; `--minutes .05` uses a
-three-second idle timer for a saved-session test.
-`AGENT_IDLE_DEBUG=1` enables the same diagnostics when launching the helper.
+The live test always enables state-only diagnostics to track the session ID;
+`--turn` requests another minimal turn. `--shellsaver` tests the real Shellsaver
+wake path; `--minutes .05` uses a three-second idle timer for a saved-session
+test. `AGENT_IDLE_DEBUG=1` enables the same diagnostics for a manual helper run.
 The [verification report](docs/verification/agent-idle.md) records actual
 memory and CPU observations rather than an assumed footprint.

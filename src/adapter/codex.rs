@@ -305,8 +305,13 @@ impl Codex {
         self.fault = true;
     }
     pub fn diagnostics(&self) -> String {
+        let target = self
+            .target
+            .as_ref()
+            .map(|target| target.session_id.as_str())
+            .unwrap_or("");
         format!(
-            "state={:?} saved={} selections={} requests={} commands={} threads={:?} profile={:?} network={:?} roots={} fault={}",
+            "state={:?} saved={} selections={} requests={} commands={} threads={:?} profile={:?} network={:?} roots={} target={} fault={}",
             self.state(),
             self.persisted,
             self.selections,
@@ -316,6 +321,7 @@ impl Codex {
             self.effective_permissions,
             self.network_access,
             self.workspace_count,
+            target,
             self.fault
         )
     }
