@@ -46,35 +46,67 @@ def connect(path):
     return stream
 
 
-def send(stream, payload, masked=False, opcode=1):
+def send(stream, payload, masked=False, opcode=1, fin=True):
     if not isinstance(payload, bytes):
         payload = json.dumps(payload).encode()
     n = len(payload)
     bit = 128 if masked else 0
+    first = (128 if fin else 0) | opcode
     if n < 126:
-        prefix = bytes([128 | opcode, bit | n])
+        prefix = bytes([first, bit | n])
     elif n < 65536:
-        prefix = bytes([128 | opcode, bit | 126]) + struct.pack('!H', n)
+        prefix = bytes([first, bit | 126]) + struct.pack('!H', n)
     else:
-        prefix = bytes([128 | opcode, bit | 127]) + struct.pack('!Q', n)
+        prefix = bytes([first, bit | 127]) + struct.pack('!Q', n)
     if masked:
         mask = os.urandom(4)
         prefix += mask
         payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
     stream.sendall(prefix + payload)
+def send_fragmented(stream, payload, chunk_size=65536, masked=False, ping_every=0):
+    if not isinstance(payload, bytes):
+        payload = json.dumps(payload).encode()
+    chunks = range(0, len(payload), chunk_size)
+    for index, start in enumerate(chunks):
+        end = min(start + chunk_size, len(payload))
+        opcode = 1 if index == 0 else 0
+        send(stream, payload[start:end], masked=masked, opcode=opcode,
+             fin=end == len(payload))
+        if ping_every and end < len(payload) and (index + 1) % ping_every == 0:
+            send(stream, b'fixture-ping', masked=masked, opcode=9)
 
 
-def receive(stream):
-    first, second = exact(stream, 2)
-    n = second & 127
-    if n == 126:
-        n = struct.unpack('!H', exact(stream, 2))[0]
-    elif n == 127:
-        n = struct.unpack('!Q', exact(stream, 8))[0]
-    if n > 4 * 1024 * 1024:
-        raise ValueError('fixture frame too large')
-    mask = exact(stream, 4) if second & 128 else None
-    payload = exact(stream, n)
-    if mask:
-        payload = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
-    return first & 15, payload
+
+def receive(stream, max_frame=4 * 1024 * 1024, mask_pong=False):
+    payload = bytearray()
+    expected = None
+    while True:
+        first, second = exact(stream, 2)
+        fin = bool(first & 128)
+        opcode = first & 15
+        n = second & 127
+        if n == 126:
+            n = struct.unpack('!H', exact(stream, 2))[0]
+        elif n == 127:
+            n = struct.unpack('!Q', exact(stream, 8))[0]
+        if n > max_frame:
+            raise ValueError('fixture frame too large')
+        mask = exact(stream, 4) if second & 128 else None
+        chunk = exact(stream, n)
+        if mask:
+            chunk = bytes(byte ^ mask[i % 4] for i, byte in enumerate(chunk))
+        if opcode in (8, 9, 10):
+            if opcode == 9:
+                send(stream, chunk, masked=mask_pong, opcode=10)
+            if expected is None:
+                return opcode, chunk
+            continue
+        if expected is None:
+            expected = opcode
+        elif opcode != 0:
+            raise ValueError('fixture fragmented frame opcode')
+        payload.extend(chunk)
+        if len(payload) > max_frame:
+            raise ValueError('fixture frame too large')
+        if fin:
+            return expected, bytes(payload)
