@@ -13,7 +13,7 @@ cargo build --release --manifest-path Cargo.toml
 source "$PWD/agent-idle.plugin.zsh"
 AGENT_IDLE_MINUTES=15
 AGENT_IDLE_SHELLSAVER=false
-agent-idle codex
+codex
 ```
 
 To use the downloaded Shellsaver implementation:
@@ -22,7 +22,7 @@ To use the downloaded Shellsaver implementation:
 AGENT_IDLE_SHELLSAVER=true
 AGENT_IDLE_SHELLSAVER_ROOT="$PWD/../ohmyzsh"
 AGENT_IDLE_SCENE=aquarium
-agent-idle codex
+codex
 ```
 
 The supervisor waits until Codex is idle and the conversation is saved. After
@@ -46,7 +46,9 @@ ln -s /absolute/path/to/agent-idle "${ZSH_CUSTOM:-$ZSH/custom}/plugins/agent-idl
 
 Add `agent-idle` to the existing `plugins=(...)` list in `.zshrc`. Start a new
 shell. The plugin does not compile software or start a supervisor during shell
-startup. It does not replace the normal `codex` command.
+startup. It wraps the `codex` command: interactive launches are supervised, and
+non-interactive commands such as `codex login` and `codex --version` pass
+through to the real `codex` unchanged.
 
 ## Settings
 
@@ -64,9 +66,9 @@ when a managed session starts. Nothing edits your shell or Codex configuration.
 Examples:
 
 ```zsh
-agent-idle codex -m gpt-5.6-luna
-agent-idle codex -C /path/to/project
-agent-idle codex resume SESSION_ID
+codex -m gpt-5.6-luna
+codex -C /path/to/project
+codex resume SESSION_ID
 ```
 
 ## Compatibility and limits

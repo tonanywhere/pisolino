@@ -48,10 +48,8 @@ impl Config {
                     }
                 }
                 Some("--shellsaver") => {
-                    config.shellsaver = !matches!(
-                        value.to_str(),
-                        Some("no" | "No" | "false" | "FALSE" | "0")
-                    )
+                    config.shellsaver =
+                        !matches!(value.to_str(), Some("no" | "No" | "false" | "FALSE" | "0"))
                 }
                 Some("--scene") => match value.to_str() {
                     Some(scene @ ("aquarium" | "logo" | "hermit" | "party")) => {
@@ -106,7 +104,11 @@ mod tests {
     }
     #[test]
     fn shellsaver_defaults_true_and_falsy_values_disable() {
-        assert!(Config::parse(["--", "codex"].map(Into::into).to_vec()).unwrap().shellsaver);
+        assert!(
+            Config::parse(["--", "codex"].map(Into::into).to_vec())
+                .unwrap()
+                .shellsaver
+        );
         for value in ["true", "yes", "1", "anything-else"] {
             assert!(shellsaver(value), "{value}");
         }

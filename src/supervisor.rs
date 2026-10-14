@@ -45,6 +45,13 @@ pub fn run(mut config: Config) -> Result<()> {
     let agent_args = std::mem::take(&mut config.args);
     let mut driver = adapter::driver(&config.agent, &agent_args)?;
     drop(agent_args);
+    if let Some(args) = driver.passthrough_args() {
+        let status = std::process::Command::new(driver.program())
+            .args(args)
+            .status()
+            .map_err(|error| format!("could not run {}: {error}", driver.program()))?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     let mut args = driver.initial_args();
