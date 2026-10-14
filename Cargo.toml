@@ -1,5 +1,5 @@
 [package]
-name = "agent-idle"
+name = "pisolino"
 version = "0.1.0"
 edition = "2021"
 description = "Hibernate idle terminal agents and resume their saved conversations"

@@ -17,11 +17,11 @@ import unittest
 import ws
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / 'target/release/agent-idle'
+BINARY = ROOT / 'target/release/pisolino'
 
 
 def shellsaver_root():
-    configured = os.environ.get('AGENT_IDLE_SHELLSAVER_ROOT') or os.environ.get('ZSH')
+    configured = os.environ.get('PISOLINO_SHELLSAVER_ROOT') or os.environ.get('ZSH')
     candidates = ([Path(configured).expanduser()] if configured else
                   [ROOT.parent / 'ohmyzsh', Path.home() / '.oh-my-zsh'])
     for root in candidates:
@@ -29,7 +29,7 @@ def shellsaver_root():
             return root
     searched = ', '.join(str(root) for root in candidates)
     raise FileNotFoundError(
-        f'Shellsaver not found in: {searched}. Set AGENT_IDLE_SHELLSAVER_ROOT '
+        f'Shellsaver not found in: {searched}. Set PISOLINO_SHELLSAVER_ROOT '
         'to an Oh My Zsh directory containing tools/shellsaver.zsh.')
 
 
@@ -154,7 +154,7 @@ class TerminalSession:
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix='agent-idle-test-')
+        self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',

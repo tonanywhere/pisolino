@@ -2,8 +2,8 @@
 
 ## Project Structure & Module Organization
 
-`agent-idle` supervises idle Codex clients and resumes saved conversations.
-`agent-idle.plugin.zsh` provides the `codex` shell wrapper.
+`pisolino` supervises idle Codex clients and resumes saved conversations.
+`pisolino.plugin.zsh` provides the `codex` shell wrapper.
 
 - `src/adapter/`: agent-specific launch, configuration, and protocol handling.
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
@@ -16,7 +16,7 @@
 
 ## External integrations
 
-- Shell: Zsh wrapper in `agent-idle.plugin.zsh`. Shellsaver comes from an Oh My
+- Shell: Zsh wrapper in `pisolino.plugin.zsh`. Shellsaver comes from an Oh My
   Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
 - Adapter: Codex only, in `src/adapter/codex.rs`; upstream:
   <https://github.com/openai/codex>. Verified against CLI/shared server
@@ -31,12 +31,12 @@ cargo build --release              # Build the executable used by Python tests.
 cargo test                         # Run Rust unit and integration tests.
 cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
-zsh -n agent-idle.plugin.zsh        # Check plugin syntax.
+zsh -n pisolino.plugin.zsh        # Check plugin syntax.
 zsh tests/plugin.zsh               # Verify wrapper arguments and errors.
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
 ```
 
-For manual use, source `agent-idle.plugin.zsh` in Zsh, then run `codex`.
+For manual use, source `pisolino.plugin.zsh` in Zsh, then run `codex`.
 
 ## Coding Style & Naming Conventions
 
@@ -52,15 +52,15 @@ expected behavior. Cover protocol and lifecycle regressions, including terminal
 restoration and owned-process cleanup.
 
 Build the release binary before running PTY tests. Set
-`AGENT_IDLE_SHELLSAVER_ROOT` to a directory containing `tools/shellsaver.zsh` if
+`PISOLINO_SHELLSAVER_ROOT` to a directory containing `tools/shellsaver.zsh` if
 automatic discovery fails. Use fake fixtures for routine verification. Run live
 Codex tests only with explicit authorization; they can create model requests.
 
 For manual end-to-end verification, source the wrapper in Zsh and launch
-`codex`. `agent-idle` cannot hibernate a new empty conversation: Codex must
+`pisolino` cannot hibernate a new empty conversation: Codex must
 complete its first response and save a resumable turn. Wait for that response
 before testing the idle timeout, hibernation, or wake/resume path. Set
-`AGENT_IDLE_MINUTES=0` when testing wrapper startup without hibernation.
+`PISOLINO_MINUTES=0` when testing wrapper startup without hibernation.
 
 ## Commit & Pull Request Guidelines
 

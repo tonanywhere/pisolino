@@ -13,7 +13,7 @@ import pty_harness
 import ws
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = ROOT / 'target/release/agent-idle'
+BINARY = ROOT / 'target/release/pisolino'
 SOCKET_RELATIVE = 'app-server-control/app-server-control.sock'
 CATALOG_COUNT = 33_000
 CATALOG_BYTES = 13_992_054
@@ -263,7 +263,7 @@ def wait_for_marker_count(session, marker, count, seconds, start=0):
         f'exit={session.process.poll()}, output={bytes(session.output[-2000:])!r}')
 
 def state_diagnostics(output, start=0):
-    marker = b'agent-idle debug: state='
+    marker = b'pisolino debug: state='
     states = []
     for line in bytes(output[start:]).splitlines():
         position = line.find(marker)
@@ -323,7 +323,7 @@ def run():
         history_metrics() if options.history else (0, ''))
     output_length, output_digest = (
         command_output_metrics() if options.command_output else (0, ''))
-    with tempfile.TemporaryDirectory(prefix='agent-idle-memory-') as name:
+    with tempfile.TemporaryDirectory(prefix='pisolino-memory-') as name:
         root = Path(name)
         daemon = CatalogDaemon(
             root, payload, options.repeat, options.fragmented, options.history,
@@ -335,7 +335,7 @@ def run():
             'HOME': str(root),
             'TERM': 'xterm-256color',
             'PATH': str(ROOT / 'tests/fake-bin') + ':' + os.environ['PATH'],
-            'AGENT_IDLE_DEBUG': '1',
+            'PISOLINO_DEBUG': '1',
             'FAKE_MAX_FRAME': str(FRAME_LIMIT),
             'FAKE_EXPECT_CATALOG_BYTES': str(len(payload)),
             'FAKE_EXPECT_CATALOG_SHA256': digest,

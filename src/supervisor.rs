@@ -137,7 +137,7 @@ fn run_client(
     let mut buffer = [0u8; 16384];
     let mut exiting: Option<Instant> = None;
     let mut next_exit = Instant::now();
-    let debug = std::env::var_os("AGENT_IDLE_DEBUG").is_some();
+    let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
     let mut last_diagnostics = String::new();
     let mut disconnected_at: Option<Instant> = None;
     loop {
@@ -170,7 +170,7 @@ fn run_client(
         if debug {
             let diagnostics = adapter.diagnostics();
             if diagnostics != last_diagnostics {
-                eprintln!("\r\nagent-idle debug: {diagnostics}\r");
+                eprintln!("\r\npisolino debug: {diagnostics}\r");
                 last_diagnostics = diagnostics;
             }
         }
@@ -318,7 +318,7 @@ fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str
                 .stderr(Stdio::inherit())
                 .spawn();
             let Ok(ref mut child) = child else {
-                eprintln!("agent-idle: could not launch Shellsaver; using static idle screen");
+                eprintln!("pisolino: could not launch Shellsaver; using static idle screen");
                 return static_wake(signals, terminal, label);
             };
             loop {
@@ -356,13 +356,13 @@ fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str
                 }
             }
         }
-        eprintln!("agent-idle: Shellsaver unavailable; using static idle screen");
+        eprintln!("pisolino: Shellsaver unavailable; using static idle screen");
     }
     static_wake(signals, terminal, label)
 }
 
 fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
-    println!("\r\nagent-idle: {label} client closed. Press any key to resume; Ctrl-C exits.");
+    println!("\r\npisolino: {label} client closed. Press any key to resume; Ctrl-C exits.");
     io::stdout().flush()?;
     terminal.raw()?;
     let mut bytes = [0u8; 4096];

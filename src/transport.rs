@@ -35,7 +35,7 @@ pub struct Endpoint {
 
 impl Endpoint {
     pub fn new() -> Result<Self> {
-        let directory = tempfile::Builder::new().prefix("agent-idle-").tempdir()?;
+        let directory = tempfile::Builder::new().prefix("pisolino-").tempdir()?;
         let path = directory.path().join("rpc.sock");
         let listener = UnixListener::bind(&path)?;
         listener.set_nonblocking(true)?;

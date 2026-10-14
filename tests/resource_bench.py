@@ -50,7 +50,7 @@ home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
 upstream = home / 'app-server-control/app-server-control.sock'
 observer = ws.connect(str(upstream))
 daemon_pid = struct.unpack('3i', observer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
-ws.send(observer, {'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'agent-idle-bench', 'version': '0.1'}}}, masked=True)
+ws.send(observer, {'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'pisolino-bench', 'version': '0.1'}}}, masked=True)
 ws.receive(observer)
 ws.send(observer, {'method': 'initialized'}, masked=True)
 ws.send(observer, {'id': 2, 'method': 'thread/list', 'params': {'cwd': options.cwd,

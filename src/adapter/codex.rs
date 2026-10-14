@@ -246,7 +246,7 @@ fn check_configuration(
     rpc(
         1,
         "initialize",
-        serde_json::json!({"clientInfo": {"name": "agent-idle", "version": env!("CARGO_PKG_VERSION")}}),
+        serde_json::json!({"clientInfo": {"name": "pisolino", "version": env!("CARGO_PKG_VERSION")}}),
     )?;
     let response = rpc(
         2,
