@@ -2,6 +2,7 @@
 
 if (( $# > 0 )) && [[ $1 == --minutes ]]; then
   printf '%s\0' "$@" > "$AGENT_IDLE_TEST_RECORD"
+  print -rn -- "${HERDR_AGENT-}" > "$AGENT_IDLE_TEST_AGENT"
   exit 0
 fi
 
@@ -14,6 +15,8 @@ temporary_dir="$(mktemp -d)"
 trap 'command rm -rf -- "$temporary_dir"' EXIT
 
 export AGENT_IDLE_TEST_RECORD="$temporary_dir/actual"
+export AGENT_IDLE_TEST_AGENT="$temporary_dir/agent"
+unset HERDR_ENV HERDR_AGENT
 export AGENT_IDLE_BIN="$0"
 export ZSH="$temporary_dir/zsh root"
 export AGENT_IDLE_MINUTES='7 minutes'
@@ -33,6 +36,14 @@ if ! command cmp -s "$temporary_dir/expected" "$AGENT_IDLE_TEST_RECORD"; then
   print -u2 -- 'agent-idle test failed: helper arguments did not match'
   exit 1
 fi
+export HERDR_ENV=1
+codex -m 'two words'
+agent_hint="$(<"$AGENT_IDLE_TEST_AGENT")"
+if [[ "$agent_hint" != codex ]]; then
+  print -u2 -- "agent-idle test failed: Herdr agent hint was $agent_hint"
+  exit 1
+fi
+unset HERDR_ENV
 
 unset AGENT_IDLE_BIN
 typeset -g _AGENT_IDLE_PLUGIN_DIR="$temporary_dir/no helper"

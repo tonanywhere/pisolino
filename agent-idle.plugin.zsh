@@ -14,5 +14,5 @@ function codex() {
     arguments+=(--zsh-root "$shellsaver_root")
   fi
 
-  command "$binary" "${arguments[@]}" -- codex "$@"
+  HERDR_AGENT=codex command "$binary" "${arguments[@]}" -- codex "$@"
 }
