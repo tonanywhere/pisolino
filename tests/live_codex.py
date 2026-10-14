@@ -7,7 +7,7 @@ import re
 import sys
 import time
 
-from pty_harness import TerminalSession
+from pty_harness import TerminalSession, shellsaver_root
 
 
 def memory(pid):
@@ -40,7 +40,7 @@ os.environ['AGENT_IDLE_DEBUG'] = '1'
 args = (('resume', options.resume) if options.resume else ()) + ('--no-alt-screen', '-m', 'gpt-5.6-luna', '-C', options.cwd)
 if not options.resume or options.turn:
     args += ('Reply with exactly OK. Do not inspect files or use tools.',)
-extra = ('--shellsaver', 'true', '--zsh-root', str(Path(__file__).resolve().parents[2] / 'ohmyzsh')) if options.shellsaver else ()
+extra = ('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
 session = TerminalSession({**os.environ, 'TERM': 'xterm-256color'}, minutes=options.minutes, extra=extra, agent_args=args)
 marker = b'\x1b[?1049h' if options.shellsaver else b'Codex client closed'
 
