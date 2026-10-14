@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,10 +8,32 @@ import fcntl
 import struct
 import sys
 import termios
+import time
 import tty
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ws
+
+FRAME_LIMIT = int(os.environ.get('FAKE_MAX_FRAME', 4 * 1024 * 1024))
+LARGE_FIELD_BYTES = 2 * 1024 * 1024
+LARGE_ATTACHMENT = 'A' * LARGE_FIELD_BYTES
+LARGE_INITIAL_TEXT = 'T' * LARGE_FIELD_BYTES
+HISTORY_CONTENT = 'history-' + ('x' * 240)
+EXPECTED_UNKNOWN = {
+    'field': ['preserve', 7],
+    'nested': {'marker': 'keep-this'},
+}
+EXPECTED_REORDER_UNKNOWN = {'attachments': ['keep', 3]}
+EXPECTED_CATALOG_BYTES = os.environ.get('FAKE_EXPECT_CATALOG_BYTES')
+EXPECTED_CATALOG_SHA256 = os.environ.get('FAKE_EXPECT_CATALOG_SHA256')
+EXPECTED_CATALOG_COUNT = int(os.environ.get('FAKE_EXPECT_CATALOG_COUNT', '0'))
+EXPECT_HISTORY = bool(os.environ.get('FAKE_EXPECT_HISTORY'))
+EXPECTED_HISTORY_LENGTH = os.environ.get('FAKE_EXPECT_HISTORY_LENGTH')
+EXPECTED_HISTORY_SHA256 = os.environ.get('FAKE_EXPECT_HISTORY_SHA256')
+EXPECT_COMMAND = bool(os.environ.get('FAKE_EXPECT_COMMAND'))
+EXPECTED_OUTPUT_LENGTH = os.environ.get('FAKE_EXPECT_OUTPUT_LENGTH')
+EXPECTED_OUTPUT_SHA256 = os.environ.get('FAKE_EXPECT_OUTPUT_SHA256')
+EXPECTED_TARGET = os.environ.get('FAKE_EXPECT_TARGET')
 
 args = sys.argv[1:]
 if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
@@ -18,15 +41,74 @@ if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
 path = args[args.index('--remote') + 1].removeprefix('unix://')
 stream = ws.connect(path)
 ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-ws.receive(stream)
+ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
 ws.send(stream, {'method': 'initialized'}, masked=True)
 target = args[1] if args and args[0] == 'resume' else 'fixture-session'
-ws.send(stream, {'id': 2, 'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
-                 'params': {'threadId': target}}, masked=True)
+if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
+    raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
+params = {'threadId': target}
+if os.environ.get('FAKE_ATTACHMENTS'):
+    params.update({
+        'attachments': [{'name': 'fixture', 'bytes': LARGE_ATTACHMENT}],
+        'input': [{'type': 'text', 'text': LARGE_INITIAL_TEXT}],
+        'permissions': None,
+        'sandbox': 'read-only',
+        'unknown': EXPECTED_UNKNOWN,
+    })
+request = {'id': 2,
+           'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
+           'params': params}
+if os.environ.get('FAKE_REORDER'):
+    request = {'unknown': EXPECTED_REORDER_UNKNOWN,
+               'params': params, 'method': request['method'], 'id': 2}
+ws.send(stream, request, masked=True)
+catalog_count = 0
+command_seen = not EXPECT_COMMAND
+response_seen = False
 while True:
-    opcode, payload = ws.receive(stream)
+    opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+    if opcode in (9, 10):
+        continue
     message = json.loads(payload)
+    if message.get('method') == 'synthetic/catalog':
+        if (EXPECTED_CATALOG_BYTES is not None and
+                len(payload) != int(EXPECTED_CATALOG_BYTES)):
+            raise AssertionError(f'catalog byte length {len(payload)}')
+        if (EXPECTED_CATALOG_SHA256 is not None and
+                hashlib.sha256(payload).hexdigest() != EXPECTED_CATALOG_SHA256):
+            raise AssertionError('catalog payload changed in transit')
+        catalog_count += 1
+        os.write(1, b'CATALOG_OK\r\n')
+    if message.get('method') == 'item/completed':
+        completed = message.get('params', {})
+        item = completed.get('item', {})
+        if EXPECT_COMMAND and item.get('type') == 'commandExecution':
+            output = item.get('aggregatedOutput')
+            if completed.get('threadId') != target:
+                raise AssertionError('command target changed')
+            if item.get('status') != 'completed' or item.get('exitCode') != 0:
+                raise AssertionError('command completion changed')
+            if (not isinstance(output, str) or
+                    len(output) != int(EXPECTED_OUTPUT_LENGTH) or
+                    hashlib.sha256(output.encode()).hexdigest() != EXPECTED_OUTPUT_SHA256):
+                raise AssertionError('command output changed')
+            command_seen = True
+            os.write(1, b'COMMAND_OK\r\n')
     if message.get('id') == 2:
+        result = message.get('result', {})
+        thread = result.get('thread', {})
+        if thread.get('id') != target:
+            raise AssertionError('thread target changed')
+        if EXPECT_HISTORY:
+            turns = thread.get('turns')
+            if not isinstance(turns, list) or not turns:
+                raise AssertionError('thread history digest changed')
+            value = json.dumps(turns).encode()
+            if (len(value) != int(EXPECTED_HISTORY_LENGTH) or
+                    hashlib.sha256(value).hexdigest() != EXPECTED_HISTORY_SHA256):
+                raise AssertionError('thread history digest changed')
+        response_seen = True
+    if response_seen and command_seen and catalog_count >= EXPECTED_CATALOG_COUNT:
         break
 saved = termios.tcgetattr(0)
 tty.setraw(0)
@@ -36,9 +118,21 @@ try:
     while True:
         readable, _, _ = select.select([0, stream], [], [])
         if stream in readable:
-            opcode, payload = ws.receive(stream)
+            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
             if opcode == 8:
                 break
+            if opcode in (9, 10):
+                continue
+            if opcode == 1:
+                message = json.loads(payload)
+                if message.get('method') == 'synthetic/catalog':
+                    if (EXPECTED_CATALOG_BYTES is not None and
+                            len(payload) != int(EXPECTED_CATALOG_BYTES)):
+                        raise AssertionError(f'catalog byte length {len(payload)}')
+                    if (EXPECTED_CATALOG_SHA256 is not None and
+                            __import__('hashlib').sha256(payload).hexdigest() != EXPECTED_CATALOG_SHA256):
+                        raise AssertionError('catalog payload changed in transit')
+                    os.write(1, b'CATALOG_OK\r\n')
         if 0 in readable:
             data = os.read(0, 65536)
             if not data:
@@ -62,6 +156,11 @@ try:
             elif data == b'W':
                 rows, columns, _, _ = struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, b'\0' * 8))
                 os.write(1, f'SIZE {rows} {columns}\r\n'.encode())
+            elif data == b'S':
+                ws.send(stream, {'id': 5, 'method': 'synthetic/request',
+                                 'params': {}}, masked=True)
+                if os.environ.get('FAKE_STALL_READER'):
+                    time.sleep(1)
             elif data == b'Q':
                 ws.send(stream, b'', masked=True, opcode=8)
                 break
