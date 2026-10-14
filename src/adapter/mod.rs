@@ -36,6 +36,9 @@ pub trait AgentDriver {
     fn upstream(&self) -> &std::path::Path;
     fn prepare(&mut self, args: &[OsString]) -> crate::Result<()>;
     fn new_adapter(&self) -> Box<dyn AgentAdapter>;
+    fn passthrough_args(&self) -> Option<&[OsString]> {
+        None
+    }
 }
 
 pub fn driver(name: &str, args: &[OsString]) -> crate::Result<Box<dyn AgentDriver>> {

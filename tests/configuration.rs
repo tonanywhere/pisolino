@@ -10,7 +10,6 @@ fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
         vec!["--add-dir", "/tmp"],
         vec!["--worktree"],
         vec!["resume"],
-        vec!["exec"],
         vec!["--last"],
         vec!["-m"],
     ] {
@@ -29,6 +28,7 @@ fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
     .map(Into::into)
     .to_vec();
     let launch = Launch::parse(&args).unwrap();
+    assert!(!launch.passthrough);
     assert!(launch.persistent.is_empty());
     assert_eq!(
         launch.initial,
@@ -39,6 +39,31 @@ fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
             std::env::current_dir().unwrap().into_os_string()
         ]
     );
+}
+
+#[test]
+fn non_interactive_commands_pass_through() {
+    for args in [
+        vec!["exec"],
+        vec!["login"],
+        vec!["--version"],
+        vec!["--help"],
+    ] {
+        let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
+        assert!(launch.passthrough);
+    }
+}
+
+#[test]
+fn interactive_launches_are_supervised_not_passthrough() {
+    for args in [
+        vec![],
+        vec!["-m", "gpt-5.6-luna"],
+        vec!["resume", "abc-123"],
+    ] {
+        let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
+        assert!(!launch.passthrough);
+    }
 }
 
 #[test]

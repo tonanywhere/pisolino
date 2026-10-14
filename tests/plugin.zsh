@@ -21,7 +21,7 @@ export AGENT_IDLE_SHELLSAVER=false
 export AGENT_IDLE_SCENE='quiet room'
 
 source "$plugin"
-agent-idle codex -m 'two words' 'semi; $HOME `tick`'
+codex -m 'two words' 'semi; $HOME `tick`'
 
 printf '%s\0' \
   --minutes '7 minutes' \
@@ -37,7 +37,7 @@ fi
 unset AGENT_IDLE_BIN
 typeset -g _AGENT_IDLE_PLUGIN_DIR="$temporary_dir/no helper"
 error_file="$temporary_dir/missing-helper-error"
-if agent-idle > /dev/null 2> "$error_file"; then
+if codex > /dev/null 2> "$error_file"; then
   print -u2 -- 'agent-idle test failed: missing helper returned success'
   exit 1
 else

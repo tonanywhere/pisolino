@@ -7,11 +7,45 @@ use std::{
     path::PathBuf,
 };
 
+const NON_INTERACTIVE: &[&str] = &[
+    "exec",
+    "review",
+    "fork",
+    "login",
+    "logout",
+    "app-server",
+    "agents",
+    "queue",
+    "delete",
+    "archive",
+    "completion",
+    "features",
+    "update",
+    "mcp",
+    "plugin",
+    "doctor",
+    "cloud",
+    "sandbox",
+    "debug",
+    "apply",
+    "help",
+    "unarchive",
+    "migrate-rollouts",
+    "remote-control",
+    "exec-server",
+    "--version",
+    "-V",
+    "--help",
+    "-h",
+];
+
 #[derive(Debug)]
 pub struct Launch {
     pub initial: Vec<OsString>,
     pub persistent: Vec<OsString>,
     pub cwd: PathBuf,
+    pub raw: Vec<OsString>,
+    pub passthrough: bool,
 }
 
 pub struct Driver {
@@ -81,10 +115,28 @@ impl AgentDriver for Driver {
         adapter.permissions = self.permissions.clone();
         Box::new(adapter)
     }
+    fn passthrough_args(&self) -> Option<&[OsString]> {
+        self.launch
+            .passthrough
+            .then_some(self.launch.raw.as_slice())
+    }
 }
 
 impl Launch {
     pub fn parse(args: &[OsString]) -> Result<Self> {
+        if args
+            .first()
+            .and_then(|arg| arg.to_str())
+            .is_some_and(|arg| NON_INTERACTIVE.contains(&arg))
+        {
+            return Ok(Self {
+                initial: Vec::new(),
+                persistent: Vec::new(),
+                cwd: std::env::current_dir()?,
+                raw: args.to_vec(),
+                passthrough: true,
+            });
+        }
         let mut persistent = Vec::new();
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;
@@ -118,7 +170,7 @@ impl Launch {
                 }
                 arg if arg.starts_with('-') => return Err(format!("unsupported Codex option {arg}; custom profiles, -c, private servers and worktrees require additional compatibility checks").into()),
                 _ if !positional && index + 1 == args.len() => {
-                    if ["exec", "review", "fork", "login", "logout", "app-server", "agents", "queue", "delete", "archive", "completion", "features", "update", "mcp", "plugin", "doctor", "cloud", "sandbox", "debug", "apply", "help", "unarchive", "migrate-rollouts", "remote-control", "exec-server"].contains(&arg) {
+                    if NON_INTERACTIVE.contains(&arg) {
                         return Err("only interactive Codex and explicit resume are supported".into());
                     }
                     positional = true; index += 1;
@@ -141,6 +193,8 @@ impl Launch {
             initial,
             persistent,
             cwd,
+            raw: args.to_vec(),
+            passthrough: false,
         })
     }
 }

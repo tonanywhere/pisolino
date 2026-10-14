@@ -1,6 +1,6 @@
 typeset -g _AGENT_IDLE_PLUGIN_DIR="${${(%):-%N}:A:h}"
 
-function agent-idle() {
+function codex() {
   local binary="${AGENT_IDLE_BIN:-${_AGENT_IDLE_PLUGIN_DIR}/target/release/agent-idle}"
   if [[ ! -x "$binary" ]]; then
     print -u2 -- "agent-idle: helper is missing or not executable: $binary"
@@ -14,5 +14,5 @@ function agent-idle() {
     arguments+=(--zsh-root "$shellsaver_root")
   fi
 
-  command "$binary" "${arguments[@]}" -- "$@"
+  command "$binary" "${arguments[@]}" -- codex "$@"
 }
