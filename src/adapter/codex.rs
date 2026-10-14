@@ -139,6 +139,15 @@ impl Launch {
                 passthrough: true,
             });
         }
+        if args.len() == 1 && args[0] == "resume" {
+            return Ok(Self {
+                initial: Vec::new(),
+                persistent: Vec::new(),
+                cwd: std::env::current_dir()?,
+                raw: args.to_vec(),
+                passthrough: true,
+            });
+        }
         let mut persistent = Vec::new();
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;

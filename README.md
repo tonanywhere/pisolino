@@ -46,8 +46,9 @@ ln -s /absolute/path/to/pisolino "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 
 Add `pisolino` to the existing `plugins=(...)` list in `.zshrc`. Start a new
 shell. The plugin does not compile software or start a supervisor during shell
-startup. It wraps the `codex` command: interactive launches are supervised, and
-non-interactive commands such as `codex login` and `codex --version` pass
+startup. It wraps the `codex` command: interactive launches are supervised,
+except bare `codex resume`, which uses Codex's native picker unchanged.
+Non-interactive commands such as `codex login` and `codex --version` pass
 through to the real `codex` unchanged.
 
 ## Settings
@@ -89,9 +90,10 @@ sandbox option takes precedence. No configuration file is edited.
 
 Codex connects through its explicit remote transport, even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
-features. The first version accepts interactive launches, including the
-interactive `resume` picker, explicit `resume SESSION_ID`, `-C`, `-m`, `-s`,
-`-a`, `--no-alt-screen`, `--approve-for-me`, and individual `-i` attachments.
+features. The first version accepts interactive launches, including `-C`, `-m`,
+`-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and individual `-i`
+attachments. Bare `resume` uses Codex's native passthrough picker; explicit
+`resume SESSION_ID` remains supervised.
 Custom profiles, `-c`, worktrees, additional workspace roots, externally supplied
 remote targets, ambiguous launch forms, and noninteractive subcommands are
 rejected. This prevents silently ignoring launch settings that need more
