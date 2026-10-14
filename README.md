@@ -147,6 +147,35 @@ AGENT_IDLE_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 Run commands from the repository root. Build the release binary before running
 the Python verification scripts with `cargo build --release`.
 
+After a large protocol payload finishes and pending output drains, the release
+supervisor is measured in decimal MB (1 MB = 1,000,000 bytes) from Linux `/proc`.
+The sustained target is at most 5 MB settled RSS; transient peak can still match a
+legitimate buffered payload. Details and matched sample numbers are in
+[docs/verification/2026-10-14-memory-performance-audit.md](docs/verification/2026-10-14-memory-performance-audit.md).
+
+Release memory harness (fake daemon/client; no live model calls):
+
+```sh
+cargo build --release
+python3 tests/memory_harness.py
+python3 tests/memory_harness.py --repeat 2 --fragmented --stall
+python3 tests/memory_harness.py --resume --history --command-output --attachments --reorder
+python3 tests/memory_harness.py --cycles 2
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--repeat N` | Catalog messages sent per client lifecycle (default 1). |
+| `--cycles N` | Workload/hibernate cycles; `0` keeps the one-shot default. |
+| `--fragmented` | Fragment catalogs and interleave ping frames. |
+| `--stall` | Pause client reads while a second catalog is sent. |
+| `--resume` | Exercise the resume path. |
+| `--history` | Include a large resumed thread history. |
+| `--command-output` | Include large command completion output. |
+| `--attachments` | Send initial attachment fields and verify permissions. |
+| `--reorder` | Send the initial request with arbitrary field ordering. |
+
+
 Live verification is explicit. This command creates a test conversation and
 sends one minimal turn using `gpt-5.6-luna`:
 
