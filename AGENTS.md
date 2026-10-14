@@ -50,6 +50,12 @@ Build the release binary before running PTY tests. Set
 automatic discovery fails. Use fake fixtures for routine verification. Run live
 Codex tests only with explicit authorization; they can create model requests.
 
+For manual end-to-end verification, source the wrapper in Zsh and launch
+`codex`. `agent-idle` cannot hibernate a new empty conversation: Codex must
+complete its first response and save a resumable turn. Wait for that response
+before testing the idle timeout, hibernation, or wake/resume path. Set
+`AGENT_IDLE_MINUTES=0` when testing wrapper startup without hibernation.
+
 ## Commit & Pull Request Guidelines
 
 History uses Conventional Commits, such as
