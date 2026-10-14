@@ -9,9 +9,9 @@ fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
         vec!["-p", "custom"],
         vec!["--add-dir", "/tmp"],
         vec!["--worktree"],
-        vec!["resume"],
         vec!["--last"],
         vec!["-m"],
+        vec!["resume", "--last"],
     ] {
         assert!(Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).is_err());
     }
@@ -59,11 +59,18 @@ fn interactive_launches_are_supervised_not_passthrough() {
     for args in [
         vec![],
         vec!["-m", "gpt-5.6-luna"],
+        vec!["resume"],
         vec!["resume", "abc-123"],
     ] {
         let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
         assert!(!launch.passthrough);
     }
+}
+
+#[test]
+fn normalized_bare_resume_args_are_accepted() {
+    let launch = Launch::parse(&["resume".into()]).unwrap();
+    assert!(Launch::parse(&launch.initial).is_ok());
 }
 
 #[test]

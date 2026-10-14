@@ -149,13 +149,16 @@ impl Launch {
                 .ok_or("Codex option is not valid UTF-8")?;
             match arg {
                 "resume" if !positional => {
-                    let id = args
-                        .get(index + 1)
-                        .ok_or("resume requires an explicit session ID")?;
-                    if id.to_string_lossy().starts_with('-') {
-                        return Err("resume requires an explicit session ID".into());
+                    match args.get(index + 1) {
+                        None => index += 1,
+                        Some(id) => {
+                            if id.to_string_lossy().starts_with('-') {
+                                index += 1;
+                            } else {
+                                index += 2;
+                            }
+                        }
                     }
-                    index += 2;
                 }
                 "-C" | "--cd" | "-m" | "--model" | "-s" | "--sandbox" |
                 "-a" | "--ask-for-approval" | "-i" | "--image" | "--remote" => {

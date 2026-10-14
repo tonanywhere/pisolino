@@ -69,6 +69,7 @@ Examples:
 ```zsh
 codex -m gpt-5.6-luna
 codex -C /path/to/project
+codex resume
 codex resume SESSION_ID
 ```
 
@@ -88,9 +89,9 @@ sandbox option takes precedence. No configuration file is edited.
 
 Codex connects through its explicit remote transport, even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
-features. The first version accepts interactive launches, explicit `resume`,
-`-C`, `-m`, `-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and individual
-`-i` attachments. Initial prompts and attachments are not replayed on wake.
+features. The first version accepts interactive launches, including the
+interactive `resume` picker, explicit `resume SESSION_ID`, `-C`, `-m`, `-s`,
+`-a`, `--no-alt-screen`, `--approve-for-me`, and individual `-i` attachments.
 Custom profiles, `-c`, worktrees, additional workspace roots, externally supplied
 remote targets, ambiguous launch forms, and noninteractive subcommands are
 rejected. This prevents silently ignoring launch settings that need more
