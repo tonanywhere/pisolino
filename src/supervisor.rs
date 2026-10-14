@@ -224,35 +224,37 @@ fn run_client(
             let limit = at + Duration::from_secs(5);
             deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
         }
-        let mut fds = vec![
-            descriptor(
-                0,
-                if input.len() < QUEUE_LIMIT && exiting.is_none() {
-                    libc::POLLIN
-                } else {
-                    0
-                },
-            ),
-            descriptor(
-                client.master.as_raw_fd(),
-                if output.len() < QUEUE_LIMIT {
-                    libc::POLLIN
-                } else {
-                    0
-                } | if !input.is_empty() { libc::POLLOUT } else { 0 },
-            ),
-            descriptor(1, if !output.is_empty() { libc::POLLOUT } else { 0 }),
-            descriptor(signals.read.as_raw_fd(), libc::POLLIN),
-        ];
+        let mut fds = [descriptor(0, 0); 7];
+        fds[0] = descriptor(
+            0,
+            if input.len() < QUEUE_LIMIT && exiting.is_none() {
+                libc::POLLIN
+            } else {
+                0
+            },
+        );
+        fds[1] = descriptor(
+            client.master.as_raw_fd(),
+            if output.len() < QUEUE_LIMIT {
+                libc::POLLIN
+            } else {
+                0
+            } | if !input.is_empty() { libc::POLLOUT } else { 0 },
+        );
+        fds[2] = descriptor(1, if !output.is_empty() { libc::POLLOUT } else { 0 });
+        fds[3] = descriptor(signals.read.as_raw_fd(), libc::POLLIN);
+        let mut fd_count = 4;
         if proxy.is_none() {
-            fds.push(descriptor(endpoint.listener.as_raw_fd(), libc::POLLIN));
+            fds[fd_count] = descriptor(endpoint.listener.as_raw_fd(), libc::POLLIN);
+            fd_count += 1;
         }
         if let Some(proxy) = &proxy {
             for (fd, events) in proxy.fds() {
-                fds.push(descriptor(fd, events));
+                fds[fd_count] = descriptor(fd, events);
+                fd_count += 1;
             }
         }
-        terminal::poll(&mut fds, milliseconds(deadline))?;
+        terminal::poll(&mut fds[..fd_count], milliseconds(deadline))?;
         if fds[3].revents != 0 {
             for signal in signals.drain()? {
                 match signal as i32 {
@@ -291,7 +293,7 @@ fn run_client(
             && timer.expired(Instant::now())
             && input.is_empty()
             && fds[0].revents == 0
-            && fds.iter().skip(4).all(|fd| fd.revents == 0)
+            && fds[..fd_count].iter().skip(4).all(|fd| fd.revents == 0)
         {
             exiting = Some(Instant::now());
             next_exit = Instant::now();
