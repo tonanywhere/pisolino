@@ -14,7 +14,13 @@
 - `docs/`: design records, verification evidence, and handoff notes. Check older
   notes against current code.
 
-Shellsaver requires an external Oh My Zsh checkout.
+## External integrations
+
+- Shell: Zsh wrapper in `agent-idle.plugin.zsh`. Shellsaver comes from an Oh My
+  Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
+- Adapter: Codex only, in `src/adapter/codex.rs`; upstream:
+  <https://github.com/openai/codex>. Verified against CLI/shared server
+  0.162.1 — check upstream docs for current protocol/resume behavior.
 
 ## Build, Test, and Development Commands
 
