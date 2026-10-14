@@ -4,7 +4,7 @@ use agent_idle::{adapter, adapter::codex::Launch, config::Config};
 fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
     for args in [
         vec!["--no-daemon"],
-        vec!["--remote", "unix://"],
+        vec!["--remote"],
         vec!["-c", "model=x"],
         vec!["-p", "custom"],
         vec!["--add-dir", "/tmp"],
@@ -16,6 +16,29 @@ fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
     ] {
         assert!(Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).is_err());
     }
+}
+
+#[test]
+fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
+    let args = [
+        "--remote",
+        "unix:///tmp/agent-idle-x/rpc.sock",
+        "resume",
+        "01a13793-4b7a-7092-af78-b5c1cf6bcb6d",
+    ]
+    .map(Into::into)
+    .to_vec();
+    let launch = Launch::parse(&args).unwrap();
+    assert!(launch.persistent.is_empty());
+    assert_eq!(
+        launch.initial,
+        [
+            "resume".into(),
+            "01a13793-4b7a-7092-af78-b5c1cf6bcb6d".into(),
+            "-C".into(),
+            std::env::current_dir().unwrap().into_os_string()
+        ]
+    );
 }
 
 #[test]

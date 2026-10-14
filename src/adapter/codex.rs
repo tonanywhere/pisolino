@@ -88,27 +88,27 @@ impl Launch {
         let mut persistent = Vec::new();
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;
-        if args.first().is_some_and(|arg| arg == "resume") {
-            let id = args
-                .get(1)
-                .ok_or("resume requires an explicit session ID")?;
-            if id.to_string_lossy().starts_with('-') {
-                return Err("resume requires an explicit session ID".into());
-            }
-            index = 2;
-        }
         let mut positional = false;
         while index < args.len() {
             let arg = args[index]
                 .to_str()
                 .ok_or("Codex option is not valid UTF-8")?;
             match arg {
+                "resume" if !positional => {
+                    let id = args
+                        .get(index + 1)
+                        .ok_or("resume requires an explicit session ID")?;
+                    if id.to_string_lossy().starts_with('-') {
+                        return Err("resume requires an explicit session ID".into());
+                    }
+                    index += 2;
+                }
                 "-C" | "--cd" | "-m" | "--model" | "-s" | "--sandbox" |
-                "-a" | "--ask-for-approval" | "-i" | "--image" => {
+                "-a" | "--ask-for-approval" | "-i" | "--image" | "--remote" => {
                     let value = args.get(index + 1).ok_or("missing Codex option value")?;
                     if matches!(arg, "-C" | "--cd") {
                         cwd = std::fs::canonicalize(value)?;
-                    } else if !matches!(arg, "-i" | "--image") {
+                    } else if !matches!(arg, "-i" | "--image" | "--remote") {
                         persistent.extend([args[index].clone(), value.clone()]);
                     }
                     index += 2;
@@ -116,7 +116,7 @@ impl Launch {
                 "--no-alt-screen" | "--approve-for-me" => {
                     persistent.push(args[index].clone()); index += 1;
                 }
-                arg if arg.starts_with('-') => return Err(format!("unsupported Codex option {arg}; custom profiles, -c, remote targets, private servers and worktrees require additional compatibility checks").into()),
+                arg if arg.starts_with('-') => return Err(format!("unsupported Codex option {arg}; custom profiles, -c, private servers and worktrees require additional compatibility checks").into()),
                 _ if !positional && index + 1 == args.len() => {
                     if ["exec", "review", "fork", "login", "logout", "app-server", "agents", "queue", "delete", "archive", "completion", "features", "update", "mcp", "plugin", "doctor", "cloud", "sandbox", "debug", "apply", "help", "unarchive", "migrate-rollouts", "remote-control", "exec-server"].contains(&arg) {
                         return Err("only interactive Codex and explicit resume are supported".into());
@@ -129,7 +129,7 @@ impl Launch {
         let mut initial = Vec::new();
         let mut source = args.iter();
         while let Some(arg) = source.next() {
-            if arg == "-C" || arg == "--cd" {
+            if arg == "-C" || arg == "--cd" || arg == "--remote" {
                 source.next();
             } else {
                 initial.push(arg.clone());
