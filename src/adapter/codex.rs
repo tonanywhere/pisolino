@@ -1,3 +1,5 @@
+mod protocol;
+
 use super::{AgentAdapter, AgentDriver, AgentState, ResumeTarget};
 use crate::Result;
 use serde_json::Value;
@@ -210,34 +212,34 @@ fn check_configuration(
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream)?;
-    let mut rpc = |id: u64, method: &str, params: Value| -> Result<Value> {
+    let mut rpc = |id: u64, method: &str, params: Value| -> Result<protocol::Message> {
         socket.send(Message::Text(
             serde_json::json!({"id": id, "method": method, "params": params})
                 .to_string()
                 .into(),
         ))?;
+        let expected_id = id.to_string();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             if std::time::Instant::now() >= deadline {
                 return Err("Codex configuration check timed out".into());
             }
             if let Message::Text(text) = socket.read()? {
-                let response: Value = serde_json::from_str(text.as_str())?;
-                if response["id"] == id {
-                    if response.get("error").is_some() {
-                        return Err(
-                            format!("Codex rejected configuration check for {method}").into()
-                        );
-                    }
-                    if method == "initialize" {
-                        socket.send(Message::Text(
-                            serde_json::json!({"method": "initialized"})
-                                .to_string()
-                                .into(),
-                        ))?;
-                    }
-                    return Ok(response["result"].clone());
+                let response = protocol::parse(text.as_str())?;
+                if response.id.as_deref() != Some(expected_id.as_str()) {
+                    continue;
                 }
+                if response.error_present {
+                    return Err(format!("Codex rejected configuration check for {method}").into());
+                }
+                if method == "initialize" {
+                    socket.send(Message::Text(
+                        serde_json::json!({"method": "initialized"})
+                            .to_string()
+                            .into(),
+                    ))?;
+                }
+                return Ok(response);
             }
         }
     };
@@ -251,15 +253,11 @@ fn check_configuration(
         "config/read",
         serde_json::json!({"cwd": cwd, "includeLayers": false}),
     )?;
-    let config = &response["config"];
-    if config["workspace_roots"]
-        .as_array()
-        .is_some_and(|roots| roots.len() > 1)
-    {
+    if response.result.config_workspace_root_count > 1 {
         return Err("multiple workspace roots are not supported by this Codex transport; use the normal codex command".into());
     }
     let _ = socket.close(None);
-    Ok(config["default_permissions"].as_str().map(str::to_owned))
+    Ok(response.result.config_default_permissions)
 }
 
 enum PendingThread {
@@ -328,17 +326,13 @@ impl Codex {
     fn knows(&self, id: &str) -> bool {
         self.states.contains_key(id)
     }
-    fn status(value: &Value) -> AgentState {
-        match value.get("type").and_then(Value::as_str) {
+    fn status_type(status: Option<&str>) -> AgentState {
+        match status {
             Some("idle") => AgentState::Idle,
             Some("active") => AgentState::Busy,
             _ => AgentState::Unknown,
         }
     }
-}
-
-fn request_id(value: &Value) -> Option<String> {
-    value.get("id").map(Value::to_string)
 }
 
 fn auxiliary_request(value: &Value) -> bool {
@@ -348,9 +342,225 @@ fn auxiliary_request(value: &Value) -> bool {
             .is_some_and(|source| source != "user")
 }
 
+fn auxiliary_message(message: &protocol::Message) -> bool {
+    message.params.ephemeral == Some(true)
+        && message
+            .params
+            .thread_source
+            .as_deref()
+            .is_some_and(|source| source != "user")
+}
+
+impl Codex {
+    fn observe_client_message(&mut self, message: &protocol::Message) {
+        let method = message.method.as_deref().unwrap_or("");
+        if let Some(id) = message.id.clone() {
+            if !message.method_present {
+                self.requests.remove(&id);
+            }
+            if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
+                self.selections += 1;
+                if self.pending.len() >= 512 {
+                    self.fault = true;
+                    return;
+                }
+                let pending = if auxiliary_message(message) {
+                    PendingThread::Auxiliary
+                } else {
+                    PendingThread::User {
+                        resumed: method == "thread/resume",
+                    }
+                };
+                self.pending.insert(id, pending);
+            }
+        }
+        if matches!(
+            method,
+            "turn/start"
+                | "turn/steer"
+                | "thread/shellCommand"
+                | "thread/compact/start"
+                | "review/start"
+        ) {
+            if let Some(id) = message.params.thread_id.as_deref() {
+                if self.knows(id) {
+                    self.states.insert(id.into(), AgentState::Busy);
+                }
+            }
+        }
+    }
+
+    fn observe_server_message(&mut self, message: &protocol::Message) {
+        if let Some(id) = message.id.as_ref().filter(|_| !message.method_present) {
+            if let Some(pending) = self.pending.remove(id) {
+                self.selections = self.selections.saturating_sub(1);
+                let thread = &message.result.thread;
+                if matches!(pending, PendingThread::Auxiliary) {
+                    if let Some(id) = thread.id.as_deref() {
+                        if self.states.len() >= 512 {
+                            self.fault = true;
+                        } else {
+                            self.states.insert(
+                                id.into(),
+                                Self::status_type(thread.status_type.as_deref()),
+                            );
+                        }
+                    }
+                    return;
+                }
+                self.effective_permissions = message.result.active_permission_profile.clone();
+                self.network_access = message.result.network_access;
+                self.workspace_count = message.result.workspace_count;
+                if thread.ephemeral == Some(true) || thread.parent_id.is_some() {
+                    self.fault = true;
+                    return;
+                }
+                if let (Some(id), Some(cwd)) = (
+                    thread.id.as_deref(),
+                    message.result.cwd.as_deref().or(thread.cwd.as_deref()),
+                ) {
+                    self.states
+                        .insert(id.into(), Self::status_type(thread.status_type.as_deref()));
+                    self.target = Some(ResumeTarget {
+                        session_id: id.into(),
+                        cwd: cwd.into(),
+                    });
+                    self.persisted = matches!(pending, PendingThread::User { resumed: true })
+                        || thread
+                            .path
+                            .as_deref()
+                            .is_some_and(|path| std::path::Path::new(path).is_file())
+                        || thread.turns_nonempty;
+                } else {
+                    self.fault = true;
+                }
+            }
+        }
+
+        let method = message.method.as_deref().unwrap_or("");
+        let thread_id = message.params.thread_id.as_deref();
+        if method == "thread/started"
+            && message
+                .params
+                .thread
+                .parent_id
+                .as_deref()
+                .is_some_and(|parent| self.knows(parent))
+        {
+            if let Some(id) = message.params.thread.id.as_deref() {
+                if self.states.len() >= 512 {
+                    self.fault = true;
+                    return;
+                }
+                self.states.insert(
+                    id.into(),
+                    Self::status_type(message.params.thread.status_type.as_deref()),
+                );
+            }
+        }
+        if !thread_id.is_some_and(|id| self.knows(id)) {
+            return;
+        }
+        let id = thread_id.unwrap();
+        match method {
+            "thread/status/changed" => {
+                if message.params.status_type.as_deref() == Some("notLoaded")
+                    && self
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| target.session_id != id)
+                {
+                    self.states.remove(id);
+                } else {
+                    self.states.insert(
+                        id.into(),
+                        Self::status_type(message.params.status_type.as_deref()),
+                    );
+                }
+            }
+            "turn/started" => {
+                self.states.insert(id.into(), AgentState::Busy);
+            }
+            "turn/completed" => {
+                if self
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.session_id == id)
+                {
+                    self.persisted = true;
+                }
+            }
+            "thread/closed" => {
+                if self
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.session_id == id)
+                {
+                    self.fault = true;
+                } else {
+                    self.states.remove(id);
+                }
+            }
+            "item/started"
+                if message.params.item.item_type.as_deref() == Some("commandExecution") =>
+            {
+                if let Some(item) = message.params.item.id.as_deref() {
+                    self.commands.insert(item.into());
+                }
+            }
+            "item/completed" => {
+                let item = &message.params.item;
+                if item.item_type.as_deref() != Some("commandExecution")
+                    || item.exit_code_number
+                    || matches!(item.status.as_deref(), Some("failed" | "declined"))
+                {
+                    if let Some(item) = item.id.as_deref() {
+                        self.commands.remove(item);
+                    }
+                }
+            }
+            "serverRequest/resolved" => {
+                if let Some(request_id) = message.params.request_id.as_ref() {
+                    self.requests.remove(request_id);
+                }
+            }
+            _ => {}
+        }
+        if matches!(method, "item/started" | "item/completed")
+            && message.params.item.item_type.as_deref() == Some("collabAgentToolCall")
+        {
+            for receiver in &message.params.item.receiver_thread_ids {
+                let state = match message
+                    .params
+                    .item
+                    .agent_statuses
+                    .get(receiver)
+                    .map(String::as_str)
+                {
+                    Some("pendingInit" | "running") => AgentState::Busy,
+                    Some("completed" | "interrupted" | "errored" | "shutdown" | "notFound") => {
+                        AgentState::Idle
+                    }
+                    _ => AgentState::Unknown,
+                };
+                if self.states.len() >= 512 {
+                    self.fault = true;
+                    break;
+                }
+                self.states.insert(receiver.clone(), state);
+            }
+        }
+        if message.id.is_some() && message.method_present {
+            self.requests.insert(message.id.clone().unwrap());
+        }
+        if self.requests.len() > 512 || self.commands.len() > 512 {
+            self.fault = true;
+        }
+    }
+}
+
 impl AgentAdapter for Codex {
     fn prepare_client(&mut self, message: &mut Value) -> bool {
-        // Hidden feature threads must retain their own restricted permission choice.
         if auxiliary_request(message) {
             return false;
         }
@@ -362,12 +572,40 @@ impl AgentAdapter for Codex {
             Some("thread/start" | "thread/resume" | "thread/fork")
         ) && message["params"]["permissions"].is_null()
         {
-            // Remote TUI mode omits the normal local client's selected named profile.
             message["params"]["permissions"] = Value::String(profile.clone());
             message["params"]["sandbox"] = Value::Null;
             return true;
         }
         false
+    }
+    fn prepare_client_text(&mut self, text: &mut tungstenite::Utf8Bytes) -> bool {
+        let Ok(message) = protocol::parse(text.as_str()) else {
+            self.invalidate();
+            return false;
+        };
+        let mut changed = false;
+        if !auxiliary_message(&message) {
+            if let Some(profile) = self.permissions.as_deref() {
+                if matches!(
+                    message.method.as_deref(),
+                    Some("thread/start" | "thread/resume" | "thread/fork")
+                ) && message.params.permissions_null
+                {
+                    if let Some(rewritten) = protocol::rewrite_permissions(text.as_str(), profile) {
+                        *text = rewritten.into();
+                        changed = true;
+                    }
+                }
+            }
+        }
+        self.observe_client_message(&message);
+        changed
+    }
+    fn observe_server_text(&mut self, text: &str) {
+        match protocol::parse(text) {
+            Ok(message) => self.observe_server_message(&message),
+            Err(_) => self.invalidate(),
+        }
     }
     fn invalidate(&mut self) {
         Codex::invalidate(self);
@@ -382,7 +620,6 @@ impl AgentAdapter for Codex {
         let Some(target) = &self.target else {
             return AgentState::Unknown;
         };
-        // Empty Codex conversations have an ID before they have a resumable rollout.
         if !self.persisted {
             return AgentState::Unknown;
         }
@@ -408,206 +645,10 @@ impl AgentAdapter for Codex {
         self.target.as_ref()
     }
     fn observe_client(&mut self, message: &Value) {
-        let method = message["method"].as_str().unwrap_or("");
-        if let Some(id) = request_id(message) {
-            if message.get("method").is_none() {
-                self.requests.remove(&id);
-            }
-            if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
-                self.selections += 1;
-                if self.pending.len() >= 512 {
-                    self.fault = true;
-                    return;
-                }
-                let pending = if auxiliary_request(message) {
-                    PendingThread::Auxiliary
-                } else {
-                    PendingThread::User {
-                        resumed: method == "thread/resume",
-                    }
-                };
-                self.pending.insert(id, pending);
-            }
-        }
-        if matches!(
-            method,
-            "turn/start"
-                | "turn/steer"
-                | "thread/shellCommand"
-                | "thread/compact/start"
-                | "review/start"
-        ) {
-            if let Some(id) = message["params"]["threadId"].as_str() {
-                if self.knows(id) {
-                    self.states.insert(id.into(), AgentState::Busy);
-                }
-            }
-        }
+        self.observe_client_message(&protocol::from_value(message));
     }
     fn observe_server(&mut self, message: &Value) {
-        if let Some(id) = request_id(message).filter(|_| message.get("method").is_none()) {
-            if let Some(pending) = self.pending.remove(&id) {
-                self.selections = self.selections.saturating_sub(1);
-                let result = &message["result"];
-                let thread = &result["thread"];
-                if matches!(pending, PendingThread::Auxiliary) {
-                    if let Some(id) = thread["id"].as_str() {
-                        if self.states.len() >= 512 {
-                            self.fault = true;
-                        } else {
-                            self.states
-                                .insert(id.into(), Self::status(&thread["status"]));
-                        }
-                    }
-                    return;
-                }
-                self.effective_permissions = result["activePermissionProfile"]["id"]
-                    .as_str()
-                    .map(str::to_owned);
-                self.network_access = result["sandbox"]["networkAccess"].as_bool();
-                self.workspace_count = result["runtimeWorkspaceRoots"]
-                    .as_array()
-                    .map_or(0, Vec::len);
-                if thread["ephemeral"].as_bool() == Some(true)
-                    || thread["parentThreadId"].is_string()
-                {
-                    // Side chats and subagent navigation are not unambiguous root selection.
-                    self.fault = true;
-                    return;
-                }
-                if let (Some(id), Some(cwd)) = (
-                    thread["id"].as_str(),
-                    result["cwd"].as_str().or_else(|| thread["cwd"].as_str()),
-                ) {
-                    self.states
-                        .insert(id.into(), Self::status(&thread["status"]));
-                    self.target = Some(ResumeTarget {
-                        session_id: id.into(),
-                        cwd: cwd.into(),
-                    });
-                    self.persisted = matches!(pending, PendingThread::User { resumed: true })
-                        || thread["path"]
-                            .as_str()
-                            .is_some_and(|path| std::path::Path::new(path).is_file())
-                        || thread["turns"]
-                            .as_array()
-                            .is_some_and(|turns| !turns.is_empty());
-                } else {
-                    self.fault = true;
-                }
-            }
-        }
-        let method = message["method"].as_str().unwrap_or("");
-        let params = &message["params"];
-        let thread_id = params["threadId"].as_str();
-        if method == "thread/started" {
-            let thread = &params["thread"];
-            if thread["parentThreadId"]
-                .as_str()
-                .is_some_and(|parent| self.knows(parent))
-            {
-                if let Some(id) = thread["id"].as_str() {
-                    if self.states.len() >= 512 {
-                        self.fault = true;
-                        return;
-                    }
-                    self.states
-                        .insert(id.into(), Self::status(&thread["status"]));
-                }
-            }
-        }
-        if !thread_id.is_some_and(|id| self.knows(id)) {
-            return;
-        }
-        let id = thread_id.unwrap();
-        match method {
-            "thread/status/changed" => {
-                if params["status"]["type"] == "notLoaded"
-                    && self
-                        .target
-                        .as_ref()
-                        .is_some_and(|target| target.session_id != id)
-                {
-                    self.states.remove(id);
-                } else {
-                    self.states
-                        .insert(id.into(), Self::status(&params["status"]));
-                }
-            }
-            "turn/started" => {
-                self.states.insert(id.into(), AgentState::Busy);
-            }
-            "turn/completed" => {
-                // Paginated history is saved in Codex's store, not necessarily a JSONL file.
-                if self
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| target.session_id == id)
-                {
-                    self.persisted = true;
-                }
-            }
-            "thread/closed" => {
-                if self
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| target.session_id == id)
-                {
-                    self.fault = true;
-                } else {
-                    self.states.remove(id);
-                }
-            }
-            "item/started" if params["item"]["type"] == "commandExecution" => {
-                if let Some(item) = params["item"]["id"].as_str() {
-                    self.commands.insert(item.into());
-                }
-            }
-            "item/completed" => {
-                let item = &params["item"];
-                if item["type"] != "commandExecution"
-                    || item["exitCode"].is_number()
-                    || matches!(item["status"].as_str(), Some("failed" | "declined"))
-                {
-                    if let Some(id) = item["id"].as_str() {
-                        self.commands.remove(id);
-                    }
-                }
-            }
-            "serverRequest/resolved" => {
-                if let Some(id) = params.get("requestId") {
-                    self.requests.remove(&id.to_string());
-                }
-            }
-            _ => {}
-        }
-        if matches!(method, "item/started" | "item/completed")
-            && params["item"]["type"] == "collabAgentToolCall"
-        {
-            let item = &params["item"];
-            if let Some(receivers) = item["receiverThreadIds"].as_array() {
-                for receiver in receivers.iter().filter_map(Value::as_str) {
-                    let state = match item["agentsStates"][receiver]["status"].as_str() {
-                        Some("pendingInit" | "running") => AgentState::Busy,
-                        Some("completed" | "interrupted" | "errored" | "shutdown" | "notFound") => {
-                            AgentState::Idle
-                        }
-                        _ => AgentState::Unknown,
-                    };
-                    if self.states.len() >= 512 {
-                        self.fault = true;
-                        break;
-                    }
-                    self.states.insert(receiver.into(), state);
-                }
-            }
-        }
-        if message.get("id").is_some() && message.get("method").is_some() {
-            self.requests.insert(message["id"].to_string());
-        }
-        if self.requests.len() > 512 || self.commands.len() > 512 {
-            self.fault = true;
-        }
+        self.observe_server_message(&protocol::from_value(message));
     }
     fn resume_args(&self) -> Result<Vec<OsString>> {
         let target = self
@@ -639,5 +680,122 @@ mod tests {
         assert!(!adapter.prepare_client(&mut request));
         assert_eq!(request["params"]["sandbox"], "read-only");
         assert!(request["params"]["permissions"].is_null());
+    }
+
+    #[test]
+    fn text_permission_rewrite_preserves_unknown_payloads_and_state() {
+        let mut adapter = Codex::new(Vec::new());
+        adapter.permissions = Some("workspace_write".into());
+        let mut text: tungstenite::Utf8Bytes = r#"{"unknown":{"attachments":[1,2,3]},"method":"thread/start","params":{"input":[{"text":"keep"}],"permissions":null,"sandbox":{"preserve":true}},"id":7}"#.into();
+        assert!(adapter.prepare_client_text(&mut text));
+        let value: Value = serde_json::from_str(text.as_str()).unwrap();
+        assert_eq!(value["unknown"]["attachments"], json!([1, 2, 3]));
+        assert_eq!(value["params"]["input"], json!([{"text": "keep"}]));
+        assert_eq!(value["params"]["permissions"], "workspace_write");
+        assert!(value["params"]["sandbox"].is_null());
+        assert!(adapter.pending.contains_key("7"));
+        assert_eq!(adapter.selections, 1);
+    }
+
+    #[test]
+    fn text_permission_rewrite_injects_missing_and_null_params() {
+        for input in [
+            r#"{"before":1,"method":"thread/start","after":2}"#,
+            r#"{"before":1,"method":"thread/start","params":null,"after":2}"#,
+        ] {
+            let mut adapter = Codex::new(Vec::new());
+            adapter.permissions = Some("workspace_write".into());
+            let mut text: tungstenite::Utf8Bytes = input.into();
+            assert!(adapter.prepare_client_text(&mut text));
+            let value: Value = serde_json::from_str(text.as_str()).unwrap();
+            assert_eq!(value["params"]["permissions"], "workspace_write");
+            assert!(value["params"]["sandbox"].is_null());
+            assert_eq!(value["before"], json!(1));
+            assert_eq!(value["after"], json!(2));
+        }
+    }
+
+    #[test]
+    fn duplicate_agent_status_without_status_erases_previous_state() {
+        let later_updates = [
+            r#"{"method":"item/completed","params":{"threadId":"target","item":{"type":"collabAgentToolCall","receiverThreadIds":["receiver"],"agentsStates":{"receiver":{"status":null}}}}}"#,
+            r#"{"method":"item/completed","params":{"threadId":"target","item":{"type":"collabAgentToolCall","receiverThreadIds":["receiver"],"agentsStates":{"receiver":{}}}}}"#,
+        ];
+        for later in later_updates {
+            let mut adapter = Codex::new(Vec::new());
+            let mut request: tungstenite::Utf8Bytes =
+                r#"{"id":1,"method":"thread/start","params":{}}"#.into();
+            assert!(!adapter.prepare_client_text(&mut request));
+            adapter.observe_server_text(
+                r#"{"id":1,"result":{"cwd":"/tmp","thread":{"id":"target","status":{"type":"idle"},"turns":[1]}}}"#,
+            );
+            adapter.observe_server_text(
+                r#"{"method":"item/completed","params":{"threadId":"target","item":{"type":"collabAgentToolCall","receiverThreadIds":["receiver"],"agentsStates":{"receiver":{"status":"completed"}}}}}"#,
+            );
+            assert_eq!(adapter.state(), AgentState::Idle);
+            adapter.observe_server_text(later);
+            assert_eq!(adapter.state(), AgentState::Unknown);
+        }
+    }
+
+    #[test]
+    fn value_observation_keeps_state_with_deep_unknown_value() {
+        let mut adapter = Codex::new(Vec::new());
+        adapter.observe_client(&json!({"id": 1, "method": "thread/start", "params": {}}));
+        let mut ignored = Value::Bool(true);
+        for _ in 0..200 {
+            ignored = Value::Array(vec![ignored]);
+        }
+        let mut response = json!({
+            "id": 1,
+            "result": {
+                "cwd": "/tmp",
+                "thread": {
+                    "id": "target",
+                    "status": {"type": "idle"},
+                    "turns": [1]
+                }
+            }
+        });
+        response
+            .as_object_mut()
+            .expect("response object")
+            .insert("ignored".into(), ignored);
+        adapter.observe_server(&response);
+        assert_eq!(adapter.state(), AgentState::Idle);
+    }
+    #[test]
+    fn invalid_ignored_bodies_invalidate_actual_state() {
+        const DEPTH_127: &str = concat!(
+            r#"{"ignored":"#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[[["#,
+            r#"[[[[[[[[[[[[[[["#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]]"#,
+            r#"]]]]]]]]]]]]]]]"#,
+        );
+        for ignored_body in [r#"{"ignored":"\uD800"}"#, DEPTH_127] {
+            let mut adapter = Codex::new(Vec::new());
+            let mut request: tungstenite::Utf8Bytes =
+                r#"{"id":1,"method":"thread/start","params":{}}"#.into();
+            assert!(!adapter.prepare_client_text(&mut request));
+            adapter.observe_server_text(
+                r#"{"id":1,"result":{"cwd":"/tmp","thread":{"id":"target","status":{"type":"idle"},"turns":[1]}}}"#,
+            );
+            assert_eq!(adapter.state(), AgentState::Idle);
+            adapter.observe_server_text(ignored_body);
+            assert_eq!(adapter.state(), AgentState::Unknown, "{ignored_body}");
+        }
     }
 }
