@@ -147,16 +147,10 @@ fn run_client(
         if let Some(proxy) = &mut proxy {
             proxy.pump(|incoming, message| {
                 if let tungstenite::Message::Text(text) = message {
-                    match serde_json::from_str(text.as_str()) {
-                        Ok(message) if incoming => adapter.observe_server(&message),
-                        Ok(mut value) => {
-                            let changed = adapter.prepare_client(&mut value);
-                            adapter.observe_client(&value);
-                            if changed {
-                                *text = value.to_string().into();
-                            }
-                        }
-                        Err(_) => adapter.invalidate(),
+                    if incoming {
+                        adapter.observe_server_text(text.as_str());
+                    } else {
+                        adapter.prepare_client_text(text);
                     }
                 } else if matches!(message, tungstenite::Message::Close(_)) {
                     adapter.invalidate();

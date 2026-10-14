@@ -22,6 +22,8 @@ pub trait AgentAdapter {
     fn prepare_client(&mut self, _message: &mut serde_json::Value) -> bool {
         false
     }
+    fn prepare_client_text(&mut self, text: &mut tungstenite::Utf8Bytes) -> bool;
+    fn observe_server_text(&mut self, text: &str);
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn exit_input(&self) -> &'static [u8];
     fn invalidate(&mut self);
