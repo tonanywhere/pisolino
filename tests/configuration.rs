@@ -1,4 +1,4 @@
-use agent_idle::{adapter, adapter::codex::Launch, config::Config};
+use pisolino::{adapter, adapter::codex::Launch, config::Config};
 
 #[test]
 fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
@@ -21,7 +21,7 @@ fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
 fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
     let args = [
         "--remote",
-        "unix:///tmp/agent-idle-x/rpc.sock",
+        "unix:///tmp/pisolino-x/rpc.sock",
         "resume",
         "01a13793-4b7a-7092-af78-b5c1cf6bcb6d",
     ]

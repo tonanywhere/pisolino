@@ -1,4 +1,4 @@
-# Agent Idle verification
+# Pisolino verification
 
 Date: 2026-10-13. Platform: Linux x86_64. Codex CLI/shared server: 0.162.1.
 Zsh: 5.9. Rust: 1.93.1. Release executable after wake fix: 672,544 bytes.
@@ -60,7 +60,7 @@ cargo build --release --manifest-path Cargo.toml
 cargo test --manifest-path Cargo.toml
 cargo fmt --manifest-path Cargo.toml --check
 cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
-zsh -n agent-idle.plugin.zsh
+zsh -n pisolino.plugin.zsh
 zsh tests/plugin.zsh
 python3 tests/pty_harness.py
 ```

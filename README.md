@@ -1,4 +1,4 @@
-# agent-idle
+# pisolino
 
 Close an idle Codex terminal client and resume its saved conversation with a
 keypress. One small Rust supervisor stays alive per managed terminal session.
@@ -6,22 +6,22 @@ Codex's shared server remains running.
 
 ## Try it
 
-From the `agent-idle/` repository root:
+From the `pisolino/` repository root:
 
 ```zsh
 cargo build --release --manifest-path Cargo.toml
-source "$PWD/agent-idle.plugin.zsh"
-AGENT_IDLE_MINUTES=15
-AGENT_IDLE_SHELLSAVER=false
+source "$PWD/pisolino.plugin.zsh"
+PISOLINO_MINUTES=15
+PISOLINO_SHELLSAVER=false
 codex
 ```
 
 To use the downloaded Shellsaver implementation:
 
 ```zsh
-AGENT_IDLE_SHELLSAVER=true
-AGENT_IDLE_SHELLSAVER_ROOT="$PWD/../ohmyzsh"
-AGENT_IDLE_SCENE=aquarium
+PISOLINO_SHELLSAVER=true
+PISOLINO_SHELLSAVER_ROOT="$PWD/../ohmyzsh"
+PISOLINO_SCENE=aquarium
 codex
 ```
 
@@ -41,10 +41,10 @@ Build the release binary first. Link this directory into your custom plugins
 directory, using its absolute path:
 
 ```zsh
-ln -s /absolute/path/to/agent-idle "${ZSH_CUSTOM:-$ZSH/custom}/plugins/agent-idle"
+ln -s /absolute/path/to/pisolino "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 ```
 
-Add `agent-idle` to the existing `plugins=(...)` list in `.zshrc`. Start a new
+Add `pisolino` to the existing `plugins=(...)` list in `.zshrc`. Start a new
 shell. The plugin does not compile software or start a supervisor during shell
 startup. It wraps the `codex` command: interactive launches are supervised, and
 non-interactive commands such as `codex login` and `codex --version` pass
@@ -54,11 +54,12 @@ through to the real `codex` unchanged.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AGENT_IDLE_MINUTES` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
-| `AGENT_IDLE_SHELLSAVER` | `true` | Use Shellsaver; `no`, `No`, `false`, `FALSE`, or `0` uses a static idle message. |
-| `AGENT_IDLE_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
-| `AGENT_IDLE_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
-| `AGENT_IDLE_BIN` | Installed plugin's `target/release/agent-idle` | Optional helper executable override. |
+| `PISOLINO_MINUTES` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
+| `PISOLINO_SHELLSAVER` | `true` | Use Shellsaver; `no`, `No`, `false`, `FALSE`, or `0` uses a static idle message. |
+| `PISOLINO_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
+| `PISOLINO_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
+| `PISOLINO_BIN` | Installed plugin's `target/release/pisolino` | Optional helper executable override. |
+| `PISOLINO_DEBUG` | Unset | Print state diagnostics when set, even to `0`; unset to disable. Export it for the helper. |
 
 Missing or failed Shellsaver falls back to the static message. Settings apply
 when a managed session starts. Nothing edits your shell or Codex configuration.
@@ -129,7 +130,7 @@ handling, idle timing, Shellsaver, and wake behavior remain common.
 cargo test --manifest-path Cargo.toml
 cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path Cargo.toml --check
-zsh -n agent-idle.plugin.zsh
+zsh -n pisolino.plugin.zsh
 zsh tests/plugin.zsh
 python3 tests/pty_harness.py
 ```
@@ -137,11 +138,11 @@ python3 tests/pty_harness.py
 Python is used only by the integration-test fixtures. They use the standard
 library and a fake Codex service. Shellsaver tests require an Oh My Zsh checkout
 containing `tools/shellsaver.zsh`; it is not vendored in this repository.
-The verification scripts use `AGENT_IDLE_SHELLSAVER_ROOT` or `ZSH` when set.
+The verification scripts use `PISOLINO_SHELLSAVER_ROOT` or `ZSH` when set.
 Otherwise, they check `../ohmyzsh/`, then `~/.oh-my-zsh/`. To use another checkout:
 
 ```sh
-AGENT_IDLE_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
+PISOLINO_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 ```
 
 Run commands from the repository root. Build the release binary before running
@@ -195,6 +196,6 @@ trusted. The test does not accept folder-trust prompts automatically.
 The live test always enables state-only diagnostics to track the session ID;
 `--turn` requests another minimal turn. `--shellsaver` tests the real Shellsaver
 wake path; `--minutes .05` uses a three-second idle timer for a saved-session
-test. `AGENT_IDLE_DEBUG=1` enables the same diagnostics for a manual helper run.
-The [verification report](docs/verification/agent-idle.md) records actual
+test. `PISOLINO_DEBUG=1` enables the same diagnostics for a manual helper run.
+The [verification report](docs/verification/pisolino.md) records actual
 memory and CPU observations rather than an assumed footprint.

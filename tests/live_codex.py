@@ -36,7 +36,7 @@ parser.add_argument('--shellsaver', action='store_true')
 parser.add_argument('--minutes', default='.4')
 parser.add_argument('--turn', action='store_true', help='send one minimal verification turn even when resuming')
 options = parser.parse_args()
-os.environ['AGENT_IDLE_DEBUG'] = '1'
+os.environ['PISOLINO_DEBUG'] = '1'
 args = (('resume', options.resume) if options.resume else ()) + ('--no-alt-screen', '-m', 'gpt-5.6-luna', '-C', options.cwd)
 if not options.resume or options.turn:
     args += ('Reply with exactly OK. Do not inspect files or use tools.',)
@@ -71,13 +71,13 @@ try:
             break
     if marker not in session.output:
         print('SESSION_IDS', re.findall(rb'target=([a-zA-Z0-9-]+)', session.output), flush=True)
-        print('DIAGNOSTICS', re.findall(rb'agent-idle debug: [^\r\n]*', session.output), flush=True)
+        print('DIAGNOSTICS', re.findall(rb'pisolino debug: [^\r\n]*', session.output), flush=True)
         print('FAILED', repr(bytes(session.output[-3000:])), flush=True)
         raise AssertionError('real client did not hibernate')
     ids = re.findall(rb'target=([a-zA-Z0-9-]+)', session.output)
     assert ids, 'missing session ID'
     report['session_id'] = ids[-1].decode()
-    report['state_transitions'] = [line.decode() for line in re.findall(rb'agent-idle debug: [^\r\n]*', session.output)]
+    report['state_transitions'] = [line.decode() for line in re.findall(rb'pisolino debug: [^\r\n]*', session.output)]
     report['hibernated'] = memory(session.process.pid)
     assert_clients_closed()
     start = Path(f'/proc/{session.process.pid}/stat').read_text().split()

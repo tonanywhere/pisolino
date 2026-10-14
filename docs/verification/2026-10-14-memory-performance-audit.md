@@ -1,4 +1,4 @@
-# Agent-idle memory and performance audit
+# Pisolino memory and performance audit
 
 Date: 2026-10-14
 

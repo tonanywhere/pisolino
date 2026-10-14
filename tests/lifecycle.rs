@@ -1,4 +1,4 @@
-use agent_idle::{
+use pisolino::{
     adapter::{codex::Codex, AgentAdapter, AgentState},
     lifecycle::IdleTimer,
 };
@@ -136,7 +136,7 @@ fn equal_request_ids_in_opposite_directions_do_not_resolve_an_approval() {
 
 #[test]
 fn launch_preserves_options_but_removes_prompt_and_attachments_on_resume() {
-    use agent_idle::adapter::codex::Launch;
+    use pisolino::adapter::codex::Launch;
     let launch = Launch::parse(
         &[
             "-m",

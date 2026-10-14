@@ -1,7 +1,7 @@
-# Agent idle plugin: Codex first
+# Pisolino plugin: Codex first
 
 Status: implemented and verified on Linux with Codex 0.162.1.
-See [verification results](../../verification/agent-idle.md).
+See [verification results](../../verification/pisolino.md).
 
 ## Purpose and scope
 
@@ -21,7 +21,7 @@ selected architecture for the first version.
 
 Use three components:
 
-- A Zsh plugin exposes `agent-idle codex [arguments...]` and configuration.
+- A Zsh plugin exposes `pisolino codex [arguments...]` and configuration.
 - One Rust supervisor per session owns its PTY, client process, timer, adapter
   state, terminal restoration, and optional Shellsaver. It directly forwards
   input, output, and resize events between the terminal and client.
@@ -114,9 +114,9 @@ automatic restart. If resume fails, show the exact manual resume command.
 ## Configuration
 
 ```zsh
-AGENT_IDLE_MINUTES=15
-AGENT_IDLE_SHELLSAVER=true
-AGENT_IDLE_SCENE=aquarium
+PISOLINO_MINUTES=15
+PISOLINO_SHELLSAVER=true
+PISOLINO_SCENE=aquarium
 ```
 
 Zero minutes disables hibernation. Reject negative or nonnumeric values.
