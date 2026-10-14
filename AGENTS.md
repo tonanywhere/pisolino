@@ -1,0 +1,69 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+`agent-idle` supervises idle Codex clients and resumes saved conversations.
+`agent-idle.plugin.zsh` provides the `codex` shell wrapper.
+
+- `src/adapter/`: agent-specific launch, configuration, and protocol handling.
+- `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
+- `src/terminal.rs`, `src/transport.rs`, and `src/interrupt.rs`: terminal control,
+  WebSocket transport, and interrupted I/O handling.
+- `tests/`: Rust integration tests, Zsh assertions, Python PTY tests, and fake
+  Codex fixtures.
+- `docs/`: design records, verification evidence, and handoff notes. Check older
+  notes against current code.
+
+Shellsaver requires an external Oh My Zsh checkout.
+
+## Build, Test, and Development Commands
+
+Run from the repository root:
+
+```sh
+cargo build --release              # Build the executable used by Python tests.
+cargo test                         # Run Rust unit and integration tests.
+cargo fmt --check                  # Check Rust formatting.
+cargo clippy --all-targets -- -D warnings
+zsh -n agent-idle.plugin.zsh        # Check plugin syntax.
+zsh tests/plugin.zsh               # Verify wrapper arguments and errors.
+python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
+```
+
+For manual use, source `agent-idle.plugin.zsh` in Zsh, then run `codex`.
+
+## Coding Style & Naming Conventions
+
+Use rustfmt for Rust formatting and snake_case for functions and modules.
+Match existing indentation: four spaces in Rust and Python, two in Zsh.
+Keep agent-specific behavior in adapters. Keep terminal and lifecycle behavior
+shared. Add comments that explain non-obvious constraints, not routine actions.
+
+## Testing Guidelines
+
+Use Rust's built-in test framework and Python `unittest`. Name tests after their
+expected behavior. Cover protocol and lifecycle regressions, including terminal
+restoration and owned-process cleanup.
+
+Build the release binary before running PTY tests. Set
+`AGENT_IDLE_SHELLSAVER_ROOT` to a directory containing `tools/shellsaver.zsh` if
+automatic discovery fails. Use fake fixtures for routine verification. Run live
+Codex tests only with explicit authorization; they can create model requests.
+
+## Commit & Pull Request Guidelines
+
+History uses Conventional Commits, such as
+`fix(adapter): accept --remote in codex resume commands`.
+Use an imperative subject, at most 70 characters, and no body. Keep each commit
+focused on one purpose. Include related tests and documentation.
+
+Pull requests should describe the problem, resulting behavior, and checks run.
+Link relevant issues and identify compatibility limits or omitted checks.
+
+## Safety & Configuration
+
+Hibernate only confirmed idle sessions with saved history. Preserve the exact
+resume ID and permission profile. Never replay initial prompts or attachments.
+Cleanup must target owned client processes and preserve the shared server.
+Do not change global shell configuration, Codex configuration, or folder trust
+without explicit authorization.
