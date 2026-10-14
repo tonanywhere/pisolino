@@ -7,7 +7,7 @@ import socket
 import struct
 import time
 
-from pty_harness import TerminalSession
+from pty_harness import TerminalSession, shellsaver_root
 import ws
 
 
@@ -45,6 +45,7 @@ parser.add_argument('--cwd', default=str(Path.cwd()))
 parser.add_argument('--shellsaver', action='store_true')
 parser.add_argument('--sessions', nargs='+', help='explicit saved verification conversation IDs')
 options = parser.parse_args()
+extra = ('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
 home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
 upstream = home / 'app-server-control/app-server-control.sock'
 observer = ws.connect(str(upstream))
@@ -69,7 +70,7 @@ running = []
 try:
     for target in sessions[:options.count]:
         running.append(TerminalSession({**os.environ, 'TERM': 'xterm-256color'}, minutes='.4',
-                       extra=(('--shellsaver', 'true', '--zsh-root', str(Path(__file__).resolve().parents[2] / 'ohmyzsh')) if options.shellsaver else ()),
+                       extra=extra,
                        agent_args=('resume', target, '--no-alt-screen', '-C', options.cwd)))
     deadline = time.monotonic() + 90
     marker = b'\x1b[?1049h' if options.shellsaver else b'Codex client closed'

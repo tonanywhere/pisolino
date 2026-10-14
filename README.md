@@ -136,8 +136,16 @@ python3 tests/pty_harness.py
 
 Python is used only by the integration-test fixtures. They use the standard
 library and a fake Codex service. Shellsaver tests require an Oh My Zsh checkout
-with `tools/shellsaver.zsh` at `../ohmyzsh/`; it is not vendored in this repository.
-Run commands from the repository root.
+containing `tools/shellsaver.zsh`; it is not vendored in this repository.
+The verification scripts use `AGENT_IDLE_SHELLSAVER_ROOT` or `ZSH` when set.
+Otherwise, they check `../ohmyzsh/`, then `~/.oh-my-zsh/`. To use another checkout:
+
+```sh
+AGENT_IDLE_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
+```
+
+Run commands from the repository root. Build the release binary before running
+the Python verification scripts with `cargo build --release`.
 
 Live verification is explicit. This command creates a test conversation and
 sends one minimal turn using `gpt-5.6-luna`:

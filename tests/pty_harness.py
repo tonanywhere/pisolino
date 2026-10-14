@@ -20,6 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'target/release/agent-idle'
 
 
+def shellsaver_root():
+    configured = os.environ.get('AGENT_IDLE_SHELLSAVER_ROOT') or os.environ.get('ZSH')
+    candidates = ([Path(configured).expanduser()] if configured else
+                  [ROOT.parent / 'ohmyzsh', Path.home() / '.oh-my-zsh'])
+    for root in candidates:
+        if (root / 'tools/shellsaver.zsh').is_file():
+            return root
+    searched = ', '.join(str(root) for root in candidates)
+    raise FileNotFoundError(
+        f'Shellsaver not found in: {searched}. Set AGENT_IDLE_SHELLSAVER_ROOT '
+        'to an Oh My Zsh directory containing tools/shellsaver.zsh.')
+
+
 class Daemon:
     def __init__(self, root):
         self.path = root / 'app-server-control/app-server-control.sock'
@@ -256,7 +269,7 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_real_shellsaver_wakes_and_ctrl_c_exits_cleanly(self):
-        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(ROOT.parent / 'ohmyzsh')))
+        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
         session.wait(b'\x1b[?1049h')
         session.send(b'x')
         session.wait(b'READY fixture-session')
@@ -265,7 +278,7 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_shellsaver_wake_survives_signals_during_resume_configuration(self):
-        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(ROOT.parent / 'ohmyzsh')))
+        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
         session.wait(b'\x1b[?1049h')
         self.daemon.config_delay = .3
         session.send(b'x')
