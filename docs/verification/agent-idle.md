@@ -195,8 +195,10 @@ existing user conversation was changed for this verification.
 
 Linux and Codex 0.162.1 are the tested combination. macOS and other Codex versions
 are not verified. New empty sessions cannot hibernate before saved history.
-Custom CLI profiles, `-c`, worktrees, added workspace roots, external remote
-targets, and noninteractive commands are rejected. Folder trust remains the
+Custom CLI profiles, `-c`, worktrees, added workspace roots, and
+noninteractive commands are rejected. A `--remote` target in a Codex
+disconnect hint is stripped; the session resumes from the shared server.
+Folder trust remains the
 user's normal Codex decision. Focus wake and adopting existing clients are not
 implemented. SIGKILL cannot run terminal cleanup.
 
