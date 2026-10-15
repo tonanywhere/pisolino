@@ -11,8 +11,10 @@
   WebSocket transport, and interrupted I/O handling.
 - `tests/`: Rust integration tests, Zsh assertions, Python PTY tests, and fake
   Codex fixtures.
-- `docs/`: design records, verification evidence, and handoff notes. Check older
-  notes against current code.
+- `docs/`: human documentation intended for publication in the repository.
+- `.agents/`: all agent work artifacts, including plans, research, reviews,
+  verification evidence, scratch files, and handoff notes. Apply this rule
+  to delegated tasks too.
 
 ## External integrations
 
