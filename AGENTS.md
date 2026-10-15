@@ -45,6 +45,36 @@ source ./pisolino.plugin.zsh
 codex
 ```
 
+## Task Completion in Worktrees
+
+- Before reporting development complete, run `sh scripts/verify.sh` from the
+  task worktree. This checks the current files, including uncommitted edits,
+  and stable version consistency between `Cargo.toml` and `Cargo.lock`.
+  It does not require a version increase against another branch.
+- Before integrating a local branch, the orchestrating agent must run
+  `sh scripts/verify.sh --merge <dev-branch>` from the clean target worktree
+  (normally `main`). This tests an isolated temporary merge into current HEAD
+  and requires its stable package version to exceed the target's version.
+  It does not modify or merge either original branch.
+- Shipped behavior changes require matching versions in `Cargo.toml` and the
+  root-package entry in `Cargo.lock`: patch for compatible fixes, minor for
+  compatible features. Ask the maintainer about breaking changes. The integrator
+  owns the final version decision; do not allocate versions independently of
+  integration order or bump once per implementation commit.
+- For documentation, tests, tooling, or behavior-preserving refactors, use
+  `sh scripts/verify.sh --merge <dev-branch> --bump none` during integration.
+  This requires an unchanged version relative to target HEAD; explain the
+  exemption in the handoff. `--bump` is only available with `--merge`.
+- Integrate one branch at a time. A colliding/stale version or merge conflict
+  must be resolved in the candidate branch before retrying verification.
+  Integrate only the exact target/source commit pair printed by a successful
+  run. Rerun if either changes, including after rebases or version corrections.
+- Report verification results, version decisions, and integration commit IDs
+  when applicable. Failed or unavailable checks mean verification is incomplete.
+- The scripts require Python 3.11+, run fake fixtures, and do not authorize live
+  Codex requests. They are not automatic hooks; the agents/orchestrator must
+  invoke them and require a successful gate before accepting integration.
+
 ## Coding Style & Naming Conventions
 
 Use rustfmt for Rust formatting and snake_case for functions and modules.

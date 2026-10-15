@@ -126,6 +126,60 @@ handling, idle timing, Shellsaver, and wake behavior remain common.
 
 ## Verification
 
+The development agent runs the local CI entry point in its active worktree:
+
+```sh
+sh scripts/verify.sh
+```
+
+This checks the current files, including uncommitted edits, and requires the
+stable package version to match the root package in `Cargo.lock`. It does not
+require a version increase. It runs the verification-tool regressions,
+formatting, Clippy, Rust tests, release build, Zsh checks, and fake Codex PTY
+tests. It requires Python 3.11+, Rust/Cargo, Zsh, and the Shellsaver checkout
+below. Cargo runs offline with a locked dependency graph: provision the Rust
+toolchain and dependency cache beforehand. Missing dependencies fail rather
+than download. It stops at the first failure and never runs live Codex tests.
+
+Before integrating a local branch, the orchestrator runs this from a **clean
+target worktree**, normally `main`:
+
+```sh
+sh scripts/verify.sh --merge feature/example
+```
+
+The script pins target HEAD and the local source branch to exact commit IDs,
+constructs their merge in a disposable local clone, and runs checks on the
+combined tree. Only committed source changes are included. The check list and
+version policy come from the invoking checkout. The temporary clone is removed
+on normal success, failure, or keyboard interruption; neither original branch,
+index, nor worktree registry is changed. No actual integration is performed.
+Like any build/test command, this executes candidate code; it is not a sandbox
+for untrusted branches.
+
+Integration requires the resulting stable version to exceed target HEAD and
+match `Cargo.lock`. For documentation, tests, tooling, and behavior-preserving
+refactors, use:
+
+```sh
+sh scripts/verify.sh --merge tooling/example --bump none
+```
+
+This requires the version to remain unchanged relative to target HEAD; explain
+the exemption in the handoff. `--bump` is only valid with `--merge`. The old
+`--base` argument is no longer needed or accepted.
+
+Integrate **one branch at a time**. Resolve conflicts or stale/colliding versions
+in the candidate branch, then rerun verification. The integrator owns final
+version allocation: patch for compatible fixes, minor for compatible features;
+consult the maintainer about breaking changes. The gate validates ordering, not
+whether a bump's size matches the change's semantics, and never edits versions
+for you. After success, integrate only the printed target/source commit pair;
+rerun if either changes. This catches parallel tasks selecting the same next
+version after the first task lands.
+
+Individual checks:
+
 ```sh
 cargo test --manifest-path Cargo.toml
 cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings
