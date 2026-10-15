@@ -105,7 +105,8 @@ and wake use the selected exact session ID.
 Commands in `NON_INTERACTIVE` (including `exec`/`e` and `apply`/`a`) are passed
 directly to Codex without supervision. Help/version flags are also passed
 directly when they occur after positional prompts or targets, including
-`hello --help`, `resume SESSION PROMPT --help`, and `fork -h`. Picker-only
+`hello --help`, `resume SESSION PROMPT --help`, `fork -h`, and the single-dash
+`-help`/`-version` forms. Picker-only
 booleans supported by the installed `resume`/`fork` help (`--all`, `--last`,
 and `resume --include-non-interactive`) are recognized for help forwarding but
 are not replayed when wake already has an exact session ID; known option
