@@ -1,7 +1,7 @@
 use pisolino::{adapter, adapter::codex::Launch, config::Config};
 
 #[test]
-fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
+fn unsupported_interactive_options_are_forwarded_to_codex() {
     for args in [
         vec!["--no-daemon"],
         vec!["--remote"],
@@ -13,8 +13,173 @@ fn unsafe_or_ambiguous_launch_forms_fail_before_terminal_allocation() {
         vec!["-m"],
         vec!["resume", "--last"],
     ] {
-        assert!(Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).is_err());
+        let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
+        assert!(!launch.passthrough);
     }
+}
+
+#[test]
+fn supervised_launch_preserves_arbitrary_option_values_for_resume() {
+    let args: Vec<std::ffi::OsString> = ["--profile", "custom", "-c", "model=x", "initial prompt"]
+        .map(Into::into)
+        .to_vec();
+    let launch = Launch::parse(&args).unwrap();
+    let expected: Vec<std::ffi::OsString> = ["--profile", "custom", "-c", "model=x"]
+        .map(Into::into)
+        .to_vec();
+    assert_eq!(launch.persistent, expected);
+    assert_eq!(&launch.initial[..args.len()], args);
+}
+
+#[test]
+fn attached_cwd_is_preserved_without_duplicate_injection() {
+    let launch = Launch::parse(&["-C/tmp".into(), "initial prompt".into()]).unwrap();
+    assert_eq!(launch.cwd, std::path::PathBuf::from("/tmp"));
+    assert_eq!(
+        launch.initial,
+        ["-C/tmp", "initial prompt"].map(std::ffi::OsString::from)
+    );
+}
+
+#[test]
+fn noninteractive_aliases_are_exact_passthroughs_after_options() {
+    for args in [
+        vec!["--profile", "custom", "exec", "echo"],
+        vec!["--profile", "custom", "e", "echo"],
+        vec!["--profile", "custom", "apply", "task"],
+        vec!["--profile", "custom", "a", "task"],
+        vec!["-pcustom", "e", "echo"],
+        vec!["resume", "--help"],
+        vec!["resume", "session-id", "--help"],
+        vec!["fork", "-h"],
+        vec!["fork", "session-id", "--help"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        let launch = Launch::parse(&args).unwrap();
+        assert!(launch.passthrough);
+        assert_eq!(launch.raw, args);
+    }
+}
+
+#[test]
+fn interactive_subcommand_positionals_do_not_promote_noninteractive_names() {
+    for args in [
+        vec!["fork", "exec"],
+        vec!["resume", "session-id", "exec"],
+        vec!["fork", "session-id", "--"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(!Launch::parse(&args).unwrap().passthrough);
+    }
+}
+
+#[test]
+fn help_flags_after_positionals_skip_option_values_and_boundaries() {
+    for args in [
+        vec!["hello", "--help"],
+        vec!["resume", "session-id", "prompt", "--help"],
+        vec!["resume", "exec", "--help"],
+        vec!["fork", "help", "-h"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(Launch::parse(&args).unwrap().passthrough);
+    }
+    for args in [
+        vec!["hello", "--profile", "--help"],
+        vec!["hello", "--image", "/tmp/one.png", "exec"],
+        vec!["hello", "--unknown", "--help"],
+        vec!["hello", "--", "--help"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(!Launch::parse(&args).unwrap().passthrough);
+    }
+}
+
+#[test]
+fn image_values_are_not_commands_and_codex_help_stays_passthrough() {
+    for args in [
+        vec!["--image", "/tmp/one.png", "exec"],
+        vec!["--image=/tmp/one.png", "exec"],
+        vec!["-i", "/tmp/one.png", "exec"],
+        vec!["-i/tmp/one.png", "exec"],
+        vec!["resume", "--", "--help"],
+        vec!["fork", "--", "-h"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(!Launch::parse(&args).unwrap().passthrough);
+    }
+    for args in [
+        vec!["exec", "--image", "/tmp/one.png"],
+        vec!["--image", "/tmp/one.png", "exec", "--help"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        assert!(Launch::parse(&args).unwrap().passthrough);
+    }
+}
+
+#[test]
+fn fork_remains_supervised_after_options() {
+    let launch = Launch::parse(&[
+        "--profile".into(),
+        "custom".into(),
+        "fork".into(),
+        "prompt".into(),
+    ])
+    .unwrap();
+    assert!(!launch.passthrough);
+}
+
+#[test]
+fn noninteractive_commands_remain_exact_passthroughs() {
+    let args = ["exec", "--profile", "custom", "echo"]
+        .map(Into::into)
+        .to_vec();
+    let launch = Launch::parse(&args).unwrap();
+    assert!(launch.passthrough);
+    assert_eq!(launch.raw, args);
+}
+
+#[test]
+fn boolean_options_do_not_replay_the_initial_prompt() {
+    let args = ["--worktree", "initial prompt"].map(Into::into).to_vec();
+    let launch = Launch::parse(&args).unwrap();
+    let expected: Vec<std::ffi::OsString> = ["--worktree"].map(Into::into).to_vec();
+    assert_eq!(launch.persistent, expected);
+}
+
+#[test]
+fn inline_images_are_not_replayed_and_inline_remote_is_replaced() {
+    let args = [
+        "--image=/tmp/image.png",
+        "--remote=unix:///tmp/external.sock",
+        "--profile",
+        "custom",
+        "initial prompt",
+    ]
+    .map(Into::into)
+    .to_vec();
+    let launch = Launch::parse(&args).unwrap();
+    assert!(launch
+        .initial
+        .iter()
+        .any(|arg| arg == "--image=/tmp/image.png"));
+    assert!(!launch
+        .initial
+        .iter()
+        .any(|arg| arg == "--remote=unix:///tmp/external.sock"));
+    let expected: Vec<std::ffi::OsString> = ["--profile", "custom"].map(Into::into).to_vec();
+    assert_eq!(launch.persistent, expected);
+}
+
+#[test]
+fn hypervisor_arguments_precede_the_option_terminator() {
+    let mut driver = adapter::driver("codex", &["--".into(), "initial prompt".into()]).unwrap();
+    let initial = driver.initial_args();
+    let connected = driver.connected_args(&initial, std::path::Path::new("/tmp/pisolino.sock"));
+    let terminator = connected.iter().position(|arg| arg == "--").unwrap();
+    let remote = connected.iter().position(|arg| arg == "--remote").unwrap();
+    assert!(remote < terminator);
+    assert_eq!(connected[terminator + 1], "initial prompt");
 }
 
 #[test]

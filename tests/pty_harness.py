@@ -45,6 +45,7 @@ class Daemon:
         self.config_directories = []
         self.methods = []
         self.thread_ids = []
+        self.runtime_environments = None
         self.config_delay = 0
         self.config = {}
         threading.Thread(target=self.accept, daemon=True).start()
@@ -86,7 +87,10 @@ class Daemon:
                 elif method in ('thread/start', 'thread/resume'):
                     self.selected_permissions.append((message['params'].get('permissions'), message['params'].get('sandbox')))
                     target = message['params'].get('threadId', 'fixture-session')
-                    send({'id': message['id'], 'result': {'cwd': str(ROOT), 'thread': {'id': target, 'path': str(ROOT / 'Cargo.toml'), 'status': {'type': 'idle'}}}})
+                    result = {'cwd': str(ROOT), 'thread': {'id': target, 'path': str(ROOT / 'Cargo.toml'), 'status': {'type': 'idle'}, 'turns': [1]}}
+                    if self.runtime_environments is not None:
+                        result['thread']['environments'] = self.runtime_environments
+                    send({'id': message['id'], 'result': result})
                 elif method == 'turn/start':
                     target = message['params']['threadId']
                     send({'id': message['id'], 'result': {}})
@@ -415,17 +419,103 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.daemon.selected_permissions[1], ('custom', None))
         self.assertEqual(self.daemon.config_directories[-1], str(ROOT))
 
-    def test_multiple_workspace_roots_are_rejected_before_launch(self):
+    def test_explicit_permission_options_preserve_sandbox_through_wake(self):
+        self.daemon.config = {'default_permissions': 'custom'}
+        self.env['FAKE_PERMISSION_PROBE'] = '1'
+        for args in [
+            ('--sandbox=read-only',),
+            ('-c', 'sandbox_mode="read-only"'),
+            ('--profile', 'custom'),
+            ('--profile=custom',),
+            ('-p', 'custom'),
+            ('-p=custom',),
+            ('-pcustom',),
+        ]:
+            with self.subTest(args=args):
+                session = TerminalSession(self.env, minutes='.01', agent_args=args)
+                self.sessions.append(session)
+                try:
+                    session.wait(b'READY fixture-session')
+                    self.assertEqual(self.daemon.selected_permissions[-1], (None, 'read-only'))
+                    session.wait(b'Codex client closed')
+                    session.send(b'x')
+                    session.wait(b'READY fixture-session')
+                    self.assertEqual(self.daemon.selected_permissions[-1], (None, 'read-only'))
+                finally:
+                    session.close()
+                    self.sessions.remove(session)
+
+    def test_help_boundary_and_interactive_subcommands_bypass_without_a_tty(self):
+        for index, args in enumerate([
+            ('resume', '--help'),
+            ('resume', '--all', '--help'),
+            ('resume', '--include-non-interactive', '--help'),
+            ('resume', '--last', '--help'),
+            ('fork', '-h'),
+            ('fork', '--all', '-h'),
+            ('hello', '--help'),
+            ('resume', 'fixture-session', 'prompt', '--help'),
+            ('resume', 'exec', '--help'),
+        ]):
+            record = Path(self.directory.name) / f'argv-{index}'
+            env = {
+                **self.env,
+                'FAKE_RECORD_ARGS': str(record),
+            }
+            result = subprocess.run(
+                [
+                    str(BINARY), '--minutes', '0', '--shellsaver', 'false',
+                    '--', 'codex', *args,
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                timeout=8,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(record.read_text()), list(args))
+
+        record = Path(self.directory.name) / 'argv-help'
+        env = {**self.env, 'FAKE_RECORD_ARGS': str(record)}
+        result = subprocess.run(
+            [
+                str(BINARY), '--help', '--minutes', '0',
+                '--', 'codex', 'resume', '--help',
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            timeout=8,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b'Usage: pisolino', result.stdout)
+        self.assertFalse(record.exists())
+
+    def test_runtime_workspace_roots_are_supervised_without_hibernation(self):
+        self.daemon.runtime_environments = [{
+            'cwd': str(ROOT),
+            'environmentId': 'fixture',
+            'runtimeWorkspaceRoots': ['/tmp/a', '/tmp/b'],
+        }]
+        session = self.session()
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            session.read(.05)
+        self.assertNotIn(b'Codex client closed', session.output)
+        session.send(b'Q')
+        session.finish()
+
+    def test_multiple_workspace_roots_are_supervised_without_hibernation(self):
         self.daemon.config = {'workspace_roots': ['/tmp/a', '/tmp/b']}
-        session = TerminalSession(self.env)
-        self.sessions.append(session)
-        deadline = time.monotonic() + 5
-        while session.process.poll() is None and time.monotonic() < deadline:
-            session.read()
-        session.read()
-        self.assertEqual(session.process.returncode, 1)
-        self.assertIn(b'multiple workspace roots', session.output)
-        self.assertNotIn(b'READY', session.output)
+        session = self.session()
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            session.read(.05)
+        self.assertNotIn(b'Codex client closed', session.output)
+        session.send(b'Q')
+        session.finish()
 
 
 if __name__ == '__main__':

@@ -86,24 +86,46 @@ The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not logged
 or retained as terminal history. The proxy directory is private to your user and
 is removed on normal cleanup. The server starts through Codex's normal daemon
-command if it is not already running. The driver reads the effective configuration
-and forwards its selected named permission profile explicitly. An explicit `-s`
-sandbox option takes precedence. No configuration file is edited.
+command if it is not already running. The driver reads the effective
+configuration and forwards its selected named permission profile when no
+explicit permission or sandbox setting was requested. Inline `-s/--sandbox`,
+`-p/--profile`, and permission-related `-c/--config` overrides remain under
+Codex's control; Pisolino never replaces them with a cwd default. No
+configuration file is edited.
 
 Codex connects through its explicit remote transport, even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
-features. The first version accepts interactive launches, including `-C`, `-m`,
-`-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and individual `-i`
-attachments. Bare `resume` stays supervised through Codex's picker until a
-saved session is selected. The proxy accepts the new TUI connection after the
-picker closes its connection, rebuilding observed state before hibernation is
-allowed. Hibernation and wake use the selected exact session ID.
-Custom profiles, `-c`, worktrees, additional workspace roots, externally supplied
-remote targets, ambiguous launch forms, and noninteractive subcommands are
-rejected. This prevents silently ignoring launch settings that need more
-compatibility work. A configuration preflight also rejects multiple explicit
-workspace roots. Named permission profiles are preserved through their profile
-IDs, so the server applies their filesystem and network settings.
+features. The first version accepts interactive launches, including `-C`,
+attached `-C/path`, `-m`, `-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and
+`-i/--image` attachments (each image option consumes its variadic image values).
+Bare `resume` stays supervised through Codex's picker until a saved session is
+selected. The proxy accepts the new TUI connection after the picker closes its
+connection, rebuilding observed state before hibernation is allowed. Hibernation
+and wake use the selected exact session ID.
+Commands in `NON_INTERACTIVE` (including `exec`/`e` and `apply`/`a`) are passed
+directly to Codex without supervision. Help/version flags are also passed
+directly when they occur after positional prompts or targets, including
+`hello --help`, `resume SESSION PROMPT --help`, and `fork -h`. Picker-only
+booleans supported by the installed `resume`/`fork` help (`--all`, `--last`,
+and `resume --include-non-interactive`) are recognized for help forwarding but
+are not replayed when wake already has an exact session ID; known option
+values, variadic image values, unknown/malformed options, and tokens after
+Codex's own `--` are not mistaken for help. `fork` without help remains
+supervised. Pisolino's own help is recognized only before the `--` agent
+delimiter; Codex arguments after that delimiter, including a literal prompt
+after Codex's own `--`, remain Codex input. All other invocations are
+supervised instead of being rejected for unknown options, missing values,
+custom profiles, `-c`, or worktrees. Codex remains responsible for validating
+those arguments. Pisolino still owns the local remote transport and resume
+reconstruction.
+Multiple workspace roots no longer block launch; configuration metadata and
+the schema-shaped nullable `Thread.environments` array preserve ambiguity from
+each `ThreadEnvironment.runtimeWorkspaceRoots`, even when a later response
+omits, nulls, empties, or reduces those fields, so the adapter reports unknown
+state and will not hibernate. Multiple selected environments remain
+conservative when their contexts or roots differ or are not knowable.
+Named permission profiles are preserved through their
+profile IDs, so the server applies their filesystem and network settings.
 
 Active turns, approvals, input requests, observed descendant work, and running
 commands prevent hibernation. Unknown state also prevents it. Side chats and

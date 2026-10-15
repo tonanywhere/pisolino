@@ -11,8 +11,8 @@ use std::{
 
 const NON_INTERACTIVE: &[&str] = &[
     "exec",
+    "e",
     "review",
-    "fork",
     "login",
     "logout",
     "app-server",
@@ -30,6 +30,7 @@ const NON_INTERACTIVE: &[&str] = &[
     "sandbox",
     "debug",
     "apply",
+    "a",
     "help",
     "unarchive",
     "migrate-rollouts",
@@ -40,6 +41,188 @@ const NON_INTERACTIVE: &[&str] = &[
     "--help",
     "-h",
 ];
+const PERSISTENT_VALUE_OPTIONS: &[&str] = &[
+    "-m",
+    "--model",
+    "-s",
+    "--sandbox",
+    "-a",
+    "--ask-for-approval",
+    "-p",
+    "--profile",
+    "-c",
+    "--config",
+    "--enable",
+    "--disable",
+    "--remote-auth-token-env",
+    "--local-provider",
+    "--add-dir",
+];
+
+const PERSISTENT_BOOLEAN_OPTIONS: &[&str] = &[
+    "--no-alt-screen",
+    "--approve-for-me",
+    "--oss",
+    "--strict-config",
+    "--search",
+    "--worktree",
+    "--no-daemon",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "--dangerously-bypass-hook-trust",
+];
+
+fn picker_boolean_option(command: &str, value: &str) -> bool {
+    match command {
+        "resume" => matches!(value, "--last" | "--all" | "--include-non-interactive"),
+        "fork" => matches!(value, "--last" | "--all"),
+        _ => false,
+    }
+}
+
+fn attached_cwd(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("-C=")
+        .or_else(|| value.strip_prefix("--cd="))
+        .or_else(|| value.strip_prefix("-C").filter(|path| !path.is_empty()))
+}
+
+fn inline_option_value(value: &str, option: &str) -> bool {
+    value
+        .strip_prefix(option)
+        .is_some_and(|suffix| suffix.starts_with('='))
+}
+fn image_option(value: &str) -> bool {
+    value == "-i"
+        || value == "--image"
+        || value.starts_with("-i=")
+        || value.starts_with("--image=")
+        || (value.starts_with("-i") && value.len() > 2)
+}
+
+fn skip_image_values(args: &[OsString], index: usize) -> usize {
+    let mut next = index + 1;
+    while args
+        .get(next)
+        .and_then(|arg| arg.to_str())
+        .is_some_and(|value| !value.starts_with('-'))
+    {
+        next += 1;
+    }
+    next
+}
+
+fn compact_option_value(value: &str) -> bool {
+    ["-m", "-s", "-a", "-p", "-c"].iter().any(|option| {
+        value
+            .strip_prefix(option)
+            .is_some_and(|rest| !rest.is_empty())
+    })
+}
+
+fn non_interactive_command(args: &[OsString]) -> bool {
+    let mut index = 0;
+    while index < args.len() {
+        let Some(value) = args[index].to_str() else {
+            return false;
+        };
+        if value == "--" {
+            return false;
+        }
+        if NON_INTERACTIVE.contains(&value) {
+            return true;
+        }
+        if image_option(value) {
+            index = skip_image_values(args, index);
+            continue;
+        }
+        if matches!(value, "-C" | "--cd" | "--remote") || PERSISTENT_VALUE_OPTIONS.contains(&value)
+        {
+            index += 2;
+            continue;
+        }
+        if attached_cwd(value).is_some()
+            || compact_option_value(value)
+            || PERSISTENT_VALUE_OPTIONS
+                .iter()
+                .any(|option| inline_option_value(value, option))
+            || value.starts_with("--remote=")
+        {
+            index += 1;
+            continue;
+        }
+        if PERSISTENT_BOOLEAN_OPTIONS.contains(&value) {
+            index += 1;
+            continue;
+        }
+        return false;
+    }
+    false
+}
+
+fn help_request(args: &[OsString]) -> bool {
+    let mut index = 0;
+    let mut command = None;
+    while index < args.len() {
+        let Some(value) = args[index].to_str() else {
+            return false;
+        };
+        if value == "--" {
+            return false;
+        }
+        if matches!(value, "--help" | "-h" | "--version" | "-V") {
+            return true;
+        }
+        if image_option(value) {
+            index = skip_image_values(args, index);
+            continue;
+        }
+        if matches!(value, "-C" | "--cd" | "--remote") || PERSISTENT_VALUE_OPTIONS.contains(&value)
+        {
+            index += 2;
+            continue;
+        }
+        if attached_cwd(value).is_some()
+            || compact_option_value(value)
+            || PERSISTENT_VALUE_OPTIONS
+                .iter()
+                .any(|option| inline_option_value(value, option))
+            || value.starts_with("--remote=")
+            || PERSISTENT_BOOLEAN_OPTIONS.contains(&value)
+        {
+            index += 1;
+            continue;
+        }
+        if command.is_some_and(|name| picker_boolean_option(name, value)) {
+            index += 1;
+            continue;
+        }
+        if value.starts_with('-') {
+            return false;
+        }
+        if command.is_none() {
+            command = Some(value);
+        }
+        index += 1;
+    }
+    false
+}
+
+fn permission_config_override(value: &str) -> bool {
+    let Some((key, _)) = value.split_once('=') else {
+        return false;
+    };
+    key.trim().split('.').any(|part| {
+        matches!(
+            part.trim(),
+            "sandbox_mode"
+                | "sandbox_workspace_write"
+                | "default_permissions"
+                | "permissions"
+                | "approval_policy"
+                | "approvals_reviewer"
+        )
+    })
+}
 
 #[derive(Debug)]
 pub struct Launch {
@@ -54,6 +237,7 @@ pub struct Driver {
     launch: Launch,
     upstream: PathBuf,
     permissions: Option<String>,
+    workspace_count: usize,
 }
 
 impl Driver {
@@ -66,6 +250,7 @@ impl Driver {
             launch: Launch::parse(args)?,
             upstream: home.join("app-server-control/app-server-control.sock"),
             permissions: None,
+            workspace_count: 0,
         })
     }
 }
@@ -82,12 +267,18 @@ impl AgentDriver for Driver {
     }
     fn connected_args(&self, args: &[OsString], endpoint: &std::path::Path) -> Vec<OsString> {
         let mut args = args.to_vec();
-        args.extend([
+        let remote = [
             "--remote".into(),
             format!("unix://{}", endpoint.display()).into(),
-        ]);
+        ];
+        if let Some(index) = args.iter().position(|arg| arg == "--") {
+            args.splice(index..index, remote);
+        } else {
+            args.extend(remote);
+        }
         args
     }
+
     fn upstream(&self) -> &std::path::Path {
         &self.upstream
     }
@@ -101,13 +292,10 @@ impl AgentDriver for Driver {
             }
         }
         let cwd = Launch::parse(args)?.cwd;
-        self.permissions = check_configuration(&self.upstream, &cwd)?;
-        if self
-            .launch
-            .persistent
-            .iter()
-            .any(|arg| arg == "-s" || arg == "--sandbox")
-        {
+        let configuration = check_configuration(&self.upstream, &cwd)?;
+        self.permissions = configuration.default_permissions;
+        self.workspace_count = configuration.workspace_root_count;
+        if self.launch.explicit_permissions() {
             self.permissions = None;
         }
         Ok(())
@@ -115,6 +303,7 @@ impl AgentDriver for Driver {
     fn new_adapter(&self) -> Box<dyn AgentAdapter> {
         let mut adapter = Codex::new(self.launch.persistent.clone());
         adapter.permissions = self.permissions.clone();
+        adapter.workspace_count = self.workspace_count;
         Box::new(adapter)
     }
     fn passthrough_args(&self) -> Option<&[OsString]> {
@@ -125,12 +314,67 @@ impl AgentDriver for Driver {
 }
 
 impl Launch {
+    // A launch-level permission choice must beat the server's cwd default.
+    fn explicit_permissions(&self) -> bool {
+        let mut index = 0;
+        while index < self.raw.len() {
+            let Some(value) = self.raw[index].to_str() else {
+                index += 1;
+                continue;
+            };
+            if value == "--" {
+                break;
+            }
+            if matches!(
+                value,
+                "-s" | "--sandbox"
+                    | "-a"
+                    | "--ask-for-approval"
+                    | "--approve-for-me"
+                    | "--dangerously-bypass-approvals-and-sandbox"
+                    | "-p"
+                    | "--profile"
+            ) || (value.starts_with("-s") && value.len() > 2)
+                || (value.starts_with("-a") && value.len() > 2)
+                || (value.starts_with("-p") && value.len() > 2)
+                || value.starts_with("--ask-for-approval=")
+                || value.starts_with("--sandbox=")
+                || value.starts_with("--profile=")
+            {
+                return true;
+            }
+            if matches!(value, "-c" | "--config") {
+                if self
+                    .raw
+                    .get(index + 1)
+                    .and_then(|arg| arg.to_str())
+                    .is_some_and(permission_config_override)
+                {
+                    return true;
+                }
+                index += 2;
+                continue;
+            }
+            if value
+                .strip_prefix("-c")
+                .is_some_and(permission_config_override)
+            {
+                return true;
+            }
+            if (value.starts_with("-c=") || value.starts_with("--config="))
+                && value
+                    .split_once('=')
+                    .is_some_and(|(_, setting)| permission_config_override(setting))
+            {
+                return true;
+            }
+            index += 1;
+        }
+        false
+    }
+
     pub fn parse(args: &[OsString]) -> Result<Self> {
-        if args
-            .first()
-            .and_then(|arg| arg.to_str())
-            .is_some_and(|arg| NON_INTERACTIVE.contains(&arg))
-        {
+        if non_interactive_command(args) || help_request(args) {
             return Ok(Self {
                 initial: Vec::new(),
                 persistent: Vec::new(),
@@ -142,58 +386,117 @@ impl Launch {
         let mut persistent = Vec::new();
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;
-        let mut positional = false;
         while index < args.len() {
-            let arg = args[index]
-                .to_str()
-                .ok_or("Codex option is not valid UTF-8")?;
-            match arg {
-                "resume" if !positional => {
-                    match args.get(index + 1) {
-                        None => index += 1,
-                        Some(id) => {
-                            if id.to_string_lossy().starts_with('-') {
-                                index += 1;
-                            } else {
-                                index += 2;
-                            }
-                        }
-                    }
+            let arg = &args[index];
+            let Some(value) = arg.to_str() else {
+                index += 1;
+                continue;
+            };
+            if value == "--" {
+                break;
+            }
+            if value == "resume" {
+                index += 1;
+                if args
+                    .get(index)
+                    .is_some_and(|target| !target.to_string_lossy().starts_with('-'))
+                {
+                    index += 1;
                 }
-                "-C" | "--cd" | "-m" | "--model" | "-s" | "--sandbox" |
-                "-a" | "--ask-for-approval" | "-i" | "--image" | "--remote" => {
-                    let value = args.get(index + 1).ok_or("missing Codex option value")?;
-                    if matches!(arg, "-C" | "--cd") {
-                        cwd = std::fs::canonicalize(value)?;
-                    } else if !matches!(arg, "-i" | "--image" | "--remote") {
-                        persistent.extend([args[index].clone(), value.clone()]);
+                continue;
+            }
+            if matches!(value, "-C" | "--cd") {
+                if let Some(path) = args.get(index + 1) {
+                    if let Ok(path) = std::fs::canonicalize(path) {
+                        cwd = path;
                     }
                     index += 2;
+                } else {
+                    index += 1;
                 }
-                "--no-alt-screen" | "--approve-for-me" => {
-                    persistent.push(args[index].clone()); index += 1;
-                }
-                arg if arg.starts_with('-') => return Err(format!("unsupported Codex option {arg}; custom profiles, -c, private servers and worktrees require additional compatibility checks").into()),
-                _ if !positional && index + 1 == args.len() => {
-                    if NON_INTERACTIVE.contains(&arg) {
-                        return Err("only interactive Codex and explicit resume are supported".into());
-                    }
-                    positional = true; index += 1;
-                }
-                _ => return Err("ambiguous Codex arguments; use explicit option/value pairs and a final prompt".into()),
+                continue;
             }
+            if let Some(path) = attached_cwd(value) {
+                if let Ok(path) = std::fs::canonicalize(path) {
+                    cwd = path;
+                }
+                index += 1;
+                continue;
+            }
+            if image_option(value) {
+                index = skip_image_values(args, index);
+                continue;
+            }
+            if value == "--remote" || value.starts_with("--remote=") {
+                let consumes_value = value == "--remote"
+                    && args
+                        .get(index + 1)
+                        .is_some_and(|next| !next.to_string_lossy().starts_with('-'));
+                index += if consumes_value { 2 } else { 1 };
+                continue;
+            }
+            if compact_option_value(value) {
+                persistent.push(arg.clone());
+                index += 1;
+                continue;
+            }
+            if PERSISTENT_VALUE_OPTIONS.contains(&value) {
+                persistent.push(arg.clone());
+                if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
+                    persistent.push(next.clone());
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+                continue;
+            }
+            if PERSISTENT_BOOLEAN_OPTIONS.contains(&value) {
+                persistent.push(arg.clone());
+                index += 1;
+                continue;
+            }
+            if value.starts_with('-') && value.contains('=') {
+                persistent.push(arg.clone());
+            }
+            index += 1;
         }
-        let mut initial = Vec::new();
+        let mut initial = Vec::with_capacity(args.len() + 2);
+        let mut has_cwd = false;
+        let mut options = true;
         let mut source = args.iter();
         while let Some(arg) = source.next() {
-            if arg == "-C" || arg == "--cd" || arg == "--remote" {
-                source.next();
+            if options && arg == "--" {
+                options = false;
+                initial.push(arg.clone());
+            } else if options && (arg == "-C" || arg == "--cd") {
+                has_cwd = true;
+                initial.push(arg.clone());
+                if let Some(value) = source.next() {
+                    initial.push(value.clone());
+                }
+            } else if options && arg == "--remote" {
+                if let Some(value) = source.next() {
+                    if value.to_string_lossy().starts_with('-') {
+                        initial.push(value.clone());
+                    }
+                }
+            } else if options && arg.to_str().and_then(attached_cwd).is_some() {
+                has_cwd = true;
+                initial.push(arg.clone());
+            } else if options && arg.to_string_lossy().starts_with("--remote=") {
+                continue;
             } else {
                 initial.push(arg.clone());
             }
         }
-        // Remote mode does not inherit the local launch directory implicitly.
-        initial.extend(["-C".into(), cwd.clone().into_os_string()]);
+        if !has_cwd {
+            let cwd_args = ["-C".into(), cwd.clone().into_os_string()];
+            if let Some(index) = initial.iter().position(|arg| arg == "--") {
+                initial.splice(index..index, cwd_args);
+            } else {
+                initial.extend(cwd_args);
+            }
+        }
         Ok(Self {
             initial,
             persistent,
@@ -204,10 +507,12 @@ impl Launch {
     }
 }
 
-fn check_configuration(
-    upstream: &std::path::Path,
-    cwd: &std::path::Path,
-) -> Result<Option<String>> {
+struct Configuration {
+    default_permissions: Option<String>,
+    workspace_root_count: usize,
+}
+
+fn check_configuration(upstream: &std::path::Path, cwd: &std::path::Path) -> Result<Configuration> {
     use std::{os::unix::net::UnixStream, time::Duration};
     use tungstenite::Message;
     let stream =
@@ -256,11 +561,11 @@ fn check_configuration(
         "config/read",
         serde_json::json!({"cwd": cwd, "includeLayers": false}),
     )?;
-    if response.result.config_workspace_root_count > 1 {
-        return Err("multiple workspace roots are not supported by this Codex transport; use the normal codex command".into());
-    }
     let _ = socket.close(None);
-    Ok(response.result.config_default_permissions)
+    Ok(Configuration {
+        default_permissions: response.result.config_default_permissions,
+        workspace_root_count: response.result.config_workspace_root_count,
+    })
 }
 
 enum PendingThread {
@@ -413,7 +718,7 @@ impl Codex {
                 }
                 self.effective_permissions = message.result.active_permission_profile.clone();
                 self.network_access = message.result.network_access;
-                self.workspace_count = message.result.workspace_count;
+                self.workspace_count = self.workspace_count.max(thread.workspace_count);
                 if thread.ephemeral == Some(true) || thread.parent_id.is_some() {
                     self.fault = true;
                     return;
@@ -623,6 +928,9 @@ impl AgentAdapter for Codex {
         let Some(target) = &self.target else {
             return AgentState::Unknown;
         };
+        if self.workspace_count > 1 {
+            return AgentState::Unknown;
+        }
         if !self.persisted {
             return AgentState::Unknown;
         }
@@ -683,6 +991,27 @@ mod tests {
         assert!(!adapter.prepare_client(&mut request));
         assert_eq!(request["params"]["sandbox"], "read-only");
         assert!(request["params"]["permissions"].is_null());
+    }
+
+    #[test]
+    fn explicit_permission_arguments_disable_default_profile_injection() {
+        for args in [
+            vec!["--sandbox=read-only"],
+            vec!["-sread-only"],
+            vec!["--ask-for-approval=never"],
+            vec!["-c", "sandbox_mode=\"read-only\""],
+            vec!["-c", "sandbox_workspace_write.network_access=false"],
+            vec!["-c", "approval_policy=\"never\""],
+            vec!["--profile", "custom"],
+            vec!["--profile=custom"],
+            vec!["-p", "custom"],
+            vec!["-p=custom"],
+            vec!["-pcustom"],
+        ] {
+            let launch =
+                Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
+            assert!(launch.explicit_permissions());
+        }
     }
 
     #[test]

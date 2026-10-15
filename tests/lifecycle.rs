@@ -2,7 +2,7 @@ use pisolino::{
     adapter::{codex::Codex, AgentAdapter, AgentState},
     lifecycle::IdleTimer,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 fn selected() -> Codex {
@@ -10,6 +10,81 @@ fn selected() -> Codex {
     adapter.observe_client(&json!({"id": 7, "method": "thread/start", "params": {}}));
     adapter.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp/a b", "thread": {"id": "exact", "path": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"), "status": {"type": "idle"}}}}));
     adapter
+}
+
+fn observe_schema_response(adapter: &mut Codex, text: bool, response: &Value) {
+    if text {
+        adapter.observe_server_text(&response.to_string());
+    } else {
+        adapter.observe_server(response);
+    }
+}
+
+fn schema_response(id: u64, environments: Option<Value>) -> Value {
+    let mut response = json!({"id": id, "result": {"cwd": "/tmp", "thread": {
+        "id": "exact", "status": {"type": "idle"}, "turns": [1]
+    }}});
+    if let Some(environments) = environments {
+        response["result"]["thread"]["environments"] = environments;
+    }
+    response
+}
+
+#[test]
+fn schema_environments_keep_ambiguity_across_text_and_value_paths() {
+    let initial = [
+        json!([{"cwd": "/tmp", "environmentId": "fixture", "runtimeWorkspaceRoots": ["/tmp/a", "/tmp/b"]}]),
+        json!([
+            {"cwd": "/tmp/a", "environmentId": "a", "runtimeWorkspaceRoots": ["/tmp/a"]},
+            {"cwd": "/tmp/b", "environmentId": "b", "runtimeWorkspaceRoots": ["/tmp/b"]}
+        ]),
+    ];
+    let sparse = [
+        None,
+        Some(json!(null)),
+        Some(json!([])),
+        Some(json!([{
+            "cwd": "/tmp/a",
+            "environmentId": "a",
+            "runtimeWorkspaceRoots": ["/tmp/a"]
+        }])),
+    ];
+
+    for text in [true, false] {
+        for (shape, environments) in initial.iter().enumerate() {
+            let mut adapter = Codex::new(Vec::new());
+            adapter.observe_client(&json!({"id": 1, "method": "thread/start", "params": {}}));
+            observe_schema_response(
+                &mut adapter,
+                text,
+                &schema_response(1, Some(environments.clone())),
+            );
+            assert_eq!(
+                adapter.state(),
+                AgentState::Unknown,
+                "text={text} shape={shape}"
+            );
+
+            for (offset, environments) in sparse.iter().enumerate() {
+                let id = (offset + 2) as u64;
+                adapter.observe_client(&json!({
+                    "id": id,
+                    "method": "thread/resume",
+                    "params": {}
+                }));
+                observe_schema_response(
+                    &mut adapter,
+                    text,
+                    &schema_response(id, environments.clone()),
+                );
+                assert_eq!(
+                    adapter.state(),
+                    AgentState::Unknown,
+                    "text={text} shape={shape} sparse={offset}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -141,6 +216,8 @@ fn launch_preserves_options_but_removes_prompt_and_attachments_on_resume() {
         &[
             "-m",
             "chosen-model",
+            "--profile",
+            "custom",
             "-i",
             "/tmp/image.png",
             "-C",
@@ -152,7 +229,16 @@ fn launch_preserves_options_but_removes_prompt_and_attachments_on_resume() {
     .unwrap();
     assert_eq!(launch.initial.iter().filter(|arg| *arg == "-C").count(), 1);
     let mut adapter = selected();
-    let mut expected = vec!["resume", "exact", "-m", "chosen-model", "-C", "/tmp/a b"];
+    let mut expected = vec![
+        "resume",
+        "exact",
+        "-m",
+        "chosen-model",
+        "--profile",
+        "custom",
+        "-C",
+        "/tmp/a b",
+    ];
     let mut configured = Codex::new(launch.persistent);
     configured.observe_client(&json!({"id": 7, "method": "thread/resume"}));
     configured.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp/a b", "thread": {"id": "exact", "status": {"type": "idle"}}}}));
@@ -165,4 +251,32 @@ fn launch_preserves_options_but_removes_prompt_and_attachments_on_resume() {
     );
     adapter.invalidate();
     assert_eq!(adapter.state(), AgentState::Unknown);
+}
+
+#[test]
+fn exact_resume_wake_does_not_replay_picker_options() {
+    use pisolino::adapter::codex::Launch;
+
+    let launch = Launch::parse(
+        &[
+            "resume",
+            "exact",
+            "--all",
+            "--include-non-interactive",
+            "--last",
+            "--profile",
+            "custom",
+        ]
+        .map(Into::into),
+    )
+    .unwrap();
+    let mut adapter = Codex::new(launch.persistent);
+    adapter.observe_client(&json!({"id": 7, "method": "thread/resume"}));
+    adapter.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp", "thread": {
+        "id": "exact", "status": {"type": "idle"}, "turns": [1]
+    }}}));
+    assert_eq!(
+        adapter.resume_args().unwrap(),
+        ["resume", "exact", "--profile", "custom", "-C", "/tmp"].map(std::ffi::OsString::from)
+    );
 }

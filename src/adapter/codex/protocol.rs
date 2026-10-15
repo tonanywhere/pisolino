@@ -44,7 +44,6 @@ pub(crate) struct ResultData {
     pub(crate) thread: Thread,
     pub(crate) active_permission_profile: Option<String>,
     pub(crate) network_access: Option<bool>,
-    pub(crate) workspace_count: usize,
     pub(crate) config_default_permissions: Option<String>,
     pub(crate) config_workspace_root_count: usize,
 }
@@ -58,6 +57,7 @@ pub(crate) struct Thread {
     pub(crate) cwd: Option<String>,
     pub(crate) path: Option<String>,
     pub(crate) turns_nonempty: bool,
+    pub(crate) workspace_count: usize,
 }
 
 #[derive(Default)]
@@ -111,6 +111,20 @@ fn status_value(value: Option<&Value>) -> Option<String> {
         .and_then(|object| string_value(object.get("type")))
 }
 
+// A selected environment remains a context when its root list is sparse.
+fn workspace_count_environments(value: Option<&Value>) -> usize {
+    value.and_then(Value::as_array).map_or(0, |environments| {
+        environments.iter().fold(0, |count, environment| {
+            let roots = environment
+                .as_object()
+                .and_then(|object| object.get("runtimeWorkspaceRoots"))
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            count.saturating_add(roots.max(1))
+        })
+    })
+}
+
 fn thread_from_value(value: Option<&Value>) -> Thread {
     let Some(object) = value.and_then(Value::as_object) else {
         return Thread::default();
@@ -126,6 +140,7 @@ fn thread_from_value(value: Option<&Value>) -> Thread {
             .get("turns")
             .and_then(Value::as_array)
             .is_some_and(|turns| !turns.is_empty()),
+        workspace_count: workspace_count_environments(object.get("environments")),
     }
 }
 
@@ -211,10 +226,6 @@ fn result_from_value(value: Option<&Value>) -> ResultData {
             .and_then(Value::as_object)
             .and_then(|sandbox| sandbox.get("networkAccess"))
             .and_then(Value::as_bool),
-        workspace_count: object
-            .get("runtimeWorkspaceRoots")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len),
         config_default_permissions,
         config_workspace_root_count,
     }
@@ -504,7 +515,6 @@ impl<'de> Visitor<'de> for ResultVisitor {
                     result.active_permission_profile = map.next_value::<Permission>()?.id;
                 }
                 "sandbox" => result.network_access = map.next_value::<Sandbox>()?.network_access,
-                "runtimeWorkspaceRoots" => result.workspace_count = map.next_value::<ArrayLen>()?.0,
                 "config" => {
                     let config = map.next_value::<ConfigData>()?;
                     result.config_default_permissions = config.default_permissions;
@@ -528,6 +538,118 @@ impl<'de> Deserialize<'de> for ResultData {
     }
 }
 
+#[derive(Default)]
+struct WorkspaceEnvironment {
+    workspace_count: usize,
+}
+
+struct WorkspaceEnvironmentVisitor;
+impl<'de> Visitor<'de> for WorkspaceEnvironmentVisitor {
+    type Value = WorkspaceEnvironment;
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a workspace environment")
+    }
+    fn visit_map<A>(self, mut map: A) -> Result<WorkspaceEnvironment, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut environment = WorkspaceEnvironment::default();
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "runtimeWorkspaceRoots" {
+                environment.workspace_count = map.next_value::<ArrayLen>()?.0;
+            } else {
+                let _: ValidateAny = map.next_value()?;
+            }
+        }
+        Ok(environment)
+    }
+    impl_object_visitor_fallbacks!(WorkspaceEnvironment, WorkspaceEnvironment::default());
+}
+impl<'de> Deserialize<'de> for WorkspaceEnvironment {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(WorkspaceEnvironmentVisitor)
+    }
+}
+
+struct Environments(usize);
+struct EnvironmentsVisitor;
+impl<'de> Visitor<'de> for EnvironmentsVisitor {
+    type Value = Environments;
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("an environments array")
+    }
+    fn visit_seq<A>(self, mut seq: A) -> Result<Environments, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut count = 0usize;
+        while let Some(environment) = seq.next_element::<WorkspaceEnvironment>()? {
+            count = count.saturating_add(environment.workspace_count.max(1));
+        }
+        Ok(Environments(count))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_none<E>(self) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_unit<E>(self) -> Result<Environments, E>
+    where
+        E: de::Error,
+    {
+        Ok(Environments(0))
+    }
+    fn visit_map<A>(self, mut map: A) -> Result<Environments, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        while map.next_entry::<ValidateAny, ValidateAny>()?.is_some() {}
+        Ok(Environments(0))
+    }
+}
+impl<'de> Deserialize<'de> for Environments {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(EnvironmentsVisitor)
+    }
+}
+
 struct ThreadVisitor;
 impl<'de> Visitor<'de> for ThreadVisitor {
     type Value = Thread;
@@ -548,6 +670,9 @@ impl<'de> Visitor<'de> for ThreadVisitor {
                 "cwd" => thread.cwd = map.next_value::<StringValue>()?.0,
                 "path" => thread.path = map.next_value::<StringValue>()?.0,
                 "turns" => thread.turns_nonempty = map.next_value::<Nonempty>()?.0,
+                "environments" => {
+                    thread.workspace_count = map.next_value::<Environments>()?.0;
+                }
                 _ => {
                     let _: ValidateAny = map.next_value()?;
                 }

@@ -36,6 +36,9 @@ EXPECTED_OUTPUT_SHA256 = os.environ.get('FAKE_EXPECT_OUTPUT_SHA256')
 EXPECTED_TARGET = os.environ.get('FAKE_EXPECT_TARGET')
 
 args = sys.argv[1:]
+if record := os.environ.get('FAKE_RECORD_ARGS'):
+    Path(record).write_text(json.dumps(args))
+    sys.exit(0)
 if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
     sys.exit(2)
 
@@ -79,6 +82,8 @@ def send_thread_request(thread_id):
             'sandbox': 'read-only',
             'unknown': EXPECTED_UNKNOWN,
         })
+    elif os.environ.get('FAKE_PERMISSION_PROBE'):
+        params.update({'permissions': None, 'sandbox': 'read-only'})
     request = {
         'id': 2,
         'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
