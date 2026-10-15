@@ -169,7 +169,10 @@ fn help_request(args: &[OsString]) -> bool {
         if value == "--" {
             return false;
         }
-        if matches!(value, "--help" | "-h" | "--version" | "-V") {
+        if matches!(
+            value,
+            "--help" | "-help" | "-h" | "--version" | "-version" | "-V"
+        ) {
             return true;
         }
         if image_option(value) {

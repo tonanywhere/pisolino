@@ -76,6 +76,10 @@ fn interactive_subcommand_positionals_do_not_promote_noninteractive_names() {
 #[test]
 fn help_flags_after_positionals_skip_option_values_and_boundaries() {
     for args in [
+        vec!["-help"],
+        vec!["-version"],
+        vec!["hello", "-version"],
+        vec!["fork", "help", "-help"],
         vec!["hello", "--help"],
         vec!["resume", "session-id", "prompt", "--help"],
         vec!["resume", "exec", "--help"],
