@@ -47,7 +47,9 @@ ln -s /absolute/path/to/pisolino "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 Add `pisolino` to the existing `plugins=(...)` list in `.zshrc`. Start a new
 shell. The plugin does not compile software or start a supervisor during shell
 startup. It wraps the `codex` command: interactive launches are supervised,
-except bare `codex resume`, which uses Codex's native picker unchanged.
+including bare `codex resume`. For bare `resume`, the picker stays supervised
+until you select a saved session; hibernation and wake then target that exact
+session ID.
 Non-interactive commands such as `codex login` and `codex --version` pass
 through to the real `codex` unchanged.
 
@@ -92,8 +94,10 @@ Codex connects through its explicit remote transport, even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
 features. The first version accepts interactive launches, including `-C`, `-m`,
 `-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and individual `-i`
-attachments. Bare `resume` uses Codex's native passthrough picker; explicit
-`resume SESSION_ID` remains supervised.
+attachments. Bare `resume` stays supervised through Codex's picker until a
+saved session is selected. The proxy accepts the new TUI connection after the
+picker closes its connection, rebuilding observed state before hibernation is
+allowed. Hibernation and wake use the selected exact session ID.
 Custom profiles, `-c`, worktrees, additional workspace roots, externally supplied
 remote targets, ambiguous launch forms, and noninteractive subcommands are
 rejected. This prevents silently ignoring launch settings that need more

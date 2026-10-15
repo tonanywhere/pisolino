@@ -2,7 +2,7 @@ use crate::Result;
 use std::{
     ffi::OsString,
     fs::File,
-    io,
+    io::{self, Write},
     mem::MaybeUninit,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
@@ -124,6 +124,14 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         self.restore();
     }
+}
+
+pub fn reset_emulator() -> io::Result<()> {
+    let mut stdout = io::stdout();
+    stdout.write_all(
+        b"\x1b[?2026l\x1b[?1049l\x1b[?25h\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[0m",
+    )?;
+    stdout.flush()
 }
 
 pub struct Client {

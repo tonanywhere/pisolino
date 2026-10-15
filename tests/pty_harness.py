@@ -41,10 +41,12 @@ class Daemon:
         self.listener.bind(str(self.path))
         self.listener.listen()
         self.closed = False
-        self.config = {}
         self.selected_permissions = []
         self.config_directories = []
+        self.methods = []
+        self.thread_ids = []
         self.config_delay = 0
+        self.config = {}
         threading.Thread(target=self.accept, daemon=True).start()
 
     def accept(self):
@@ -72,6 +74,9 @@ class Daemon:
                     continue
                 message = json.loads(payload)
                 method = message.get('method')
+                self.methods.append(method)
+                if method in ('thread/start', 'thread/resume'):
+                    self.thread_ids.append(message['params'].get('threadId'))
                 if method == 'initialize':
                     send({'id': message['id'], 'result': {}})
                 elif method == 'config/read':
@@ -119,18 +124,22 @@ class TerminalSession:
         self.offset = 0
 
     def read(self, duration=.05):
-        if select.select([self.master], [], [], duration)[0]:
-            try:
-                self.output.extend(os.read(self.master, 65536))
-            except OSError:
-                pass
+        if not select.select([self.master], [], [], duration)[0]:
+            return False
+        try:
+            data = os.read(self.master, 65536)
+        except OSError:
+            return False
+        self.output.extend(data)
+        return bool(data)
 
     def wait(self, marker, seconds=8):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             self.read()
-            if marker in self.output[self.offset:]:
-                self.offset = len(self.output)
+            match = self.output.find(marker, self.offset)
+            if match != -1:
+                self.offset = match + len(marker)
                 return
             if self.process.poll() is not None:
                 break
@@ -141,6 +150,8 @@ class TerminalSession:
 
     def finish(self):
         self.process.wait(timeout=8)
+        while self.read(0):
+            pass
         assert self.process.returncode == 0, bytes(self.output[-2000:])
         assert termios.tcgetattr(self.slave) == self.saved
 
@@ -276,6 +287,99 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'\x1b[?1049h')
         session.send(b'\x03')
         session.finish()
+
+    def test_bare_resume_picker_selects_saved_thread_before_shellsaver_wake(self):
+        self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
+        session = TerminalSession(
+            self.env,
+            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())),
+            agent_args=('resume',),
+        )
+        self.sessions.append(session)
+        session.wait(b'PICKER_READY')
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            self.assertIsNone(session.process.poll())
+            session.read(.05)
+        self.assertIsNone(session.process.poll())
+        self.assertIn('initialize', self.daemon.methods)
+        self.assertEqual(self.daemon.thread_ids, [])
+
+        session.send(b'\n')
+        session.wait(b'READY picker-selected')
+        self.assertEqual(self.daemon.thread_ids, ['picker-selected'])
+        children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
+        session.wait(b'\x1b[?1049h')
+        output = bytes(session.output)
+        shellsaver = output.index(b'\x1b[?1049h')
+        for mode in (b'?1000', b'?1002', b'?1003', b'?1006'):
+            enabled = b'\x1b[' + mode + b'h'
+            disabled = b'\x1b[' + mode + b'l'
+            self.assertIn(enabled, output)
+            self.assertIn(disabled, output)
+            self.assertLess(output.index(enabled), output.index(disabled))
+            self.assertLess(output.index(disabled), shellsaver)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+        session.send(b'x')
+        session.wait(b'READY picker-selected')
+        self.assertEqual(self.daemon.thread_ids, ['picker-selected', 'picker-selected'])
+        session.wait(b'\x1b[?1049h')
+        final_shellsaver = session.output.rfind(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+        self.assertGreater(
+            session.output.rfind(b'\x1b[?1049l'),
+            final_shellsaver,
+        )
+
+    def test_mouse_modes_reset_after_clean_client_exit(self):
+        self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
+        session = TerminalSession(self.env, minutes='0')
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        session.send(b'Q')
+        session.wait(b'\x1b[?1006l')
+        self.assertIn(b'\x1b[?1006h', session.output)
+        self.assertLess(
+            session.output.index(b'\x1b[?1006h'),
+            session.output.index(b'\x1b[?1006l'),
+        )
+        for mode in (b'?1000l', b'?1002l', b'?1003l', b'?1006l'):
+            self.assertIn(b'\x1b[' + mode, session.output)
+        session.finish()
+
+    def test_mouse_modes_reset_after_abrupt_client_exit_and_shared_daemon_survives(self):
+        self.env['FAKE_MOUSE_ABORT'] = '1'
+        failed = TerminalSession(self.env, minutes='0')
+        self.sessions.append(failed)
+        failed.wait(b'\x1b[?1006l')
+        self.assertIn(b'READY fixture-session', failed.output)
+        failed.process.wait(timeout=8)
+        while failed.read(0):
+            pass
+        self.assertEqual(failed.process.returncode, 1)
+        failure = bytes(failed.output)
+        self.assertTrue(
+            b'Codex client failed' in failure or
+            b'transport disconnected' in failure,
+            failure,
+        )
+        for mode in (b'?1000', b'?1002', b'?1003', b'?1006'):
+            enabled = b'\x1b[' + mode + b'h'
+            disabled = b'\x1b[' + mode + b'l'
+            self.assertIn(enabled, failure)
+            self.assertIn(disabled, failure)
+            self.assertLess(failure.rfind(enabled), failure.find(disabled))
+        self.assertEqual(termios.tcgetattr(failed.slave), failed.saved)
+
+        self.env.pop('FAKE_MOUSE_ABORT')
+        before = len(self.daemon.thread_ids)
+        survivor = self.session(minutes='0')
+        self.assertEqual(len(self.daemon.thread_ids), before + 1)
+        self.assertEqual(self.daemon.thread_ids[-1], 'fixture-session')
+        survivor.send(b'Q')
+        survivor.finish()
 
     def test_shellsaver_wake_survives_signals_during_resume_configuration(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))

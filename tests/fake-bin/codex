@@ -38,30 +38,95 @@ EXPECTED_TARGET = os.environ.get('FAKE_EXPECT_TARGET')
 args = sys.argv[1:]
 if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
     sys.exit(2)
+
+
+def explicit_resume_target(arguments):
+    if not arguments or arguments[0] != 'resume':
+        return None
+    options_with_values = {
+        '-C', '--cd', '-m', '--model', '-s', '--sandbox',
+        '-a', '--ask-for-approval', '-i', '--image', '--remote',
+    }
+    index = 1
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument in options_with_values:
+            index += 2
+        elif argument.startswith('-'):
+            index += 1
+        else:
+            return argument
+    return None
+
+
+resume_target = explicit_resume_target(args)
+picker = bool(args and args[0] == 'resume' and resume_target is None)
 path = args[args.index('--remote') + 1].removeprefix('unix://')
 stream = ws.connect(path)
 ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
 ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
 ws.send(stream, {'method': 'initialized'}, masked=True)
-target = args[1] if args and args[0] == 'resume' else 'fixture-session'
-if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
-    raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
-params = {'threadId': target}
-if os.environ.get('FAKE_ATTACHMENTS'):
-    params.update({
-        'attachments': [{'name': 'fixture', 'bytes': LARGE_ATTACHMENT}],
-        'input': [{'type': 'text', 'text': LARGE_INITIAL_TEXT}],
-        'permissions': None,
-        'sandbox': 'read-only',
-        'unknown': EXPECTED_UNKNOWN,
-    })
-request = {'id': 2,
-           'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
-           'params': params}
-if os.environ.get('FAKE_REORDER'):
-    request = {'unknown': EXPECTED_REORDER_UNKNOWN,
-               'params': params, 'method': request['method'], 'id': 2}
-ws.send(stream, request, masked=True)
+target = None if picker else (resume_target or 'fixture-session')
+
+
+def send_thread_request(thread_id):
+    params = {'threadId': thread_id}
+    if os.environ.get('FAKE_ATTACHMENTS'):
+        params.update({
+            'attachments': [{'name': 'fixture', 'bytes': LARGE_ATTACHMENT}],
+            'input': [{'type': 'text', 'text': LARGE_INITIAL_TEXT}],
+            'permissions': None,
+            'sandbox': 'read-only',
+            'unknown': EXPECTED_UNKNOWN,
+        })
+    request = {
+        'id': 2,
+        'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
+        'params': params,
+    }
+    if os.environ.get('FAKE_REORDER'):
+        request = {
+            'unknown': EXPECTED_REORDER_UNKNOWN,
+            'params': params,
+            'method': request['method'],
+            'id': 2,
+        }
+    ws.send(stream, request, masked=True)
+
+
+if not picker:
+    if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
+        raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
+    send_thread_request(target)
+saved = None
+if picker:
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+    os.write(1, b'PICKER_READY\r\n')
+    while True:
+        readable, _, _ = select.select([0, stream], [], [])
+        if stream in readable:
+            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            if opcode == 8:
+                sys.exit(1)
+            continue
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if not data:
+                sys.exit(1)
+            target = 'picker-selected'
+            if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
+                raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
+            # Codex closes its picker connection before opening the TUI session.
+            ws.send(stream, b'', masked=True, opcode=8)
+            stream.close()
+            stream = ws.connect(path)
+            ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+            ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            ws.send(stream, {'method': 'initialized'}, masked=True)
+            send_thread_request(target)
+            break
+
 catalog_count = 0
 command_seen = not EXPECT_COMMAND
 response_seen = False
@@ -110,9 +175,14 @@ while True:
         response_seen = True
     if response_seen and command_seen and catalog_count >= EXPECTED_CATALOG_COUNT:
         break
-saved = termios.tcgetattr(0)
-tty.setraw(0)
+if not picker:
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
 os.write(1, ('READY ' + target + '\r\n').encode())
+if os.environ.get('FAKE_MOUSE_ABORT') or os.environ.get('FAKE_MOUSE_CLEAN_EXIT'):
+    os.write(1, b'\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h')
+if os.environ.get('FAKE_MOUSE_ABORT'):
+    os._exit(3)
 count = 0
 try:
     while True:

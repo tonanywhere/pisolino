@@ -82,10 +82,9 @@ pub fn run(mut config: Config) -> Result<()> {
             &config,
             &signals,
             &endpoint,
-            driver.upstream(),
+            driver.as_ref(),
             &mut client,
-            adapter.as_mut(),
-            driver.label(),
+            &mut adapter,
         );
         let next_args = adapter.resume_args().ok();
         if next_args.is_some() {
@@ -94,12 +93,11 @@ pub fn run(mut config: Config) -> Result<()> {
         drop(client);
         drop(endpoint);
         terminal.restore();
+        // Restore TUI modes before returning to the shell or handing off to Shellsaver.
+        let _ = terminal::reset_emulator();
         match result {
             Ok(false) => return Ok(()),
             Err(error) => {
-                // An interrupted TUI may not run its own screen cleanup.
-                let _ = io::stdout()
-                    .write_all(b"\x1b[?2026l\x1b[?1049l\x1b[?25h\x1b[?2004l\x1b[?1004l\x1b[0m");
                 if let Some(args) = target_hint {
                     eprintln!(
                         "Resume manually: {}",
@@ -125,11 +123,11 @@ fn run_client(
     config: &Config,
     signals: &Signals,
     endpoint: &Endpoint,
-    upstream: &std::path::Path,
+    driver: &dyn adapter::AgentDriver,
     client: &mut Client,
-    adapter: &mut dyn AgentAdapter,
-    label: &str,
+    adapter: &mut Box<dyn AgentAdapter>,
 ) -> Result<bool> {
+    let label = driver.label();
     let mut proxy: Option<Proxy> = None;
     let mut timer = IdleTimer::new(config.timeout);
     let mut input = VecDeque::new();
@@ -142,7 +140,11 @@ fn run_client(
     let mut disconnected_at: Option<Instant> = None;
     loop {
         if proxy.is_none() {
-            proxy = endpoint.accept(upstream)?;
+            if let Some(connected) = endpoint.accept(driver.upstream())? {
+                *adapter = driver.new_adapter();
+                proxy = Some(connected);
+                disconnected_at = None;
+            }
         }
         if let Some(proxy) = &mut proxy {
             proxy.pump(|incoming, message| {
@@ -159,6 +161,9 @@ fn run_client(
             if proxy.disconnected() && disconnected_at.is_none() {
                 disconnected_at = Some(Instant::now());
             }
+        }
+        if proxy.as_ref().is_some_and(Proxy::disconnected) {
+            proxy = None;
         }
         timer.update(
             adapter.state(),
@@ -301,6 +306,67 @@ fn run_client(
     }
 }
 
+fn terminate_shellsaver(child: &mut std::process::Child) {
+    // Give Shellsaver's signal trap time to restore its alternate screen.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => break,
+        }
+    }
+    if !matches!(child.try_wait(), Ok(Some(_))) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result<Option<bool>> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(if status.success() {
+                    Some(true)
+                } else if status.code() == Some(130) {
+                    Some(false)
+                } else {
+                    None
+                });
+            }
+            Ok(None) => {}
+            Err(error) => {
+                terminate_shellsaver(child);
+                return Err(error.into());
+            }
+        }
+        if let Err(error) = terminal::poll(
+            &mut [descriptor(signals.read.as_raw_fd(), libc::POLLIN)],
+            -1,
+        ) {
+            terminate_shellsaver(child);
+            return Err(error.into());
+        }
+        let pending = match signals.drain() {
+            Ok(pending) => pending,
+            Err(error) => {
+                terminate_shellsaver(child);
+                return Err(error);
+            }
+        };
+        if pending
+            .iter()
+            .any(|signal| !matches!(*signal as i32, libc::SIGCHLD | libc::SIGWINCH))
+        {
+            terminate_shellsaver(child);
+            return Ok(Some(false));
+        }
+    }
+}
+
 fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
     if config.shellsaver {
         if let Some(script) = config
@@ -309,7 +375,7 @@ fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str
             .map(|root| root.join("tools/shellsaver.zsh"))
             .filter(|path| path.is_file())
         {
-            let mut child = Command::new("zsh")
+            let child = Command::new("zsh")
                 .arg("-f")
                 .arg(script)
                 .arg(&config.scene)
@@ -317,43 +383,17 @@ fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit())
                 .spawn();
-            let Ok(ref mut child) = child else {
+            let Ok(mut child) = child else {
                 eprintln!("pisolino: could not launch Shellsaver; using static idle screen");
                 return static_wake(signals, terminal, label);
             };
-            loop {
-                if let Some(status) = child.try_wait()? {
-                    terminal.restore();
-                    if status.success() {
-                        return Ok(true);
-                    }
-                    if status.code() == Some(130) {
-                        return Ok(false);
-                    }
-                    break;
-                }
-                terminal::poll(
-                    &mut [descriptor(signals.read.as_raw_fd(), libc::POLLIN)],
-                    -1,
-                )?;
-                for signal in signals.drain()? {
-                    if !matches!(signal as i32, libc::SIGCHLD | libc::SIGWINCH) {
-                        // Give Shellsaver's signal trap time to restore its alternate screen.
-                        unsafe {
-                            libc::kill(child.id() as i32, libc::SIGTERM);
-                        }
-                        let deadline = Instant::now() + Duration::from_secs(1);
-                        while Instant::now() < deadline && child.try_wait()?.is_none() {
-                            std::thread::sleep(Duration::from_millis(10));
-                        }
-                        if child.try_wait()?.is_none() {
-                            let _ = child.kill();
-                        }
-                        let _ = child.wait();
-                        terminal.restore();
-                        return Ok(false);
-                    }
-                }
+            let result = wait_shellsaver(&mut child, signals);
+            terminal.restore();
+            let _ = terminal::reset_emulator();
+            match result {
+                Ok(Some(resume)) => return Ok(resume),
+                Ok(None) => {}
+                Err(error) => return Err(error),
             }
         }
         eprintln!("pisolino: Shellsaver unavailable; using static idle screen");

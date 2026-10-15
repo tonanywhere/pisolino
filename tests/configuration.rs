@@ -67,10 +67,32 @@ fn interactive_launches_are_supervised_not_passthrough() {
 }
 
 #[test]
-fn bare_resume_passes_through_unchanged() {
+fn bare_resume_picker_is_supervised_and_reparsable_for_preparation() {
     let launch = Launch::parse(&["resume".into()]).unwrap();
-    assert!(launch.passthrough);
-    assert_eq!(launch.raw, [std::ffi::OsString::from("resume")]);
+    assert_eq!(
+        launch.initial.first(),
+        Some(&std::ffi::OsString::from("resume"))
+    );
+    assert!(!launch.passthrough);
+    assert_eq!(
+        Launch::parse(&launch.initial).unwrap().initial,
+        launch.initial
+    );
+
+    for args in [
+        vec!["resume", "-m", "gpt-5.6-luna"],
+        vec!["resume", "-C", "."],
+        vec!["--remote", "unix:///tmp/pisolino-picker.sock", "resume"],
+    ] {
+        let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
+        let launch = Launch::parse(&args).unwrap();
+        assert!(launch.initial.iter().any(|arg| arg == "resume"));
+        assert!(!launch.passthrough);
+        assert_eq!(
+            Launch::parse(&launch.initial).unwrap().initial,
+            launch.initial
+        );
+    }
 }
 
 #[test]
