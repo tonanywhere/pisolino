@@ -36,7 +36,14 @@ zsh tests/plugin.zsh               # Verify wrapper arguments and errors.
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
 ```
 
-For manual use, source `pisolino.plugin.zsh` in Zsh, then run `codex`.
+For manual use:
+```sh
+cargo build --release --manifest-path Cargo.toml
+export PISOLINO_BIN="$PWD/target/release/pisolino"
+export PISOLINO_MINUTES=0.2
+source ./pisolino.plugin.zsh
+codex
+```
 
 ## Coding Style & Naming Conventions
 
