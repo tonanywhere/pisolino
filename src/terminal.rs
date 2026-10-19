@@ -139,7 +139,12 @@ pub struct Client {
     pub master: OwnedFd,
 }
 impl Client {
-    pub fn spawn(program: &str, args: &[OsString], saved: &libc::termios) -> Result<Self> {
+    pub fn spawn(
+        program: &str,
+        args: &[OsString],
+        env: &[(OsString, OsString)],
+        saved: &libc::termios,
+    ) -> Result<Self> {
         let mut master = -1;
         let mut slave = -1;
         let dimensions = dimensions()?;
@@ -159,6 +164,7 @@ impl Client {
         let mut command = Command::new(program);
         command
             .args(args)
+            .envs(env.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));

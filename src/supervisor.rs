@@ -1,16 +1,16 @@
 use crate::{
-    adapter::{self, AgentAdapter},
+    adapter::{self, AgentRuntime, ShutdownAction},
     config::Config,
     lifecycle::IdleTimer,
     terminal::{self, Client, Signals, Terminal},
-    transport::{Endpoint, Proxy},
     Result,
 };
 use std::{
     collections::VecDeque,
     ffi::OsString,
     io::{self, Write},
-    os::fd::AsRawFd,
+    ops::Range,
+    os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -41,13 +41,96 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+struct InputQueue {
+    bytes: VecDeque<u8>,
+    shutdown_ranges: VecDeque<Range<usize>>,
+}
+
+impl InputQueue {
+    fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    fn push_user(&mut self, bytes: &[u8]) {
+        self.bytes.extend(bytes);
+    }
+
+    fn push_shutdown(&mut self, bytes: &[u8]) {
+        let start = self.bytes.len();
+        self.bytes.extend(bytes);
+        if !bytes.is_empty() {
+            self.shutdown_ranges
+                .push_back(start..start.saturating_add(bytes.len()));
+        }
+    }
+
+    fn flush(&mut self, fd: i32) -> Result<()> {
+        let before = self.bytes.len();
+        flush(fd, &mut self.bytes)?;
+        self.consume(before.saturating_sub(self.bytes.len()));
+        Ok(())
+    }
+
+    fn consume(&mut self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        for range in &mut self.shutdown_ranges {
+            if range.end == 0 {
+                continue;
+            }
+            if count >= range.end {
+                range.start = 0;
+                range.end = 0;
+            } else if count > range.start {
+                range.start = 0;
+                range.end -= count;
+            } else {
+                range.start -= count;
+                range.end -= count;
+            }
+        }
+        while self
+            .shutdown_ranges
+            .front()
+            .is_some_and(|range| range.end == 0)
+        {
+            self.shutdown_ranges.pop_front();
+        }
+    }
+
+    fn cancel_shutdown(&mut self) {
+        if self.shutdown_ranges.is_empty() {
+            return;
+        }
+        let ranges = &self.shutdown_ranges;
+        let mut kept = VecDeque::with_capacity(self.bytes.len());
+        for (offset, byte) in self.bytes.drain(..).enumerate() {
+            if !ranges.iter().any(|range| range.contains(&offset)) {
+                kept.push_back(byte);
+            }
+        }
+        self.bytes = kept;
+        self.shutdown_ranges.clear();
+    }
+}
+
 pub fn run(mut config: Config) -> Result<()> {
     let agent_args = std::mem::take(&mut config.args);
     let mut driver = adapter::driver(&config.agent, &agent_args)?;
     drop(agent_args);
     if let Some(args) = driver.passthrough_args() {
-        let status = std::process::Command::new(driver.program())
-            .args(args)
+        let mut command = std::process::Command::new(driver.program());
+        command.args(args);
+        if driver.passthrough_exec() {
+            return Err(command.exec().into());
+        }
+        let status = command
             .status()
             .map_err(|error| format!("could not run {}: {error}", driver.program()))?;
         std::process::exit(status.code().unwrap_or(1));
@@ -58,13 +141,19 @@ pub fn run(mut config: Config) -> Result<()> {
     let mut target_hint: Option<Vec<OsString>> = None;
     loop {
         let startup = (|| -> Result<_> {
-            let endpoint = Endpoint::new()?;
             driver.prepare(&args)?;
-            let current = driver.connected_args(&args, &endpoint.path);
-            let client = Client::spawn(driver.program(), &current, terminal.saved())?;
-            Ok((endpoint, client))
+            let launch = driver.launch(&args)?;
+            let client = Client::spawn(
+                driver.program(),
+                &launch.args,
+                &launch.env,
+                terminal.saved(),
+            )?;
+            let mut runtime = launch.runtime;
+            runtime.set_child_pid(client.child.id());
+            Ok((client, runtime))
         })();
-        let (endpoint, mut client) = match startup {
+        let (mut client, mut runtime) = match startup {
             Ok(resources) => resources,
             Err(error) => {
                 if let Some(args) = target_hint {
@@ -76,27 +165,34 @@ pub fn run(mut config: Config) -> Result<()> {
                 return Err(error);
             }
         };
-        let mut adapter = driver.new_adapter();
         terminal.raw()?;
         let result = run_client(
             &config,
             &signals,
-            &endpoint,
             driver.as_ref(),
             &mut client,
-            &mut adapter,
+            &mut runtime,
         );
-        let next_args = adapter.resume_args().ok();
+        let next_args = runtime.resume_args().ok();
         if next_args.is_some() {
             target_hint = next_args.clone();
         }
+        let final_hint = match &runtime {
+            adapter::AgentRuntime::Omp(_) => {
+                next_args.as_deref().map(adapter::omp::final_exit_hint)
+            }
+            adapter::AgentRuntime::Codex(_) => None,
+        };
         drop(client);
-        drop(endpoint);
+        drop(runtime);
         terminal.restore();
         // Restore TUI modes before returning to the shell or handing off to Shellsaver.
         let _ = terminal::reset_emulator();
-        match result {
-            Ok(false) => return Ok(()),
+        let wake_input = match result {
+            Ok((false, _)) => {
+                print_final_exit_hint(final_hint.as_deref())?;
+                return Ok(());
+            }
             Err(error) => {
                 if let Some(args) = target_hint {
                     eprintln!(
@@ -106,80 +202,101 @@ pub fn run(mut config: Config) -> Result<()> {
                 }
                 return Err(error);
             }
-            Ok(true) => args = next_args.ok_or("client exited without a resume target")?,
-        }
+            Ok((true, input)) => {
+                args = next_args.ok_or("client exited without a resume target")?;
+                input
+            }
+        };
         #[cfg(target_os = "linux")]
         unsafe {
             // Return catalogs and one-time prompt allocations before the idle screen.
             libc::malloc_trim(0);
         }
-        if !wake(&config, &signals, &mut terminal, driver.label())? {
+        if !wake(
+            &config,
+            &signals,
+            &mut terminal,
+            driver.label(),
+            &wake_input,
+        )? {
+            print_final_exit_hint(final_hint.as_deref())?;
             return Ok(());
         }
+    }
+}
+
+fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
+    let Some(hint) = hint else {
+        return Ok(());
+    };
+    let mut stdout = io::stdout();
+    // Native OMP output can restore the alternate screen before its footer,
+    // leaving that footer above the supervisor's cursor. The confirmed OMP
+    // final-hint path owns this viewport; preserve scrollback with no CSI 3J.
+    writeln!(stdout, "\x1b[?6l\x1b[H\x1b[J{hint}")?;
+    stdout.flush()?;
+    Ok(())
+}
+
+fn apply_runtime_shutdown_state(
+    runtime: &mut AgentRuntime,
+    input: &mut InputQueue,
+    wake_input: &mut Vec<u8>,
+    shutdown_requested: &mut bool,
+    shutdown_pending: &mut bool,
+) {
+    if runtime.shutdown_accepted() {
+        input.cancel_shutdown();
+        wake_input.extend(input.bytes.drain(..));
+        *shutdown_requested = true;
+        *shutdown_pending = false;
+    } else if runtime.shutdown_revoked() {
+        input.cancel_shutdown();
+        let queued = std::mem::take(&mut input.bytes);
+        input.bytes.extend(wake_input.drain(..));
+        input.bytes.extend(queued);
+        *shutdown_requested = false;
+        *shutdown_pending = false;
+    } else {
+        *shutdown_pending = runtime.shutdown_pending();
     }
 }
 
 fn run_client(
     config: &Config,
     signals: &Signals,
-    endpoint: &Endpoint,
     driver: &dyn adapter::AgentDriver,
     client: &mut Client,
-    adapter: &mut Box<dyn AgentAdapter>,
-) -> Result<bool> {
+    runtime: &mut AgentRuntime,
+) -> Result<(bool, Vec<u8>)> {
     let label = driver.label();
-    let mut proxy: Option<Proxy> = None;
     let mut timer = IdleTimer::new(config.timeout);
-    let mut input = VecDeque::new();
+    let mut input = InputQueue::default();
+    let mut wake_input = Vec::new();
     let mut output = VecDeque::new();
     let mut buffer = [0u8; 16384];
-    let mut exiting: Option<Instant> = None;
-    let mut next_exit = Instant::now();
-    let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
+    let mut shutdown_requested = false;
+    let mut shutdown_pending = false;
     let mut last_diagnostics = String::new();
-    let mut disconnected_at: Option<Instant> = None;
+    let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
     loop {
-        if proxy.is_none() {
-            if let Some(connected) = endpoint.accept(driver.upstream())? {
-                *adapter = driver.new_adapter();
-                proxy = Some(connected);
-                disconnected_at = None;
-            }
-        }
-        if let Some(proxy) = &mut proxy {
-            proxy.pump(|incoming, message| {
-                if let tungstenite::Message::Text(text) = message {
-                    if incoming {
-                        adapter.observe_server_text(text.as_str());
-                    } else {
-                        adapter.prepare_client_text(text);
-                    }
-                } else if matches!(message, tungstenite::Message::Close(_)) {
-                    adapter.invalidate();
-                }
-            })?;
-            if proxy.disconnected() && disconnected_at.is_none() {
-                disconnected_at = Some(Instant::now());
-            }
-        }
-        if proxy.as_ref().is_some_and(Proxy::disconnected) {
-            proxy = None;
-        }
-        timer.update(
-            adapter.state(),
-            adapter
-                .resume_target()
-                .map(|target| target.session_id.as_str()),
-            Instant::now(),
-        );
+        timer.update(runtime.state(), runtime.resume_identity(), Instant::now());
         if debug {
-            let diagnostics = adapter.diagnostics();
+            let diagnostics = runtime.diagnostics();
             if diagnostics != last_diagnostics {
                 eprintln!("\r\npisolino debug: {diagnostics}\r");
                 last_diagnostics = diagnostics;
             }
         }
         if let Some(status) = client.child.try_wait()? {
+            runtime.pump(&[])?;
+            apply_runtime_shutdown_state(
+                runtime,
+                &mut input,
+                &mut wake_input,
+                &mut shutdown_requested,
+                &mut shutdown_pending,
+            );
             let mut drained = false;
             while !drained || !output.is_empty() {
                 if !drained && output.len() < QUEUE_LIMIT {
@@ -194,45 +311,37 @@ fn run_client(
                     terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
                 }
             }
-            if exiting.is_some() && !status.success() {
+            if shutdown_requested && !status.success() {
                 return Err(format!("{label} exit failed: {status}").into());
             }
             if !status.success() {
                 return Err(format!("{label} client failed: {status}").into());
             }
-            return Ok(exiting.is_some());
+            return Ok((shutdown_requested, wake_input));
         }
-        let now = Instant::now();
-        if disconnected_at.is_some_and(|at| now.duration_since(at) >= Duration::from_secs(5)) {
+        if runtime.disconnect_timed_out() {
             return Err(
                 format!("{label} transport disconnected and the client did not exit").into(),
             );
         }
-        if let Some(started) = exiting {
-            if now.duration_since(started) > Duration::from_secs(5) {
-                return Err(format!(
-                    "{label} did not exit normally within five seconds; automatic resume cancelled"
-                )
-                .into());
-            }
-            if now >= next_exit {
-                input.extend(adapter.exit_input());
-                next_exit = now + Duration::from_millis(250);
+        if shutdown_requested || shutdown_pending {
+            if let Some(bytes) = runtime.shutdown_tick()? {
+                input.push_shutdown(bytes);
             }
         }
-        let mut deadline = if exiting.is_some() {
-            Some(next_exit)
+        let mut deadline = if shutdown_requested || shutdown_pending {
+            Some(Instant::now() + Duration::from_millis(20))
         } else {
             timer.deadline()
         };
-        if let Some(at) = disconnected_at {
-            let limit = at + Duration::from_secs(5);
+        if runtime.disconnected() {
+            let limit = Instant::now() + Duration::from_millis(100);
             deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
         }
-        let mut fds = [descriptor(0, 0); 7];
+        let mut fds = [descriptor(0, 0); 6];
         fds[0] = descriptor(
             0,
-            if input.len() < QUEUE_LIMIT && exiting.is_none() {
+            if input.len().saturating_add(wake_input.len()) < QUEUE_LIMIT {
                 libc::POLLIN
             } else {
                 0
@@ -248,18 +357,25 @@ fn run_client(
         );
         fds[2] = descriptor(1, if !output.is_empty() { libc::POLLOUT } else { 0 });
         fds[3] = descriptor(signals.read.as_raw_fd(), libc::POLLIN);
-        let mut fd_count = 4;
-        if proxy.is_none() {
-            fds[fd_count] = descriptor(endpoint.listener.as_raw_fd(), libc::POLLIN);
-            fd_count += 1;
-        }
-        if let Some(proxy) = &proxy {
-            for (fd, events) in proxy.fds() {
-                fds[fd_count] = descriptor(fd, events);
-                fd_count += 1;
-            }
+        let runtime_fds = runtime.fds();
+        let fd_count = 4 + runtime_fds.len();
+        for (slot, runtime_fd) in fds[4..fd_count].iter_mut().zip(runtime_fds) {
+            *slot = descriptor(runtime_fd.fd, runtime_fd.events);
         }
         terminal::poll(&mut fds[..fd_count], milliseconds(deadline))?;
+        let mut runtime_revents = [0i16; 2];
+        for (slot, fd) in runtime_revents.iter_mut().zip(&fds[4..fd_count]) {
+            *slot = fd.revents;
+        }
+        runtime.pump(&runtime_revents[..fd_count - 4])?;
+        apply_runtime_shutdown_state(
+            runtime,
+            &mut input,
+            &mut wake_input,
+            &mut shutdown_requested,
+            &mut shutdown_pending,
+        );
+
         if fds[3].revents != 0 {
             for signal in signals.drain()? {
                 match signal as i32 {
@@ -270,13 +386,26 @@ fn run_client(
             }
         }
         if fds[0].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
-            let room = buffer.len().min(QUEUE_LIMIT - input.len());
+            let room = buffer
+                .len()
+                .min(QUEUE_LIMIT.saturating_sub(input.len().saturating_add(wake_input.len())));
             if let Some(n) = terminal::read(0, &mut buffer[..room])? {
                 if n == 0 {
-                    return Ok(false);
+                    return Ok((false, Vec::new()));
+                }
+                let accepted = runtime.shutdown_accepted();
+                if (shutdown_requested || shutdown_pending) && !accepted {
+                    shutdown_requested = false;
+                    shutdown_pending = false;
+                    input.cancel_shutdown();
+                    runtime.cancel_shutdown()?;
                 }
                 timer.input(Instant::now());
-                input.extend(&buffer[..n]);
+                if accepted {
+                    wake_input.extend(&buffer[..n]);
+                } else {
+                    input.push_user(&buffer[..n]);
+                }
             }
         }
         if fds[1].revents & (libc::POLLIN | libc::POLLHUP) != 0 && output.len() < QUEUE_LIMIT {
@@ -288,20 +417,38 @@ fn run_client(
             }
         }
         if !input.is_empty() {
-            flush(client.master.as_raw_fd(), &mut input)?;
+            input.flush(client.master.as_raw_fd())?;
         }
         if !output.is_empty() {
             flush(1, &mut output)?;
         }
-        // Process all ready protocol and input events before considering the deadline.
-        if exiting.is_none()
+        // Recheck shared input and readiness after a prepare acknowledgement.
+        if shutdown_pending
+            && runtime.shutdown_ready()
+            && runtime.state() == adapter::AgentState::Idle
+            && input.is_empty()
+            && fds[0].revents == 0
+            && fds[4..fd_count].iter().all(|fd| fd.revents == 0)
+        {
+            let _ = runtime.commit_shutdown();
+        }
+        shutdown_pending = runtime.shutdown_pending();
+        if !shutdown_requested
+            && !shutdown_pending
             && timer.expired(Instant::now())
             && input.is_empty()
             && fds[0].revents == 0
-            && fds[..fd_count].iter().skip(4).all(|fd| fd.revents == 0)
+            && fds[4..fd_count].iter().all(|fd| fd.revents == 0)
         {
-            exiting = Some(Instant::now());
-            next_exit = Instant::now();
+            match runtime.request_shutdown()? {
+                ShutdownAction::Prepare => {}
+                ShutdownAction::SendPty(bytes) => {
+                    shutdown_requested = true;
+                    input.push_shutdown(bytes);
+                }
+                ShutdownAction::WaitForChild => shutdown_requested = true,
+                ShutdownAction::Noop => {}
+            }
         }
     }
 }
@@ -367,7 +514,16 @@ fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result
     }
 }
 
-fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
+fn wake(
+    config: &Config,
+    signals: &Signals,
+    terminal: &mut Terminal,
+    label: &str,
+    wake_input: &[u8],
+) -> Result<bool> {
+    if !wake_input.is_empty() {
+        return Ok(!wake_input.contains(&3));
+    }
     if config.shellsaver {
         if let Some(script) = config
             .zsh_root
@@ -401,6 +557,17 @@ fn wake(config: &Config, signals: &Signals, terminal: &mut Terminal, label: &str
     static_wake(signals, terminal, label)
 }
 
+fn clear_static_wake(label: &str) -> Result<()> {
+    // Keep Codex's existing idle-screen output unchanged.
+    if label != "OMP" {
+        return Ok(());
+    }
+    let mut stdout = io::stdout();
+    stdout.write_all(b"\x1b[1A\r\x1b[2K")?;
+    stdout.flush()?;
+    Ok(())
+}
+
 fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
     println!("\r\npisolino: {label} client closed. Press any key to resume; Ctrl-C exits.");
     io::stdout().flush()?;
@@ -418,12 +585,14 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
                 .iter()
                 .any(|signal| !matches!(*signal as i32, libc::SIGWINCH | libc::SIGCHLD))
         {
+            clear_static_wake(label)?;
             terminal.restore();
             return Ok(false);
         }
         if fds[0].revents != 0 {
             if let Some(n) = terminal::read(0, &mut bytes)? {
                 if n == 0 || bytes[..n].contains(&3) {
+                    clear_static_wake(label)?;
                     terminal.restore();
                     return Ok(false);
                 }
@@ -434,6 +603,7 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
                         break;
                     }
                     if terminal::read(0, &mut bytes)? == Some(0) {
+                        clear_static_wake(label)?;
                         terminal.restore();
                         return Ok(false);
                     }
@@ -453,4 +623,34 @@ pub fn manual_command(program: &str, args: &[OsString]) -> String {
         )
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InputQueue;
+
+    #[test]
+    fn cancelling_shutdown_input_preserves_user_bytes() {
+        let mut queue = InputQueue::default();
+        queue.push_user(b"before");
+        queue.push_shutdown(&[3]);
+        queue.push_user(b"after");
+        queue.cancel_shutdown();
+        assert_eq!(
+            queue.bytes.iter().copied().collect::<Vec<_>>(),
+            b"beforeafter"
+        );
+    }
+
+    #[test]
+    fn cancelling_shutdown_input_after_partial_flush_preserves_remaining_user_bytes() {
+        let mut queue = InputQueue::default();
+        queue.push_user(b"before");
+        queue.push_shutdown(&[3]);
+        queue.push_user(b"after");
+        queue.bytes.drain(..4);
+        queue.consume(4);
+        queue.cancel_shutdown();
+        assert_eq!(queue.bytes.iter().copied().collect::<Vec<_>>(), b"reafter");
+    }
 }

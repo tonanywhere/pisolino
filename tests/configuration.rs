@@ -1,4 +1,8 @@
-use pisolino::{adapter, adapter::codex::Launch, config::Config};
+use pisolino::{
+    adapter,
+    adapter::{codex::Launch, omp::Driver as OmpDriver},
+    config::Config,
+};
 
 #[test]
 fn unsupported_interactive_options_are_forwarded_to_codex() {
@@ -179,11 +183,15 @@ fn inline_images_are_not_replayed_and_inline_remote_is_replaced() {
 fn hypervisor_arguments_precede_the_option_terminator() {
     let mut driver = adapter::driver("codex", &["--".into(), "initial prompt".into()]).unwrap();
     let initial = driver.initial_args();
-    let connected = driver.connected_args(&initial, std::path::Path::new("/tmp/pisolino.sock"));
-    let terminator = connected.iter().position(|arg| arg == "--").unwrap();
-    let remote = connected.iter().position(|arg| arg == "--remote").unwrap();
+    let launch = driver.launch(&initial).unwrap();
+    let terminator = launch.args.iter().position(|arg| arg == "--").unwrap();
+    let remote = launch
+        .args
+        .iter()
+        .position(|arg| arg == "--remote")
+        .unwrap();
     assert!(remote < terminator);
-    assert_eq!(connected[terminator + 1], "initial prompt");
+    assert_eq!(launch.args[terminator + 1], "initial prompt");
 }
 
 #[test]
@@ -278,4 +286,15 @@ fn initial_arguments_are_consumed_once_and_never_replayed() {
     let mut driver = adapter::driver("codex", &["initial prompt".into()]).unwrap();
     assert!(driver.initial_args().contains(&"initial prompt".into()));
     assert!(driver.initial_args().is_empty());
+}
+
+#[test]
+fn omp_driver_preserves_initial_argv_and_executes_non_tty_without_terminal_setup() {
+    let args = ["--model", "opus", "initial prompt"]
+        .map(std::ffi::OsString::from)
+        .to_vec();
+    let mut driver = OmpDriver::new(&args, false).unwrap();
+    assert_eq!(driver.initial_args(), args);
+    assert_eq!(driver.passthrough_args(), Some(args.as_slice()));
+    assert!(driver.passthrough_exec());
 }

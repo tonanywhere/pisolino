@@ -36,6 +36,33 @@ if ! command cmp -s "$temporary_dir/expected" "$PISOLINO_TEST_RECORD"; then
   print -u2 -- 'pisolino test failed: helper arguments did not match'
   exit 1
 fi
+export PISOLINO_TEST_RECORD="$temporary_dir/omp-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/omp-agent"
+omp --model 'value with spaces' 'quoted "value"' '' '--version'
+printf '%s\0' \
+  --minutes '7 minutes' \
+  --shellsaver false \
+  --scene 'quiet room' \
+  --zsh-root "$ZSH" \
+  -- omp --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/omp-expected"
+if ! command cmp -s "$temporary_dir/omp-expected" "$PISOLINO_TEST_RECORD"; then
+  print -u2 -- 'pisolino test failed: OMP helper arguments did not match'
+  exit 1
+fi
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != omp ]]; then
+  print -u2 -- "pisolino test failed: OMP Herdr agent hint was $agent_hint"
+  exit 1
+fi
+
+export HERDR_ENV=1
+omp --version
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != omp ]]; then
+  print -u2 -- "pisolino test failed: OMP metadata was $agent_hint"
+  exit 1
+fi
+unset HERDR_ENV
 export HERDR_ENV=1
 codex -m 'two words'
 agent_hint="$(<"$PISOLINO_TEST_AGENT")"

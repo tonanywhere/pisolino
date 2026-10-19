@@ -236,6 +236,12 @@ try:
                                  'params': {}}, masked=True)
                 if os.environ.get('FAKE_STALL_READER'):
                     time.sleep(1)
+            elif data == b'D':
+                ws.send(stream, b'', masked=True, opcode=8)
+                stream.close()
+                os.write(1, b'DISCONNECTED\\r\\n')
+                time.sleep(float(os.environ.get('FAKE_EXIT_AFTER_DISCONNECT', '4.9')))
+                sys.exit(0)
             elif data == b'Q':
                 ws.send(stream, b'', masked=True, opcode=8)
                 break

@@ -1,5 +1,5 @@
 use pisolino::{
-    adapter::{codex::Codex, AgentAdapter, AgentState},
+    adapter::{codex::Codex, AgentState},
     lifecycle::IdleTimer,
 };
 use serde_json::{json, Value};

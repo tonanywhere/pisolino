@@ -1,10 +1,22 @@
 # pisolino
 
-Close an idle Codex terminal client and resume its saved conversation with a
-keypress. One small Rust supervisor stays alive per managed terminal session.
-Codex's shared server remains running.
+Close an idle Codex or OMP terminal client and resume its saved conversation
+with a keypress. One small Rust supervisor stays alive per managed terminal
+session; the agent's normal shared services remain running.
 
 ## Try it
+
+To prepare the current Zsh shell for manual testing of a specific worktree:
+
+```zsh
+source /path/to/worktree/scripts/prepare-shell.zsh
+```
+
+This builds that worktree's release binary, sets `PISOLINO_BIN`, sets the idle
+timeout to 0.2 minutes (12 seconds), and loads its `codex` and `omp` wrappers.
+It launches no agent and changes no global configuration. Launch an agent
+yourself when ready. An eligible saved session must be idle before the timer
+starts.
 
 From the `pisolino/` repository root:
 
@@ -16,6 +28,16 @@ PISOLINO_SHELLSAVER=false
 codex
 ```
 
+To supervise OMP instead:
+
+```zsh
+omp
+```
+
+Both wrappers preserve the agent's normal interactive TUI. OMP supports its
+native `--resume`/`-r`, picker, and `--continue` forms; hibernation and wake
+resume the exact saved session selected by the TUI or CLI.
+
 To use the downloaded Shellsaver implementation:
 
 ```zsh
@@ -25,15 +47,21 @@ PISOLINO_SCENE=aquarium
 codex
 ```
 
-The supervisor waits until Codex is idle and the conversation is saved. After
-the configured period without keyboard input, it requests a normal client exit.
-A keypress resumes the exact session ID. The wake key is consumed. Ctrl-C at
-the idle screen exits the supervisor. Unsent text may be discarded.
+The supervisor waits until the selected agent is idle and the conversation is
+saved. After the configured period without keyboard input, it requests a normal
+client exit. A keypress resumes the exact session ID. The wake key is consumed.
+Input typed while an OMP shutdown is still being prepared cancels only that
+shutdown's queued interrupt; input after OMP accepts shutdown is retained as
+the wake key. Accepted shutdowns have a bounded exit wait and fail closed
+instead of restarting a client indefinitely. Unsent text may be discarded.
+Ctrl-C at the idle screen exits the supervisor.
+For OMP, a normal exit after a confirmed saved session prints one exact,
+shell-quoted `omp --resume ...` command after terminal restoration. Empty or
+unconfirmed sessions print no resume hint; Ctrl-C from the idle screen
+replaces the wake message with that final command.
 
-**A new empty conversation cannot hibernate until its first turn is saved.**
-Codex assigns an ID before it can resume that conversation. The supervisor
-keeps the client open until it sees a completed turn or an existing saved
-conversation. It does not submit a prompt on your behalf.
+The supervisor keeps the client open until it sees a completed turn or an
+existing saved conversation. It does not submit a prompt on your behalf.
 
 ## Oh My Zsh installation
 
@@ -46,12 +74,13 @@ ln -s /absolute/path/to/pisolino "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 
 Add `pisolino` to the existing `plugins=(...)` list in `.zshrc`. Start a new
 shell. The plugin does not compile software or start a supervisor during shell
-startup. It wraps the `codex` command: interactive launches are supervised,
-including bare `codex resume`. For bare `resume`, the picker stays supervised
-until you select a saved session; hibernation and wake then target that exact
-session ID.
-Non-interactive commands such as `codex login` and `codex --version` pass
-through to the real `codex` unchanged.
+startup. It wraps both `codex` and `omp`: interactive launches are supervised,
+including their native resume/continue forms and each TUI's session picker. A
+TUI `/resume` switch remains connected to the supervisor; hibernation and wake
+then target the newly selected exact session ID.
+Non-interactive commands such as `codex login`, `codex --version`, `omp login`,
+and `omp --version` execute the real agent directly without a PTY or
+hibernation, preserving stdin, stdout, stderr, arguments, and exit status.
 
 ## Settings
 
@@ -76,11 +105,20 @@ codex resume
 codex resume SESSION_ID
 ```
 
+OMP examples:
+
+```zsh
+omp --model @smol
+omp --continue
+omp --resume SESSION_ID
+```
+
 ## Compatibility and limits
 
-Verified on Linux with Zsh 5.9 and Codex CLI/shared server 0.162.1. Rust is needed
-to build; the installed executable needs no Rust runtime or Python interpreter.
-The optional Shellsaver needs Zsh and its normal terminal capabilities.
+Verified on Linux with Zsh 5.9, Codex CLI/shared server 0.162.1, and OMP.
+Rust is needed to build; the installed executable needs no Rust runtime or
+Python interpreter. The optional Shellsaver needs Zsh and its normal terminal
+capabilities.
 
 The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not logged
@@ -125,6 +163,9 @@ each `ThreadEnvironment.runtimeWorkspaceRoots`, even when a later response
 omits, nulls, empties, or reduces those fields, so the adapter reports unknown
 state and will not hibernate. Multiple selected environments remain
 conservative when their contexts or roots differ or are not knowable.
+Reconnects reset observed workspace-root state to the launch configuration, so
+a prior multi-root observation does not permanently disable hibernation after a
+single-root reconnect.
 Named permission profiles are preserved through their
 profile IDs, so the server applies their filesystem and network settings.
 
@@ -144,6 +185,30 @@ The supervisor exits after deliberate client exit or unexpected failure. A faile
 graceful exit does not trigger an automatic restart. Error cleanup closes only
 the owned TUI process group and restores the terminal where possible; the
 shared server is never stopped. SIGKILL cannot run terminal cleanup.
+
+### OMP adapter
+
+OMP's normal TUI remains in control. Pisolino loads its private lifecycle
+extension alongside any user extension, using the compatible trusted-extension
+flag when requested. It does not modify OMP's source, global settings, or user
+configuration. Hibernation requires a saved history file and a confirmed idle
+session; an allocated session path alone is not enough.
+
+Unknown long options with a separate following token, and built-in options
+shadowed by a user extension (notably separate-token `--plan`), disable
+automatic hibernation conservatively because their value arity cannot be
+reconstructed safely. This includes separate-token values for loader options
+such as `--hook`, `--extension`, and `--trusted-extension`: an extension may
+register the same long name with boolean arity. Inline loader values remain
+replayable when their upstream meaning is unambiguous. The original launch
+arguments remain available to the running TUI; safe known options are retained
+for exact-session wake.
+
+Running background work, subagents, queued messages, and pending result
+delivery block hibernation until the work completes and its result is delivered.
+Foreground `!` commands, foreground Python execution, and hidden scheduled work
+are accepted limits and are not complete blockers in this version. Active turns
+and unknown lifecycle state always remain conservative and block hibernation.
 
 ## Extending it
 

@@ -18,7 +18,7 @@ fn wants_help(args: &[std::ffi::OsString]) -> bool {
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if wants_help(&args) {
-        println!("Usage: pisolino [--minutes N] [--shellsaver true|false] [--scene NAME] [--zsh-root DIR] -- codex [OPTIONS]\n\nOne Rust supervisor per terminal session. Zero minutes disables hibernation. Non-interactive Codex commands pass through unchanged. An unsent draft can be discarded. Press any key to resume; Ctrl-C leaves the idle screen.");
+        println!("Usage: pisolino [--minutes N] [--shellsaver true|false] [--scene NAME] [--zsh-root DIR] -- codex|omp [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex and OMP commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press any key to resume; Ctrl-C leaves the idle screen.");
         return Ok(());
     }
     supervisor::run(Config::parse(args)?)

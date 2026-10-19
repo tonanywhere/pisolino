@@ -1,7 +1,9 @@
 mod protocol;
 
-use super::{AgentAdapter, AgentDriver, AgentState, ResumeTarget};
-use crate::Result;
+use super::{
+    codex_runtime::CodexRuntime, AgentDriver, AgentRuntime, AgentState, ManagedLaunch, ResumeTarget,
+};
+use crate::{transport::Endpoint, Result};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -268,22 +270,30 @@ impl AgentDriver for Driver {
     fn initial_args(&mut self) -> Vec<OsString> {
         std::mem::take(&mut self.launch.initial)
     }
-    fn connected_args(&self, args: &[OsString], endpoint: &std::path::Path) -> Vec<OsString> {
-        let mut args = args.to_vec();
+    fn launch(&mut self, args: &[OsString]) -> Result<ManagedLaunch> {
+        let endpoint = Endpoint::new()?;
+        let mut connected = args.to_vec();
         let remote = [
             "--remote".into(),
-            format!("unix://{}", endpoint.display()).into(),
+            format!("unix://{}", endpoint.path.display()).into(),
         ];
-        if let Some(index) = args.iter().position(|arg| arg == "--") {
-            args.splice(index..index, remote);
+        if let Some(index) = connected.iter().position(|arg| arg == "--") {
+            connected.splice(index..index, remote);
         } else {
-            args.extend(remote);
+            connected.extend(remote);
         }
-        args
-    }
-
-    fn upstream(&self) -> &std::path::Path {
-        &self.upstream
+        let runtime = CodexRuntime::new(
+            endpoint,
+            self.upstream.clone(),
+            self.launch.persistent.clone(),
+            self.permissions.clone(),
+            self.workspace_count,
+        );
+        Ok(ManagedLaunch {
+            args: connected,
+            env: Vec::new(),
+            runtime: AgentRuntime::Codex(runtime),
+        })
     }
     fn prepare(&mut self, args: &[OsString]) -> Result<()> {
         if !self.upstream.exists() {
@@ -302,12 +312,6 @@ impl AgentDriver for Driver {
             self.permissions = None;
         }
         Ok(())
-    }
-    fn new_adapter(&self) -> Box<dyn AgentAdapter> {
-        let mut adapter = Codex::new(self.launch.persistent.clone());
-        adapter.permissions = self.permissions.clone();
-        adapter.workspace_count = self.workspace_count;
-        Box::new(adapter)
     }
     fn passthrough_args(&self) -> Option<&[OsString]> {
         self.launch
@@ -580,6 +584,7 @@ pub struct Codex {
     permissions: Option<String>,
     effective_permissions: Option<String>,
     network_access: Option<bool>,
+    configured_workspace_count: usize,
     workspace_count: usize,
     target: Option<ResumeTarget>,
     persisted: bool,
@@ -598,6 +603,7 @@ impl Codex {
             permissions: None,
             effective_permissions: None,
             network_access: None,
+            configured_workspace_count: 0,
             workspace_count: 0,
             target: None,
             persisted: false,
@@ -609,6 +615,25 @@ impl Codex {
             fault: false,
             selections: 0,
         }
+    }
+    pub(crate) fn with_config(
+        persistent: Vec<OsString>,
+        permissions: Option<String>,
+        workspace_count: usize,
+    ) -> Self {
+        let mut adapter = Self::new(persistent);
+        adapter.permissions = permissions;
+        adapter.configured_workspace_count = workspace_count;
+        adapter.workspace_count = workspace_count;
+        adapter
+    }
+
+    pub(crate) fn reset_connection(&self) -> Self {
+        Self::with_config(
+            self.persistent.clone(),
+            self.permissions.clone(),
+            self.configured_workspace_count,
+        )
     }
     pub fn invalidate(&mut self) {
         self.fault = true;
@@ -870,8 +895,8 @@ impl Codex {
     }
 }
 
-impl AgentAdapter for Codex {
-    fn prepare_client(&mut self, message: &mut Value) -> bool {
+impl Codex {
+    pub fn prepare_client(&mut self, message: &mut Value) -> bool {
         if auxiliary_request(message) {
             return false;
         }
@@ -889,7 +914,7 @@ impl AgentAdapter for Codex {
         }
         false
     }
-    fn prepare_client_text(&mut self, text: &mut tungstenite::Utf8Bytes) -> bool {
+    pub fn prepare_client_text(&mut self, text: &mut tungstenite::Utf8Bytes) -> bool {
         let Ok(message) = protocol::parse(text.as_str()) else {
             self.invalidate();
             return false;
@@ -912,19 +937,13 @@ impl AgentAdapter for Codex {
         self.observe_client_message(&message);
         changed
     }
-    fn observe_server_text(&mut self, text: &str) {
+    pub fn observe_server_text(&mut self, text: &str) {
         match protocol::parse(text) {
             Ok(message) => self.observe_server_message(&message),
             Err(_) => self.invalidate(),
         }
     }
-    fn invalidate(&mut self) {
-        Codex::invalidate(self);
-    }
-    fn diagnostics(&self) -> String {
-        Codex::diagnostics(self)
-    }
-    fn state(&self) -> AgentState {
+    pub fn state(&self) -> AgentState {
         if self.fault || self.selections > 0 {
             return AgentState::Unknown;
         }
@@ -955,16 +974,16 @@ impl AgentAdapter for Codex {
             .copied()
             .unwrap_or(AgentState::Unknown)
     }
-    fn resume_target(&self) -> Option<&ResumeTarget> {
+    pub fn resume_target(&self) -> Option<&ResumeTarget> {
         self.target.as_ref()
     }
-    fn observe_client(&mut self, message: &Value) {
+    pub fn observe_client(&mut self, message: &Value) {
         self.observe_client_message(&protocol::from_value(message));
     }
-    fn observe_server(&mut self, message: &Value) {
+    pub fn observe_server(&mut self, message: &Value) {
         self.observe_server_message(&protocol::from_value(message));
     }
-    fn resume_args(&self) -> Result<Vec<OsString>> {
+    pub fn resume_args(&self) -> Result<Vec<OsString>> {
         let target = self
             .target
             .as_ref()
@@ -974,7 +993,7 @@ impl AgentAdapter for Codex {
         args.extend(["-C".into(), target.cwd.clone().into_os_string()]);
         Ok(args)
     }
-    fn exit_input(&self) -> &'static [u8] {
+    pub fn shutdown_input(&self) -> &'static [u8] {
         b"\x03"
     }
 }
@@ -1098,6 +1117,14 @@ mod tests {
             .insert("ignored".into(), ignored);
         adapter.observe_server(&response);
         assert_eq!(adapter.state(), AgentState::Idle);
+    }
+
+    #[test]
+    fn reconnect_reset_restores_launch_workspace_observation() {
+        let mut adapter = Codex::with_config(Vec::new(), None, 1);
+        adapter.workspace_count = 2;
+        let reset = adapter.reset_connection();
+        assert_eq!(reset.workspace_count, 1);
     }
     #[test]
     fn invalid_ignored_bodies_invalidate_actual_state() {

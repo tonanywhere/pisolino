@@ -1,0 +1,21 @@
+#!/usr/bin/env zsh
+
+if [[ ":${ZSH_EVAL_CONTEXT}:" != *:file:* ]]; then
+  print -u2 -- "pisolino: source this script: source /path/to/worktree/scripts/prepare-shell.zsh"
+  exit 1
+fi
+
+function {
+  local worktree="${1:A:h:h}"
+  local binary="$worktree/target/release/pisolino"
+
+  command cargo build --release --manifest-path "$worktree/Cargo.toml" || return
+
+  source "$worktree/pisolino.plugin.zsh" || return
+  export PISOLINO_BIN="$binary"
+  export PISOLINO_MINUTES=0.2
+
+  print -r -- "pisolino: prepared this shell"
+  print -r -- "  binary: $PISOLINO_BIN"
+  print -r -- "  idle timeout: $PISOLINO_MINUTES minutes (12 seconds)"
+} "${(%):-%N}"

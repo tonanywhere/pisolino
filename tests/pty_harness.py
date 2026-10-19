@@ -113,7 +113,7 @@ class Daemon:
 
 
 class TerminalSession:
-    def __init__(self, env, minutes='.01', extra=(), agent_args=()):
+    def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
         self.saved = termios.tcgetattr(slave)
@@ -122,7 +122,7 @@ class TerminalSession:
             os.setsid()
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
         self.process = subprocess.Popen([str(BINARY), '--minutes', minutes, '--shellsaver', 'false',
-                                         *extra, '--', 'codex', *agent_args], stdin=slave, stdout=slave, stderr=slave,
+                                         *extra, '--', agent, *agent_args], stdin=slave, stdout=slave, stderr=slave,
                                         env=env, preexec_fn=setup_terminal)
         self.output = bytearray()
         self.offset = 0
@@ -237,6 +237,16 @@ class LifecycleTests(unittest.TestCase):
         second.send(b'Q')
         second.finish()
 
+    def test_child_exit_wins_codex_disconnect_deadline(self):
+        self.env['FAKE_EXIT_AFTER_DISCONNECT'] = '4.9'
+        session = self.session(minutes='0')
+        session.send(b'D')
+        session.wait(b'DISCONNECTED')
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 0)
+        self.assertNotIn(b'transport disconnected and the client did not exit', session.output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+
     def test_graceful_exit_failure_never_resumes(self):
         self.env['FAKE_IGNORE_EXIT'] = '1'
         session = self.session()
@@ -275,6 +285,202 @@ class LifecycleTests(unittest.TestCase):
         session.master = os.open(os.devnull, os.O_RDONLY)
         session.process.wait(timeout=8)
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_omp_orderly_socket_eof_keeps_confirmed_hint_until_child_exit(self):
+        eof_gate = Path(self.directory.name) / 'omp-eof-gate'
+        self.env['FAKE_OMP_EOF_GATE'] = str(eof_gate)
+        session = TerminalSession(self.env, minutes='0', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.send(b'Q')
+        session.wait(b'OMP_SOCKET_CLOSED')
+        self.assertIsNone(session.process.poll())
+        session.read(.1)
+        self.assertNotIn(b'Resume this session with', session.output)
+        eof_gate.touch()
+        session.finish()
+        self.assertIn(b'Resume this session with', session.output)
+
+    def test_omp_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
+        record = Path(self.directory.name) / 'omp-argv.json'
+        self.env.update({
+            'FAKE_OMP_CWD': "/tmp/omp cwd/it's",
+            'FAKE_OMP_RECORD_ARGS': str(record),
+            'FAKE_OMP_NATIVE_FOOTER': '1',
+        })
+        session = TerminalSession(
+            self.env,
+            minutes='0',
+            agent='omp',
+            agent_args=('--model=@smol', 'PROMPT MUST NOT REPLAY'),
+        )
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.send(b'Q')
+        session.finish()
+        output = bytes(session.output)
+        self.assertIn(b'omp --resume fake-omp-session', output)
+        reset = b'\x1b[?1049l'
+        final_surface = output[output.rfind(reset) + len(reset):]
+        self.assertEqual(final_surface.count(b'Resume this session with'), 1)
+        self.assertIn(
+            b"omp '--resume' 'fake-omp-session' '--model=@smol' '--cwd' "
+            b"'/tmp/omp cwd/it'\\''s'",
+            final_surface,
+        )
+        self.assertNotIn(b'PROMPT MUST NOT REPLAY', final_surface)
+        recorded_args = json.loads(record.read_text())
+        self.assertEqual(recorded_args[-2], '--extension')
+        injected_extension = Path(recorded_args[-1])
+        self.assertEqual(injected_extension.name, 'omp_extension.ts')
+        self.assertTrue(injected_extension.parent.name.startswith('pisolino-omp-extension-'))
+        self.assertEqual(
+            recorded_args[:-2],
+            ['--model=@smol', 'PROMPT MUST NOT REPLAY'],
+        )
+
+    def test_omp_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+        self.env['FAKE_OMP_CWD'] = "/tmp/omp cwd/it's"
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP client closed')
+        session.send(b'\x03')
+        session.finish()
+        output = bytes(session.output)
+        self.assertEqual(output.count(b'Resume this session with'), 1)
+        self.assertIn(
+            b"omp '--resume' 'fake-omp-session' '--cwd' '/tmp/omp cwd/it'\\''s'",
+            output,
+        )
+        self.assertIn(b'\x1b[1A\r\x1b[2K', output)
+
+    def test_omp_empty_session_does_not_print_resume_hint(self):
+        self.env['FAKE_OMP_SAVED_HISTORY'] = '0'
+        session = TerminalSession(self.env, minutes='0', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_omp_unconfirmed_identity_does_not_print_stale_resume_hint(self):
+        self.env['FAKE_OMP_SWITCH_IDENTITY'] = '1'
+        session = TerminalSession(self.env, minutes='0', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_omp_input_after_accepted_shutdown_wakes_exact_session(self):
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP_ACCEPTED')
+        session.send(b'x')
+        session.wait(b'OMP_READY fake-omp-session')
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 0)
+        session.finish()
+
+    def test_omp_fast_exit_after_acceptance_wakes_exact_session(self):
+        accept_gate = Path(self.directory.name) / 'omp-fast-accept-gate'
+        accepted_marker = Path(self.directory.name) / 'omp-fast-accepted'
+        exit_gate = Path(self.directory.name) / 'omp-fast-exit-gate'
+        self.env['FAKE_OMP_ACCEPT_GATE'] = str(accept_gate)
+        self.env['FAKE_OMP_ACCEPT_SENT'] = str(accepted_marker)
+        self.env['FAKE_OMP_FAST_EXIT'] = '1'
+        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_gate)
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP_COMMITTING')
+        children = Path(
+            f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split()
+        self.assertEqual(len(children), 1)
+        child_pid = int(children[0])
+        session.process.send_signal(signal.SIGSTOP)
+        try:
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                state = Path(f'/proc/{session.process.pid}/stat').read_text().split()[2]
+                if state == 'T':
+                    break
+                time.sleep(.001)
+            self.assertEqual(
+                Path(f'/proc/{session.process.pid}/stat').read_text().split()[2], 'T'
+            )
+            accept_gate.touch()
+            deadline = time.monotonic() + 1
+            while not accepted_marker.exists() and time.monotonic() < deadline:
+                time.sleep(.001)
+            self.assertTrue(accepted_marker.exists())
+            exit_gate.touch()
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                stat = Path(f'/proc/{child_pid}/stat')
+                if stat.exists() and stat.read_text().split()[2] == 'Z':
+                    break
+                time.sleep(.001)
+            self.assertTrue(
+                Path(f'/proc/{child_pid}/stat').exists()
+                and Path(f'/proc/{child_pid}/stat').read_text().split()[2] == 'Z'
+            )
+            session.process.send_signal(signal.SIGCONT)
+            session.wait(b'OMP client closed')
+            session.send(b'x')
+            session.wait(b'OMP_READY fake-omp-session')
+            session.process.wait(timeout=8)
+            self.assertEqual(session.process.returncode, 0)
+        finally:
+            if session.process.poll() is None:
+                session.process.send_signal(signal.SIGCONT)
+        session.finish()
+
+    def test_omp_simultaneous_input_and_acceptance_wakes_exact_session(self):
+        gate = Path(self.directory.name) / 'omp-accept-gate'
+        sent = Path(self.directory.name) / 'omp-accept-sent'
+        self.env['FAKE_OMP_ACCEPT_GATE'] = str(gate)
+        self.env['FAKE_OMP_ACCEPT_SENT'] = str(sent)
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP_COMMITTING')
+        session.process.send_signal(signal.SIGSTOP)
+        session.send(b'x')
+        gate.touch()
+        deadline = time.monotonic() + 1
+        while not sent.exists() and time.monotonic() < deadline:
+            time.sleep(.001)
+        self.assertTrue(sent.exists())
+        session.process.send_signal(signal.SIGCONT)
+        session.wait(b'OMP_ACCEPTED')
+        session.wait(b'OMP_READY fake-omp-session')
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 0)
+        session.finish()
+        self.env.pop('FAKE_OMP_ACCEPT_GATE', None)
+        self.env.pop('FAKE_OMP_ACCEPT_SENT', None)
+
+    def test_omp_rejected_acceptance_keeps_client_usable(self):
+        reject_gate = Path(self.directory.name) / 'omp-reject-gate'
+        self.env['FAKE_OMP_REVOKE_ACCEPT'] = '1'
+        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_gate)
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP_ACCEPTED')
+        session.send(b'x\n')
+        time.sleep(.5)
+        reject_gate.touch()
+        session.wait(b'OMP_REJECTED')
+        session.wait(b'OMP_INPUT x')
+        session.send(b'Q\n')
+        session.finish()
+        self.env.pop('FAKE_OMP_REVOKE_ACCEPT', None)
+        self.env.pop('FAKE_OMP_REJECT_GATE', None)
 
     def test_missing_shellsaver_falls_back_to_static_screen(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))

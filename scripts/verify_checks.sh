@@ -15,6 +15,14 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked --release
+if [ -f tests/omp_extension_runtime.ts ]; then
+	if command -v bun >/dev/null 2>&1; then
+		bun run tests/omp_extension_runtime.ts
+	else
+		echo "bun is required for OMP TypeScript runtime checks" >&2
+		exit 1
+	fi
+fi
 zsh -n pisolino.plugin.zsh
 zsh tests/plugin.zsh
 python3 tests/pty_harness.py
