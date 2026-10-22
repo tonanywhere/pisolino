@@ -65,7 +65,7 @@ impl AgentRuntime {
     pub fn disconnect_timed_out(&self) -> bool {
         match self {
             Self::Codex(runtime) => runtime.disconnect_timed_out(),
-            Self::Omp(_) => false,
+            Self::Omp(runtime) => runtime.disconnect_timed_out(),
         }
     }
     pub fn state(&self) -> AgentState {
