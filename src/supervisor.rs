@@ -188,6 +188,7 @@ pub fn run(mut config: Config) -> Result<()> {
         terminal.restore();
         // Restore TUI modes before returning to the shell or handing off to Shellsaver.
         let _ = terminal::reset_emulator();
+        let _ = terminal::clear_screen();
         let wake_input = match result {
             Ok((false, _)) => {
                 print_final_exit_hint(final_hint.as_deref())?;
@@ -546,6 +547,7 @@ fn wake(
             let result = wait_shellsaver(&mut child, signals);
             terminal.restore();
             let _ = terminal::reset_emulator();
+            let _ = terminal::clear_screen();
             match result {
                 Ok(Some(resume)) => return Ok(resume),
                 Ok(None) => {}
@@ -609,6 +611,7 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
                     }
                 }
                 terminal.restore();
+                let _ = terminal::clear_screen();
                 return Ok(true);
             }
         }
