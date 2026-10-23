@@ -1,0 +1,119 @@
+# Development and local CI
+
+Run every command from the repository root.
+
+## Prerequisites
+
+- Rust and Cargo, with the locked dependency cache already provisioned. Cargo
+  runs offline; missing dependencies fail instead of downloading.
+- Zsh.
+- Python 3.11+.
+- An Oh My Zsh checkout containing `tools/shellsaver.zsh`. It is not vendored
+  here; see [testing.md](testing.md#shellsaver-discovery).
+
+## Run the local CI entry point
+
+```zsh
+sh scripts/verify.sh
+```
+
+It checks the current working tree, including uncommitted edits, and requires
+the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
+not require a version increase against any other branch.
+
+It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
+release build, Zsh checks, and the fake Codex PTY tests. It stops at the first
+failure and never runs live Codex tests.
+
+## Test a worktree in this shell
+
+```zsh
+# EDIT: absolute path to the worktree
+source scripts/prepare-shell.zsh
+```
+
+The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
+`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex` and `omp` wrappers.
+It launches no agent and changes no global configuration.
+
+Launch an agent yourself when ready. An eligible saved session must be idle
+before the timer starts; see [usage.md](usage.md#before-hibernation-can-happen).
+
+## Check an integration merge
+
+**STOP: read before running.** This executes candidate code. It is not a
+sandbox for untrusted branches. Run it from a **clean target worktree**,
+normally `main`. Only committed source changes are included. Integrate one
+branch at a time.
+
+```zsh
+# EDIT: branch to verify; run from the clean target worktree
+sh scripts/verify.sh --merge feature/example
+```
+
+The script pins target HEAD and the local source branch to exact commit IDs,
+builds their merge in a disposable local clone, and runs checks on the combined
+tree. The check list and version policy come from the invoking checkout. The
+temporary clone is removed on normal success, failure, or keyboard interruption;
+neither original branch, index, nor worktree registry is changed. No actual
+integration is performed.
+
+Integration requires the merged stable version to exceed target HEAD and match
+`Cargo.lock`.
+
+## Skip the version bump
+
+For documentation, tests, tooling, and behavior-preserving refactors:
+
+```zsh
+sh scripts/verify.sh --merge tooling/example --bump none
+```
+
+The version must then stay unchanged relative to target HEAD. Explain the
+exemption in the handoff. `--bump` is valid only together with `--merge`. The
+old `--base` argument is neither needed nor accepted.
+
+## After a successful check
+
+Integrate only the printed target/source commit pair. Rerun verification if
+either commit changes, including after a rebase or version correction.
+
+The integrator allocates versions: patch for compatible fixes, minor for
+compatible features, and ask the maintainer about breaking changes. The gate
+checks ordering, not whether a bump's size matches the change, and never edits
+versions. After one branch lands, a rerun catches a parallel task that picked
+the same next version.
+
+## Run individual checks
+
+Formatting, lints, and Rust tests:
+
+```zsh
+cargo fmt --manifest-path Cargo.toml --check &&
+  cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings &&
+  cargo test --manifest-path Cargo.toml
+```
+
+Zsh wrapper checks:
+
+```zsh
+zsh -n pisolino.plugin.zsh && zsh tests/plugin.zsh
+```
+
+Terminal integration tests, after `cargo build --release`:
+
+```zsh
+python3 tests/pty_harness.py
+```
+
+## Rebuild an installed checkout
+
+Run from the checkout:
+
+```zsh
+cargo build --release && test -x target/release/pisolino
+```
+
+No re-link is needed. New sessions use the rebuilt binary; running sessions keep
+the binary they started with. If `PISOLINO_BIN` points at a copied binary,
+rebuild that copy instead.
