@@ -1,0 +1,91 @@
+# Daily use
+
+## Start a supervised session
+
+Pick one; these are alternatives, not a sequence:
+
+```zsh
+codex
+```
+
+```zsh
+omp
+```
+
+Both wrappers preserve the agent's normal interactive TUI and accept its normal
+arguments.
+
+## Resume a saved conversation
+
+Codex:
+
+```zsh
+codex resume
+```
+
+```zsh
+codex resume SESSION_ID
+```
+
+OMP:
+
+```zsh
+omp --continue
+```
+
+```zsh
+omp --resume
+```
+
+```zsh
+omp --resume SESSION_ID
+```
+
+```zsh
+omp -r SESSION_ID
+```
+
+Bare `codex resume` stays supervised through Codex's picker until you select a
+saved session. A `/resume` switch inside either TUI also stays supervised;
+hibernation and wake then target the newly selected exact session ID.
+
+## Before hibernation can happen
+
+All of these must hold:
+
+- The idle timeout is greater than zero.
+- The supervisor has seen a completed turn or an existing saved conversation.
+  It never submits a prompt for you.
+- The session is idle and saved, with no active turn, approval, input request,
+  background work, or running command. Unknown state also blocks hibernation.
+
+See [compatibility.md](compatibility.md#hibernation-blockers) for the full list.
+
+## Wake a hibernated session
+
+Press any key on the idle screen. The exact session resumes and the wake key is
+consumed.
+
+- Unsent text may be discarded.
+- Ctrl-C on the idle screen exits the supervisor instead of waking.
+- For OMP, input typed while shutdown is still being prepared cancels only that
+  shutdown's queued interrupt. Input after OMP accepts shutdown is kept as the
+  wake key.
+
+## Read the OMP resume hint
+
+After a normal exit with a confirmed saved session, OMP prints one shell-quoted
+`omp --resume ...` command after terminal restoration. Empty or unconfirmed
+sessions print no hint.
+
+Ctrl-C from the idle screen replaces the wake message with that same final
+command.
+
+## Change settings for one session
+
+Settings are read when the session starts. Set them before launching; see
+[configuration.md](configuration.md).
+
+## Test a worktree build in the current shell
+
+See [development.md](development.md#test-a-worktree-in-this-shell).
