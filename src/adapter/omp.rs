@@ -296,6 +296,7 @@ impl OmpState {
 
 const CONTROL_QUEUE_LIMIT: usize = 128 * 1024;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ShutdownPhase {
@@ -344,6 +345,7 @@ pub struct OmpRuntime {
     accepted_at: Option<Instant>,
     revoked: bool,
     lost: bool,
+    lost_at: Option<Instant>,
     next_request_id: u64,
 }
 
@@ -375,6 +377,7 @@ impl OmpRuntime {
             accepted_at: None,
             revoked: false,
             lost: false,
+            lost_at: None,
             next_request_id: 0,
             auth,
         };
@@ -459,6 +462,7 @@ impl OmpRuntime {
         self.decoder = OmpDecoder::new();
         self.outbound.clear();
         self.lost = true;
+        self.lost_at = Some(Instant::now());
         self.refresh_fds();
     }
 
@@ -473,6 +477,7 @@ impl OmpRuntime {
         self.accepted_at = None;
         self.revoked = false;
         self.lost = true;
+        self.lost_at = Some(Instant::now());
         self.refresh_fds();
     }
     fn accept(&mut self) {
@@ -491,6 +496,7 @@ impl OmpRuntime {
         self.decoder = OmpDecoder::new();
         self.stream = Some(stream);
         self.lost = false;
+        self.lost_at = None;
         self.refresh_fds();
     }
 
@@ -887,6 +893,11 @@ impl OmpRuntime {
 
     pub(crate) fn disconnected(&self) -> bool {
         self.lost
+    }
+
+    pub(crate) fn disconnect_timed_out(&self) -> bool {
+        self.lost_at
+            .is_some_and(|at| at.elapsed() >= DISCONNECT_TIMEOUT)
     }
 
     pub(crate) fn shutdown_pending(&self) -> bool {
@@ -2075,6 +2086,7 @@ mod tests {
         runtime.pump(&[]).unwrap();
         assert!(runtime.disconnected());
         assert_eq!(runtime.state(), AgentState::Unknown);
+        assert!(!runtime.disconnect_timed_out());
     }
 
     #[test]

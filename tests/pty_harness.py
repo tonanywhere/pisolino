@@ -498,6 +498,33 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
+    def test_omp_shellsaver_wake_clears_stale_main_screen(self):
+        session = TerminalSession(
+            self.env,
+            minutes='.01',
+            agent='omp',
+            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())),
+        )
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        # The idle fake OMP hibernates and Shellsaver takes over the terminal.
+        session.wait(b'\x1b[?1049h')
+        session.send(b'x')
+        # A wake must clear the main screen before relaunching so stale
+        # content (TUI leftovers, the previous exit hint) never flashes
+        # between the idle screen and the relaunched client.
+        session.wait(b'OMP_READY fake-omp-session')
+        output = bytes(session.output)
+        alt_exit = output.rfind(b'\x1b[?1049l')
+        self.assertNotEqual(alt_exit, -1)
+        clear = output.find(b'\x1b[2J', alt_exit)
+        ready = output.find(b'OMP_READY fake-omp-session', alt_exit)
+        self.assertNotEqual(clear, -1, 'main screen not cleared on wake')
+        self.assertLess(clear, ready, 'stale main screen visible before relaunch')
+        # The resumed fake exits immediately; pisolino prints the resume hint.
+        session.wait(b'Resume this session with')
+        session.finish()
+
     def test_bare_resume_picker_selects_saved_thread_before_shellsaver_wake(self):
         self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
         session = TerminalSession(
