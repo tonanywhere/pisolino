@@ -1,9 +1,11 @@
-typeset -g _PISOLINO_PLUGIN_DIR="${${(%):-%N}:A:h}"
-
 function codex() {
-  local binary="${PISOLINO_BIN:-${_PISOLINO_PLUGIN_DIR}/target/release/pisolino}"
+  local binary="${PISOLINO_BIN:-${commands[pisolino]:-}}"
+  if [[ -z "$binary" ]]; then
+    print -u2 -- 'pisolino: set PISOLINO_BIN or put pisolino on PATH'
+    return 127
+  fi
   if [[ ! -x "$binary" ]]; then
-    print -u2 -- "pisolino: helper is missing or not executable: $binary"
+    print -u2 -- "pisolino: helper is not executable: $binary"
     return 127
   fi
 
@@ -18,9 +20,13 @@ function codex() {
 }
 
 function omp() {
-  local binary="${PISOLINO_BIN:-${_PISOLINO_PLUGIN_DIR}/target/release/pisolino}"
+  local binary="${PISOLINO_BIN:-${commands[pisolino]:-}}"
+  if [[ -z "$binary" ]]; then
+    print -u2 -- 'pisolino: set PISOLINO_BIN or put pisolino on PATH'
+    return 127
+  fi
   if [[ ! -x "$binary" ]]; then
-    print -u2 -- "pisolino: helper is missing or not executable: $binary"
+    print -u2 -- "pisolino: helper is not executable: $binary"
     return 127
   fi
 

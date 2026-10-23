@@ -114,6 +114,7 @@ Run from the checkout:
 cargo build --release && test -x target/release/pisolino
 ```
 
-No re-link is needed. New sessions use the rebuilt binary; running sessions keep
-the binary they started with. If `PISOLINO_BIN` points at a copied binary,
-rebuild that copy instead.
+No re-link is needed when `pisolino` on `PATH` and `PISOLINO_BIN` both point at
+this checkout's `target/release/pisolino`. New sessions use the rebuilt binary;
+running sessions keep the binary they started with. If `PISOLINO_BIN` points at
+a copied binary, rebuild that copy instead.

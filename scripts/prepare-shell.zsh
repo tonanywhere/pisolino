@@ -1,4 +1,5 @@
 #!/usr/bin/env zsh
+set -eu
 
 if [[ ":${ZSH_EVAL_CONTEXT}:" != *:file:* ]]; then
   print -u2 -- "pisolino: source this script: source /path/to/worktree/scripts/prepare-shell.zsh"

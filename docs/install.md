@@ -34,7 +34,20 @@ unlink "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 
 `unlink` removes only the symlink, never the repository.
 
-## 3. Enable the plugin
+## 3. Link the helper
+
+The wrappers run `pisolino` from `PATH`. Link the release binary into a
+directory already on your `PATH`, normally `~/.local/bin`:
+
+```zsh
+# EDIT: run from the pisolino repository root
+ln -sf "$PWD/target/release/pisolino" ~/.local/bin/pisolino
+```
+
+The link follows the target path, so a later `cargo build --release` replaces
+the binary without a re-link.
+
+## 4. Enable the plugin
 
 EDIT `~/.zshrc`: add `pisolino` to the existing `plugins=(...)` list. Keep the
 entries already there.
@@ -51,7 +64,7 @@ exec zsh
 
 The plugin compiles nothing and starts no supervisor during shell startup.
 
-## 4. Verify
+## 5. Verify
 
 ```zsh
 zsh -ic 'whence -w codex omp'
@@ -65,15 +78,15 @@ omp: function
 ```
 
 ```zsh
-zsh -ic 'test -x "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino/target/release/pisolino" && print -r -- binary-ok'
+zsh -ic 'whence -p pisolino'
 ```
 
-Expected output: `binary-ok`.
+Expected output: the link you created, such as `/home/YOU/.local/bin/pisolino`.
 
 ## Update an existing install
 
-The wrapper runs the checkout's `target/release/pisolino`, so pulling or
-merging needs a rebuild. See
+The wrappers run `pisolino` from `PATH`, so a rebuild is enough when the link
+still points at the checkout. See
 [development.md](development.md#rebuild-an-installed-checkout).
 
 ## Uninstall

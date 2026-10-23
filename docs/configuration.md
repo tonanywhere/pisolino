@@ -11,7 +11,7 @@ Codex/OMP configuration.
 | `PISOLINO_SHELLSAVER` | `true` | Use Shellsaver; `no`, `No`, `false`, `FALSE`, or `0` uses a static idle message. |
 | `PISOLINO_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
 | `PISOLINO_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
-| `PISOLINO_BIN` | Installed plugin's `target/release/pisolino` | Optional helper executable override. |
+| `PISOLINO_BIN` | `pisolino` on `PATH` | Optional helper executable override. |
 | `PISOLINO_DEBUG` | Unset | Print state diagnostics when set, even to `0`; unset to disable. Export it for the helper. |
 
 Missing or failed Shellsaver falls back to the static idle message.

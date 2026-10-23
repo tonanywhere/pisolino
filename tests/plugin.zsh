@@ -72,8 +72,39 @@ if [[ "$agent_hint" != codex ]]; then
 fi
 unset HERDR_ENV
 
+path_dir="$temporary_dir/bin"
+command mkdir -p "$path_dir"
+command ln -s "${0:A}" "$path_dir/pisolino"
+export PATH="$path_dir:$PATH"
 unset PISOLINO_BIN
-typeset -g _PISOLINO_PLUGIN_DIR="$temporary_dir/no helper"
+
+export PISOLINO_TEST_RECORD="$temporary_dir/path-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/path-agent"
+codex --version
+if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != codex ]]; then
+  print -u2 -- 'pisolino test failed: helper on PATH was not used'
+  exit 1
+fi
+
+export PISOLINO_TEST_RECORD="$temporary_dir/path-omp-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/path-omp-agent"
+omp --version
+if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != omp ]]; then
+  print -u2 -- 'pisolino test failed: OMP helper on PATH was not used'
+  exit 1
+fi
+
+export PISOLINO_BIN="$temporary_dir/no helper/pisolino"
+result_status=0
+codex > /dev/null 2>&1 || result_status=$?
+if (( result_status != 127 )); then
+  print -u2 -- 'pisolino test failed: PISOLINO_BIN did not override PATH'
+  exit 1
+fi
+
+unset PISOLINO_BIN
+saved_path=("${path[@]}")
+path=("$temporary_dir/no path")
 error_file="$temporary_dir/missing-helper-error"
 if codex > /dev/null 2> "$error_file"; then
   print -u2 -- 'pisolino test failed: missing helper returned success'
@@ -81,7 +112,8 @@ if codex > /dev/null 2> "$error_file"; then
 else
   result_status=$?
 fi
-if (( result_status != 127 )) || ! command grep -q 'helper is missing or not executable' "$error_file"; then
+path=("${saved_path[@]}")
+if (( result_status != 127 )) || ! command grep -q 'set PISOLINO_BIN or put pisolino on PATH' "$error_file"; then
   print -u2 -- 'pisolino test failed: missing helper error was unclear'
   exit 1
 fi
