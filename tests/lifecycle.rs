@@ -101,6 +101,22 @@ fn idle_timer_resets_for_input_and_selection_but_never_expires_while_busy() {
 }
 
 #[test]
+fn refused_shutdown_rearms_a_full_timeout() {
+    let now = Instant::now();
+    let mut timer = IdleTimer::new(Duration::from_secs(5));
+    timer.update(AgentState::Idle, Some("exact"), now);
+    assert!(timer.expired(now + Duration::from_secs(5)));
+    timer.input(now + Duration::from_secs(5));
+    timer.update(
+        AgentState::Idle,
+        Some("exact"),
+        now + Duration::from_secs(5),
+    );
+    assert!(!timer.expired(now + Duration::from_secs(9)));
+    assert!(timer.expired(now + Duration::from_secs(10)));
+}
+
+#[test]
 fn unrelated_status_cannot_make_an_active_turn_idle() {
     let mut adapter = selected();
     adapter.observe_client(&json!({"method": "turn/start", "params": {"threadId": "exact"}}));

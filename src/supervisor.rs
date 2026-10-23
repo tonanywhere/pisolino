@@ -29,7 +29,8 @@ fn milliseconds(deadline: Option<Instant>) -> i32 {
         deadline
             .saturating_duration_since(Instant::now())
             .as_millis()
-            .min(i32::MAX as u128) as i32
+            // A zero poll timeout busy-loops; a real deadline waits at least 1 ms.
+            .clamp(1, i32::MAX as u128) as i32
     })
 }
 fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
@@ -448,7 +449,8 @@ fn run_client(
                     input.push_shutdown(bytes);
                 }
                 ShutdownAction::WaitForChild => shutdown_requested = true,
-                ShutdownAction::Noop => {}
+                // Re-arm: an expired deadline would make poll return immediately.
+                ShutdownAction::Noop => timer.input(Instant::now()),
             }
         }
     }
@@ -630,7 +632,16 @@ pub fn manual_command(program: &str, args: &[OsString]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::InputQueue;
+    use super::{milliseconds, InputQueue};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn expired_or_submillisecond_deadlines_never_poll_immediately() {
+        let now = Instant::now();
+        assert_eq!(milliseconds(Some(now)), 1);
+        assert_eq!(milliseconds(Some(now + Duration::from_micros(500))), 1);
+        assert_eq!(milliseconds(None), -1);
+    }
 
     #[test]
     fn cancelling_shutdown_input_preserves_user_bytes() {

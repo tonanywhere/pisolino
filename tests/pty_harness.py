@@ -167,6 +167,12 @@ class TerminalSession:
         os.close(self.slave)
 
 
+def cpu_ticks(process):
+    stat = Path(f'/proc/{process.pid}/stat').read_text()
+    fields = stat.rsplit(')', 1)[1].split()
+    return int(fields[11]) + int(fields[12])  # utime + stime
+
+
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
@@ -524,6 +530,33 @@ class LifecycleTests(unittest.TestCase):
         # The resumed fake exits immediately; pisolino prints the resume hint.
         session.wait(b'Resume this session with')
         session.finish()
+
+    def test_omp_refused_shutdown_does_not_spin(self):
+        session = TerminalSession(self.env, minutes='.01', agent='omp',
+                                  agent_args=('--profile', 'default'))
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+
+        # Wait past the idle timeout so the refused shutdown returns Noop.
+        time.sleep(1.0)
+        self.assertIsNone(session.process.poll())
+        before = cpu_ticks(session.process)
+        time.sleep(.5)
+        delta = cpu_ticks(session.process) - before
+        # '--profile default' makes the launch unreplayable, so shutdown
+        # returns Noop. Spinning burns ~50 ticks in 0.5s; blocked burns ~0.
+        self.assertLess(delta, 10)
+
+    def test_omp_submillisecond_refusal_does_not_spin(self):
+        # A 0.6 ms deadline must not truncate to a 0 ms poll and burn a core.
+        session = TerminalSession(self.env, minutes='.00001', agent='omp',
+                                  agent_args=('--profile', 'default'))
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        time.sleep(.3)
+        before = cpu_ticks(session.process)
+        time.sleep(.5)
+        self.assertLess(cpu_ticks(session.process) - before, 10)
 
     def test_bare_resume_picker_selects_saved_thread_before_shellsaver_wake(self):
         self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
