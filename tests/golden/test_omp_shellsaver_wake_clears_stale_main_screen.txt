@@ -1,6 +1,6 @@
 # scenario: test_omp_shellsaver_wake_clears_stale_main_screen
 # agent: omp
-# fixture pin: snapshot-v1
+# fixture shapes: snapshot-v1
 # grid: 120x40 TERM=xterm-256color
 Resume this session with
 omp '--resume' '<SESSION>' '--cwd' '<ROOT>'

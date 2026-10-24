@@ -189,8 +189,6 @@ MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
 TMP_PATH = re.compile(r'/tmp/pisolino-test-[^\s\x1b]*')
 FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
 
-AGENT_PROTOCOL_PINS = {'codex': '0.162.1', 'omp': 'snapshot-v1'}
-
 GOLDEN_DIR = Path(__file__).resolve().parent / 'golden'
 UPDATE_GOLDEN = False
 
@@ -282,7 +280,15 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertIn(b'<TMP>', normalized)
         self.assertIn(b'file', normalized)
 
+    def compare_goldens(self):
+        # These tests assert comparison behavior; a suite-wide --update-golden
+        # must not rewrite their targets.
+        original = UPDATE_GOLDEN
+        globals()['UPDATE_GOLDEN'] = False
+        self.addCleanup(globals().__setitem__, 'UPDATE_GOLDEN', original)
+
     def test_assert_screen_fails_with_diff_on_visual_regression(self):
+        self.compare_goldens()
         class Session:
             agent = 'codex'
             output = bytearray(b'READY fixture-session\r\n')
@@ -301,11 +307,12 @@ class SnapshotHelperTests(unittest.TestCase):
             output = bytearray(b'READY fixture-session\r\n')
         return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
 
-    def test_assert_screen_fails_on_stale_fixture_pin(self):
+    def test_assert_screen_fails_on_stale_fixture_shapes(self):
+        self.compare_goldens()
         case, session = self.assert_screen_case()
         header = ('# scenario: scenario\n'
                   '# agent: codex\n'
-                  '# fixture pin: 0.0.0\n'
+                  '# fixture shapes: 0.0.0\n'
                   '# grid: 120x40 TERM=xterm-256color\n')
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / 'scenario.txt').write_text(
@@ -332,7 +339,7 @@ class SnapshotHelperTests(unittest.TestCase):
                 globals()['GOLDEN_DIR'] = original_dir
                 globals()['UPDATE_GOLDEN'] = original_update
         self.assertTrue(written.startswith('# scenario: scenario\n'))
-        self.assertIn('# fixture pin: 0.162.1\n', written)
+        self.assertIn('# fixture shapes: 0.162.1\n', written)
         self.assertIn('READY <SESSION>\n', written)
         self.assertTrue(written.endswith('modes=[]\n'))
 
@@ -382,6 +389,20 @@ class FixtureTests(unittest.TestCase):
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
 
+    def test_lifecycle_path_stages_fixture_copies(self):
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        case.setUp()
+        try:
+            bin_dir = Path(case.env['PATH'].split(':')[0])
+            self.assertNotEqual(bin_dir, ROOT / 'tests/fake-bin')
+            for agent, found in fixtures.SHAPES.items():
+                staged = bin_dir / agent
+                self.assertEqual(
+                    staged.read_bytes(),
+                    (fixtures.FIXTURE_DIR / f'{agent}-{found[-1]}').read_bytes())
+        finally:
+            case.tearDown()
+
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -389,7 +410,8 @@ class LifecycleTests(unittest.TestCase):
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
-                    'PATH': str(ROOT / 'tests/fake-bin') + ':' + os.environ['PATH']}
+                    'PATH': str(fixtures.stage(root / 'fixtures')) + ':' + os.environ['PATH'],
+                    'PYTHONPATH': str(Path(__file__).resolve().parent)}
         self.sessions = []
 
     def session(self, **kwargs):
@@ -409,7 +431,7 @@ class LifecycleTests(unittest.TestCase):
         actual = '\n'.join([
             f'# scenario: {label}',
             f'# agent: {session.agent}',
-            f'# fixture pin: {AGENT_PROTOCOL_PINS[session.agent]}',
+            f"# fixture shapes: {' '.join(fixtures.SHAPES[session.agent])}",
             f'# grid: {SCREEN_COLUMNS}x{SCREEN_ROWS} TERM=xterm-256color',
             snapshot['screen'],
             f"cursor=({snapshot['cursor'][0]}, {snapshot['cursor'][1]})",

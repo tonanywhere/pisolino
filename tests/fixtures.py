@@ -43,3 +43,7 @@ def stage(bin_dir, source=FIXTURE_DIR):
     for agent, found in discover(source).items():
         shutil.copy2(Path(source) / f'{agent}-{found[-1]}', bin_dir / agent)
     return bin_dir
+
+
+# A malformed, missing, or non-file entry is a suite error before any test runs.
+SHAPES = discover()
