@@ -312,6 +312,23 @@ class SnapshotHelperTests(unittest.TestCase):
             finally:
                 globals()['GOLDEN_DIR'] = original
 
+    def test_update_golden_writes_whole_file(self):
+        case, session = self.assert_screen_case()
+        with tempfile.TemporaryDirectory() as directory:
+            original_dir, original_update = GOLDEN_DIR, UPDATE_GOLDEN
+            globals()['GOLDEN_DIR'] = Path(directory)
+            globals()['UPDATE_GOLDEN'] = True
+            try:
+                case.assert_screen(session, 'scenario')
+                written = (Path(directory) / 'scenario.txt').read_text()
+            finally:
+                globals()['GOLDEN_DIR'] = original_dir
+                globals()['UPDATE_GOLDEN'] = original_update
+        self.assertTrue(written.startswith('# scenario: scenario\n'))
+        self.assertIn('# fixture pin: 0.162.1\n', written)
+        self.assertIn('READY <SESSION>\n', written)
+        self.assertTrue(written.endswith('modes=[]\n'))
+
     def test_render_screen_returns_plain_text(self):
         rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
         self.assertIn('READY fixture-session', rendered['screen'])
