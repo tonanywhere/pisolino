@@ -3,16 +3,21 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import threading
 import time
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor'))
+import pyte
 
 import ws
 
@@ -171,6 +176,85 @@ def cpu_ticks(process):
     stat = Path(f'/proc/{process.pid}/stat').read_text()
     fields = stat.rsplit(')', 1)[1].split()
     return int(fields[11]) + int(fields[12])  # utime + stime
+
+
+SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
+TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
+MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
+TMP_PATH = re.compile(r'/tmp/pisolino-test-[^\s\x1b]*')
+FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
+
+AGENT_PROTOCOL_PINS = {'codex': '0.162.1', 'omp': 'snapshot-v1'}
+
+
+def mode_flags(data):
+    active = set()
+    for match in MODE_SEQUENCE.finditer(data):
+        modes = {int(mode) for mode in match.group(1).split(b';')}
+        modes &= TRACKED_MODES
+        if match.group(2) == b'h':
+            active |= modes
+        else:
+            active -= modes
+    return active
+
+
+def render_screen(data):
+    screen = pyte.Screen(SCREEN_COLUMNS, SCREEN_ROWS)
+    pyte.Stream(screen).feed(data.decode('utf-8', errors='replace'))
+    return {'screen': '\n'.join(screen.display),
+            'cursor': (screen.cursor.x, screen.cursor.y),
+            'modes': sorted(mode_flags(data))}
+
+
+def normalize(snapshot):
+    screen = FIXTURE_SESSION.sub('<SESSION>', snapshot['screen'])
+    screen = TMP_PATH.sub('<TMP>', screen)
+    lines = [line.rstrip() for line in screen.split('\n')]
+    while lines and not lines[-1]:
+        lines.pop()
+    return {**snapshot, 'screen': '\n'.join(lines)}
+
+
+class SnapshotHelperTests(unittest.TestCase):
+    def test_mode_flags_later_state_wins_across_reads(self):
+        data = (b'\x1b[?1049h\x1b[?1000h\x1b[?1002;1006h'
+                b'plain output\r\n'
+                b'\x1b[?1000l\x1b[?2004h')
+        self.assertEqual(mode_flags(data), {1049, 1002, 1006, 2004})
+        self.assertEqual(mode_flags(data + b'\x1b[?1049l\x1b[?2004l'), {1002, 1006})
+
+    def test_normalize_replaces_fixture_identifiers_and_tmp_path(self):
+        snapshot = {
+            'screen': 'READY fixture-session\r\n/tmp/pisolino-test-ab12/file\nx',
+            'cursor': (3, 2),
+            'modes': [1000],
+        }
+        normalized = normalize(snapshot)
+        self.assertIn('<SESSION>', normalized['screen'])
+        self.assertIn('<TMP>', normalized['screen'])
+        self.assertNotIn('fixture-session', normalized['screen'])
+        self.assertNotIn('pisolino-test-', normalized['screen'])
+        self.assertEqual(normalized['cursor'], (3, 2))
+        self.assertEqual(normalized['modes'], [1000])
+
+    def test_normalize_replaces_omp_session(self):
+        normalized = normalize({
+            'screen': 'OMP_READY fake-omp-session', 'cursor': (0, 0), 'modes': [],
+        })
+        self.assertIn('<SESSION>', normalized['screen'])
+        self.assertNotIn('fake-omp-session', normalized['screen'])
+
+    def test_normalize_strips_trailing_blank_lines(self):
+        normalized = normalize({'screen': 'line one\n\n\n', 'cursor': (0, 0), 'modes': []})
+        self.assertEqual(normalized['screen'], 'line one')
+
+    def test_render_screen_returns_plain_text(self):
+        rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
+        self.assertIn('READY fixture-session', rendered['screen'])
+        self.assertNotIn('\x1b', rendered['screen'])
+        self.assertEqual(rendered['cursor'], (0, 1))
+        self.assertEqual(rendered['modes'], [])
 
 
 class LifecycleTests(unittest.TestCase):
