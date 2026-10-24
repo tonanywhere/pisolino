@@ -274,6 +274,19 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertIn(b'<TMP>', normalized)
         self.assertIn(b'file', normalized)
 
+    def test_assert_screen_fails_with_diff_on_visual_regression(self):
+        class Session:
+            agent = 'codex'
+            output = bytearray(b'READY fixture-session\r\n')
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        with self.assertRaises(AssertionError) as caught:
+            case.assert_screen(
+                Session(), 'test_missing_shellsaver_falls_back_to_static_screen',
+            )
+        message = str(caught.exception)
+        self.assertIn('Shellsaver unavailable', message)
+        self.assertIn('+READY <SESSION>', message)
+
     def test_render_screen_returns_plain_text(self):
         rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
         self.assertIn('READY fixture-session', rendered['screen'])
