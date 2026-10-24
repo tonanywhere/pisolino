@@ -45,9 +45,9 @@ rendering.
 
 Expected screens live in `tests/golden/`, one file per scenario, named after
 the test method. A golden starts with generated `#` provenance lines
-(`scenario`, `agent`, `fixture pin`, `grid`), then the screen text, then
+(`scenario`, `agent`, `fixture shapes`, `grid`), then the screen text, then
 `cursor=(x, y)` and `modes=[...]`. The comparator diffs the whole file, so a
-stale pin, agent, or grid fails the gate too.
+stale shape, agent, or grid fails the gate too.
 
 A plain run compares against the goldens and fails with a unified diff:
 
@@ -74,10 +74,36 @@ value reaches the screen.
 Limits: the mode tracker covers only the modes listed above, so a new mode needs
 an entry in `TRACKED_MODES`.
 
-`AGENT_PROTOCOL_PINS` in `tests/pty_harness.py` is the single source of truth
-for the upstream protocol version each fake emulates; the fakes in
-`tests/fake-bin/` only point at it. Bumping a pin changes the generated header,
-so regenerate every affected golden and review each scenario diff on its own.
+## Fake agent fixtures
+
+`tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
+emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol.
+The directory is the support policy — what is present is what is supported and
+what the gate runs; there is no separate pins list. A version that is
+wire-identical to a present shape adds no file: keep shapes, not versions.
+Every name must parse as `<agent>-<shape>`; a malformed, missing, or non-file
+entry is a suite error before any test runs.
+
+The harness never runs `tests/fake-bin` directly. For each test it copies each
+agent's highest present shape (its "latest") into a temporary bin directory
+under the bare names `codex` and `omp`, then prepends that directory to `PATH`.
+`latest` is derived, never checked in, so it cannot go stale. Staged copies
+still import the shared helper `tests/ws.py`; the harness exposes the tests
+directory through `PYTHONPATH` for that.
+
+Adding a shape: copy the closest fixture to `<agent>-X.Y.Z`, adjust its protocol
+messages and argv surface to the real release, and it becomes `latest`
+automatically. If it pushes an old shape out of the support window, remove that
+fixture together with its per-shape golden overrides, then run
+`--update-golden`, review the diff shape by shape, and commit. One focused PR
+per new shape.
+
+A release that is wire-identical to a present shape needs no new fixture, but
+"do nothing" requires evidence: capture the real new version's wire traffic,
+confirm it matches a present shape's capture, and use `tests/live_codex.py` as
+the tiebreaker when the diff is ambiguous. A changelog that does not mention
+protocol changes is not evidence. Replaying a recorded corpus to automate that
+comparison is deferred research.
 
 ## Memory harness
 
