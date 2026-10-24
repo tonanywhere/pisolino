@@ -9,6 +9,8 @@ cargo build --release
 Python is used only by test fixtures. They use the standard library plus
 vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
 Codex service; no live model calls happen unless you run the live test below.
+Shellsaver tests additionally need an external Oh My Zsh checkout; see
+[Shellsaver discovery](#shellsaver-discovery).
 
 ## Shellsaver discovery
 
@@ -23,7 +25,8 @@ To use another checkout:
 PISOLINO_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 ```
 
-The same variable applies to `sh scripts/verify.sh`.
+The same variable applies to `sh scripts/verify.sh`. The Shellsaver-dependent
+lifecycle tests fail if the checkout is missing; they do not silently skip.
 
 ## Terminal lifecycle tests
 
@@ -34,7 +37,9 @@ python3 tests/pty_harness.py
 Covers terminal restoration and owned-process cleanup with a fake Codex
 fixture. These tests require Linux `/proc`; they skip elsewhere. The harness
 runs the binary under `setsid --ctty` so each session has a controlling
-terminal; `setsid` comes from util-linux.
+terminal; `setsid` comes from util-linux. It also fails if
+`target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
+`src/**/*.rs`, so a stale build cannot produce a green run.
 
 ## Screen snapshots
 
