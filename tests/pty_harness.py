@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import fcntl
 import difflib
 import json
@@ -280,23 +281,35 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertIn(b'<TMP>', normalized)
         self.assertIn(b'file', normalized)
 
-    def compare_goldens(self):
-        # These tests assert comparison behavior; a suite-wide --update-golden
-        # must not rewrite their targets.
-        original = UPDATE_GOLDEN
-        globals()['UPDATE_GOLDEN'] = False
-        self.addCleanup(globals().__setitem__, 'UPDATE_GOLDEN', original)
+    @contextmanager
+    def golden_dir(self, update=False):
+        # Helper tests run against their own goldens; a suite-wide
+        # --update-golden must neither rewrite nor leak into them.
+        with tempfile.TemporaryDirectory() as directory:
+            originals = GOLDEN_DIR, UPDATE_GOLDEN
+            globals()['GOLDEN_DIR'] = Path(directory)
+            globals()['UPDATE_GOLDEN'] = update
+            try:
+                yield Path(directory)
+            finally:
+                globals()['GOLDEN_DIR'], globals()['UPDATE_GOLDEN'] = originals
 
     def test_assert_screen_fails_with_diff_on_visual_regression(self):
-        self.compare_goldens()
         class Session:
             agent = 'codex'
             output = bytearray(b'READY fixture-session\r\n')
         case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
-        with self.assertRaises(AssertionError) as caught:
-            case.assert_screen(
-                Session(), 'test_missing_shellsaver_falls_back_to_static_screen',
-            )
+        with self.golden_dir() as directory:
+            (directory / 'scenario.txt').write_text(
+                '# scenario: scenario\n'
+                '# agent: codex\n'
+                '# fixture shapes: 0.162.1\n'
+                '# grid: 120x40 TERM=xterm-256color\n'
+                'pisolino: Shellsaver unavailable; using static idle screen\n'
+                'cursor=(0, 1)\n'
+                'modes=[]\n')
+            with self.assertRaises(AssertionError) as caught:
+                case.assert_screen(Session(), 'scenario')
         message = str(caught.exception)
         self.assertIn('Shellsaver unavailable', message)
         self.assertIn('+READY <SESSION>', message)
@@ -308,36 +321,23 @@ class SnapshotHelperTests(unittest.TestCase):
         return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
 
     def test_assert_screen_fails_on_stale_fixture_shapes(self):
-        self.compare_goldens()
         case, session = self.assert_screen_case()
         header = ('# scenario: scenario\n'
                   '# agent: codex\n'
                   '# fixture shapes: 0.0.0\n'
                   '# grid: 120x40 TERM=xterm-256color\n')
-        with tempfile.TemporaryDirectory() as directory:
-            (Path(directory) / 'scenario.txt').write_text(
+        with self.golden_dir() as directory:
+            (directory / 'scenario.txt').write_text(
                 header + 'READY <SESSION>\ncursor=(0, 1)\nmodes=[]\n'
             )
-            original = GOLDEN_DIR
-            globals()['GOLDEN_DIR'] = Path(directory)
-            try:
-                with self.assertRaises(AssertionError):
-                    case.assert_screen(session, 'scenario')
-            finally:
-                globals()['GOLDEN_DIR'] = original
+            with self.assertRaises(AssertionError):
+                case.assert_screen(session, 'scenario')
 
     def test_update_golden_writes_whole_file(self):
         case, session = self.assert_screen_case()
-        with tempfile.TemporaryDirectory() as directory:
-            original_dir, original_update = GOLDEN_DIR, UPDATE_GOLDEN
-            globals()['GOLDEN_DIR'] = Path(directory)
-            globals()['UPDATE_GOLDEN'] = True
-            try:
-                case.assert_screen(session, 'scenario')
-                written = (Path(directory) / 'scenario.txt').read_text()
-            finally:
-                globals()['GOLDEN_DIR'] = original_dir
-                globals()['UPDATE_GOLDEN'] = original_update
+        with self.golden_dir(update=True) as directory:
+            case.assert_screen(session, 'scenario')
+            written = (directory / 'scenario.txt').read_text()
         self.assertTrue(written.startswith('# scenario: scenario\n'))
         self.assertIn('# fixture shapes: 0.162.1\n', written)
         self.assertIn('READY <SESSION>\n', written)
@@ -578,6 +578,10 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP_READY fake-omp-session')
         session.send(b'Q')
         session.finish()
+        output = bytes(session.output)
+        reset = b'\x1b[?1049l'
+        final_surface = output[output.rfind(reset) + len(reset):]
+        self.assertEqual(final_surface.count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
         recorded_args = json.loads(record.read_text())
         self.assertEqual(recorded_args[-2], '--extension')
@@ -597,6 +601,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP client closed')
         session.send(b'\x03')
         session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
 
     def test_omp_empty_session_does_not_print_resume_hint(self):
