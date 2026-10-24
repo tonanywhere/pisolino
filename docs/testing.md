@@ -91,12 +91,12 @@ under the bare names `codex` and `omp`, then prepends that directory to `PATH`.
 still import the shared helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.
 
-Adding a shape: copy the closest fixture to `<agent>-X.Y.Z`, adjust its protocol
-messages and argv surface to the real release, and it becomes `latest`
-automatically. If it pushes an old shape out of the support window, remove that
-fixture together with its per-shape golden overrides, then run
-`--update-golden`, review the diff shape by shape, and commit. One focused PR
-per new shape.
+Adding a shape is purely additive: copy the closest fixture to `<agent>-X.Y.Z`,
+adjust its protocol messages and argv surface to the real release, and it
+becomes `latest` automatically — old shapes stay supported. Dropping a shape is
+a separate release decision (version bump, release notes): `git rm` the fixture,
+run `--update-golden`, review the diff, and commit. One focused PR per new
+shape.
 
 A release that is wire-identical to a present shape needs no new fixture, but
 "do nothing" requires evidence: capture the real new version's wire traffic,
