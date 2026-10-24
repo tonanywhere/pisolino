@@ -6,6 +6,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -20,6 +21,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor'))
 import pyte
 
+import fixtures
 import ws
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -340,6 +342,45 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertNotIn('\x1b', rendered['screen'])
         self.assertEqual(rendered['cursor'], (0, 1))
         self.assertEqual(rendered['modes'], [])
+
+
+class FixtureTests(unittest.TestCase):
+    def fixture_dir(self, names):
+        directory = Path(tempfile.mkdtemp(prefix='pisolino-fixtures-'))
+        self.addCleanup(shutil.rmtree, directory)
+        for name in names:
+            (directory / name).write_text(name)
+        return directory
+
+    def test_discover_orders_shapes_numerically(self):
+        directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
+        self.assertEqual(fixtures.discover(directory),
+                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1']})
+
+    def test_discover_rejects_bare_names_and_missing_agents(self):
+        bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
+        with self.assertRaisesRegex(fixtures.FixtureError, '<agent>-<shape>'):
+            fixtures.discover(bare)
+        missing = self.fixture_dir(['codex-0.162.1'])
+        with self.assertRaisesRegex(fixtures.FixtureError, 'omp'):
+            fixtures.discover(missing)
+
+    def test_discover_rejects_a_directory_named_like_a_fixture(self):
+        directory = self.fixture_dir(['omp-snapshot-v1'])
+        (directory / 'codex-0.162.1').mkdir()
+        with self.assertRaisesRegex(fixtures.FixtureError, 'not a file'):
+            fixtures.discover(directory)
+
+    def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
+        source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'):
+            (source / name).chmod(0o755)
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
+            for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1')):
+                staged = bin_dir / agent
+                self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
+                self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
 
 
 class LifecycleTests(unittest.TestCase):
