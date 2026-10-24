@@ -223,8 +223,8 @@ def normalize(snapshot):
 
 
 CHECKOUT_PATH = str(ROOT).encode()
-TMP_PATH_BYTES = re.compile(rb'/tmp/pisolino-test-[^\s\x1b]*')
-SESSION_BYTES = re.compile(rb'fixture-session|fixture-second|fake-omp-session')
+TMP_PATH_BYTES = re.compile(TMP_PATH.pattern.encode())
+SESSION_BYTES = re.compile(FIXTURE_SESSION.pattern.encode())
 
 
 def normalize_bytes(data):
