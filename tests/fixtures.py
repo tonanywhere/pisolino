@@ -1,4 +1,5 @@
 """Fake agent fixtures: tests/fake-bin/<agent>-<shape> is the support policy."""
+import os
 import re
 import shutil
 from pathlib import Path
@@ -43,6 +44,13 @@ def stage(bin_dir, source=FIXTURE_DIR):
     for agent, found in discover(source).items():
         shutil.copy2(Path(source) / f'{agent}-{found[-1]}', bin_dir / agent)
     return bin_dir
+
+
+def launch_env(bin_root):
+    """Environment that launches the staged bare-name fixtures."""
+    # Staged copies still import the shared tests/ws.py helper.
+    return {'PATH': f'{stage(bin_root)}:{os.environ["PATH"]}',
+            'PYTHONPATH': str(Path(__file__).resolve().parent)}
 
 
 # A malformed, missing, or non-file entry is a suite error before any test runs.

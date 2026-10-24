@@ -410,8 +410,7 @@ class LifecycleTests(unittest.TestCase):
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
-                    'PATH': str(fixtures.stage(root / 'fixtures')) + ':' + os.environ['PATH'],
-                    'PYTHONPATH': str(Path(__file__).resolve().parent)}
+                    **fixtures.launch_env(root / 'fixtures')}
         self.sessions = []
 
     def session(self, **kwargs):
