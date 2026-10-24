@@ -221,6 +221,18 @@ def normalize(snapshot):
     return {**snapshot, 'screen': '\n'.join(lines)}
 
 
+CHECKOUT_PATH = str(ROOT).encode()
+TMP_PATH_BYTES = re.compile(rb'/tmp/pisolino-test-[^\s\x1b]*')
+SESSION_BYTES = re.compile(rb'fixture-session|fixture-second|fake-omp-session')
+
+
+def normalize_bytes(data):
+    # Normalize before rendering so wrapped lines never split a placeholder.
+    data = data.replace(CHECKOUT_PATH, b'<ROOT>')
+    data = TMP_PATH_BYTES.sub(b'<TMP>', data)
+    return SESSION_BYTES.sub(b'<SESSION>', data)
+
+
 class SnapshotHelperTests(unittest.TestCase):
     def test_mode_flags_later_state_wins_across_reads(self):
         data = (b'\x1b[?1049h\x1b[?1000h\x1b[?1002;1006h'
@@ -254,6 +266,14 @@ class SnapshotHelperTests(unittest.TestCase):
         normalized = normalize({'screen': 'line one\n\n\n', 'cursor': (0, 0), 'modes': []})
         self.assertEqual(normalized['screen'], 'line one')
 
+    def test_normalize_bytes_replaces_checkout_and_tmp_paths(self):
+        data = f'{ROOT}/x /tmp/pisolino-test-abc file'.encode()
+        normalized = normalize_bytes(data)
+        self.assertNotIn(str(ROOT).encode(), normalized)
+        self.assertIn(b'<ROOT>/x', normalized)
+        self.assertIn(b'<TMP>', normalized)
+        self.assertIn(b'file', normalized)
+
     def test_render_screen_returns_plain_text(self):
         rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
         self.assertIn('READY fixture-session', rendered['screen'])
@@ -284,7 +304,7 @@ class LifecycleTests(unittest.TestCase):
         self.directory.cleanup()
 
     def assert_screen(self, session, label):
-        snapshot = normalize(render_screen(bytes(session.output)))
+        snapshot = normalize(render_screen(normalize_bytes(bytes(session.output))))
         actual = '\n'.join([
             f'# scenario: {label}',
             f'# agent: {session.agent}',
@@ -723,13 +743,8 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'READY fixture-session')
         session.send(b'Q')
         session.wait(b'\x1b[?1006l')
-        self.assertIn(b'\x1b[?1006h', session.output)
-        self.assertLess(
-            session.output.index(b'\x1b[?1006h'),
-            session.output.index(b'\x1b[?1006l'),
-        )
-        for mode in (b'?1000l', b'?1002l', b'?1003l', b'?1006l'):
-            self.assertIn(b'\x1b[' + mode, session.output)
+        self.assertEqual(mode_flags(session.output) & {1000, 1002, 1003, 1006, 1049}, set())
+        self.assert_screen(session, self._testMethodName)
         session.finish()
 
     def test_mouse_modes_reset_after_abrupt_client_exit_and_shared_daemon_survives(self):
@@ -748,12 +763,8 @@ class LifecycleTests(unittest.TestCase):
             b'transport disconnected' in failure,
             failure,
         )
-        for mode in (b'?1000', b'?1002', b'?1003', b'?1006'):
-            enabled = b'\x1b[' + mode + b'h'
-            disabled = b'\x1b[' + mode + b'l'
-            self.assertIn(enabled, failure)
-            self.assertIn(disabled, failure)
-            self.assertLess(failure.rfind(enabled), failure.find(disabled))
+        self.assertEqual(mode_flags(failure) & {1000, 1002, 1003, 1006, 1049}, set())
+        self.assert_screen(failed, self._testMethodName)
         self.assertEqual(termios.tcgetattr(failed.slave), failed.saved)
 
         self.env.pop('FAKE_MOUSE_ABORT')
@@ -785,8 +796,11 @@ class LifecycleTests(unittest.TestCase):
         children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
         session.process.send_signal(signal.SIGTERM)
         session.process.wait(timeout=8)
+        while session.read():
+            pass
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+        self.assert_screen(session, self._testMethodName)
 
     def test_named_permissions_are_forwarded_without_legacy_sandbox_override(self):
         self.daemon.config = {'default_permissions': 'custom'}

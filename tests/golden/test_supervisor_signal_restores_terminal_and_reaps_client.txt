@@ -1,0 +1,8 @@
+# scenario: test_supervisor_signal_restores_terminal_and_reaps_client
+# agent: codex
+# fixture pin: 0.162.1
+# grid: 120x40 TERM=xterm-256color
+Resume manually: codex 'resume' '<SESSION>' '-C' '<ROOT>'
+pisolino: supervisor interrupted; owned client closed
+cursor=(0, 2)
+modes=[]
