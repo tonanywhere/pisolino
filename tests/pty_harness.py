@@ -122,7 +122,8 @@ class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
         self.agent = agent
         self.master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                    struct.pack('HHHH', SCREEN_ROWS, SCREEN_COLUMNS, 0, 0))
         self.saved = termios.tcgetattr(slave)
         self.slave = slave
         def setup_terminal():
