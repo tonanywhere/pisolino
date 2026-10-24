@@ -32,7 +32,9 @@ python3 tests/pty_harness.py
 ```
 
 Covers terminal restoration and owned-process cleanup with a fake Codex
-fixture.
+fixture. These tests require Linux `/proc`; they skip elsewhere. The harness
+runs the binary under `setsid --ctty` so each session has a controlling
+terminal; `setsid` comes from util-linux.
 
 ## Screen snapshots
 
@@ -61,7 +63,9 @@ Regenerate after an intended visual change:
 python3 tests/pty_harness.py --update-golden LifecycleTests.test_name
 ```
 
-The flag rewrites the whole file, header included. Review the diff before
+The flag rewrites the whole file, header included. Running through
+`python -m unittest` or `pytest` bypasses the script entry point, so set
+`UPDATE_GOLDEN=1` there instead. Review the diff before
 committing, then run the harness twice: the second run must produce no diff. A
 golden diff that appears without an intended behavior change is a regression,
 not churn to regenerate. Accepting a diff is a deliberate act.
@@ -69,7 +73,10 @@ not churn to regenerate. Accepting a diff is a deliberate act.
 Snapshots are normalized before they are written: fixture session IDs become
 `<SESSION>`, per-run temporary directories become `<TMP>`, and the checkout
 path becomes `<ROOT>`. Add a normalization rule when a new nondeterministic
-value reaches the screen.
+value reaches the screen. Normalizing bytes before rendering makes goldens
+machine-independent, but a path replaced by a shorter placeholder can change
+line wrapping and cursor positions compared with what a user sees. That trade
+is intentional.
 
 Limits: the mode tracker covers only the modes listed above, so a new mode needs
 an entry in `TRACKED_MODES`.
