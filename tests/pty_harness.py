@@ -457,17 +457,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP_READY fake-omp-session')
         session.send(b'Q')
         session.finish()
-        output = bytes(session.output)
-        self.assertIn(b'omp --resume fake-omp-session', output)
-        reset = b'\x1b[?1049l'
-        final_surface = output[output.rfind(reset) + len(reset):]
-        self.assertEqual(final_surface.count(b'Resume this session with'), 1)
-        self.assertIn(
-            b"omp '--resume' 'fake-omp-session' '--model=@smol' '--cwd' "
-            b"'/tmp/omp cwd/it'\\''s'",
-            final_surface,
-        )
-        self.assertNotIn(b'PROMPT MUST NOT REPLAY', final_surface)
+        self.assert_screen(session, self._testMethodName)
         recorded_args = json.loads(record.read_text())
         self.assertEqual(recorded_args[-2], '--extension')
         injected_extension = Path(recorded_args[-1])
@@ -486,13 +476,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP client closed')
         session.send(b'\x03')
         session.finish()
-        output = bytes(session.output)
-        self.assertEqual(output.count(b'Resume this session with'), 1)
-        self.assertIn(
-            b"omp '--resume' 'fake-omp-session' '--cwd' '/tmp/omp cwd/it'\\''s'",
-            output,
-        )
-        self.assertIn(b'\x1b[1A\r\x1b[2K', output)
+        self.assert_screen(session, self._testMethodName)
 
     def test_omp_empty_session_does_not_print_resume_hint(self):
         self.env['FAKE_OMP_SAVED_HISTORY'] = '0'
@@ -653,16 +637,10 @@ class LifecycleTests(unittest.TestCase):
         # content (TUI leftovers, the previous exit hint) never flashes
         # between the idle screen and the relaunched client.
         session.wait(b'OMP_READY fake-omp-session')
-        output = bytes(session.output)
-        alt_exit = output.rfind(b'\x1b[?1049l')
-        self.assertNotEqual(alt_exit, -1)
-        clear = output.find(b'\x1b[2J', alt_exit)
-        ready = output.find(b'OMP_READY fake-omp-session', alt_exit)
-        self.assertNotEqual(clear, -1, 'main screen not cleared on wake')
-        self.assertLess(clear, ready, 'stale main screen visible before relaunch')
         # The resumed fake exits immediately; pisolino prints the resume hint.
         session.wait(b'Resume this session with')
         session.finish()
+        self.assert_screen(session, self._testMethodName)
 
     def test_omp_refused_shutdown_does_not_spin(self):
         session = TerminalSession(self.env, minutes='.01', agent='omp',
