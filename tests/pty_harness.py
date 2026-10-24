@@ -38,7 +38,7 @@ def require_fresh_binary():
     if not BINARY.is_file():
         raise RuntimeError(f'{BINARY} is missing; run cargo build --release')
     sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock']
-    sources += list((ROOT / 'src').rglob('*.rs'))
+    sources += [path for path in (ROOT / 'src').rglob('*') if path.is_file()]
     build_script = ROOT / 'build.rs'
     if build_script.is_file():
         sources.append(build_script)
@@ -448,6 +448,7 @@ class FixtureTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
+        require_fresh_binary()
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
