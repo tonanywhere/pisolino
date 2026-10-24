@@ -6,7 +6,8 @@ Run every command from the repository root. Build the release binary first:
 cargo build --release
 ```
 
-Python is used only by test fixtures. They use the standard library and a fake
+Python is used only by test fixtures. They use the standard library plus
+vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
 Codex service; no live model calls happen unless you run the live test below.
 
 ## Shellsaver discovery
@@ -32,6 +33,50 @@ python3 tests/pty_harness.py
 
 Covers terminal restoration and owned-process cleanup with a fake Codex
 fixture.
+
+## Screen snapshots
+
+The lifecycle harness renders each session's captured PTY bytes through the
+vendored `pyte` terminal emulator and asserts on the rendered screen: the
+120x40 text grid, the cursor position, and the tracked DEC private mode flags
+(1049, 1000, 1002, 1003, 1006, 2004). Byte-marker `wait()` calls still gate
+timing; snapshots pin the visual result at those points, not mid-stream
+rendering.
+
+Expected screens live in `tests/golden/`, one file per scenario, named after
+the test method. A golden starts with generated `#` provenance lines
+(`scenario`, `agent`, `fixture pin`, `grid`) that the comparator skips, then the
+screen text, then `cursor=(x, y)` and `modes=[...]`.
+
+A plain run compares against the goldens and fails with a unified diff:
+
+```zsh
+python3 tests/pty_harness.py
+```
+
+Regenerate after an intended visual change:
+
+```zsh
+python3 tests/pty_harness.py --update-golden LifecycleTests.test_name
+```
+
+The flag rewrites the whole file, header included. Review the diff before
+committing, then run the harness twice: the second run must produce no diff. A
+golden diff that appears without an intended behavior change is a regression,
+not churn to regenerate. Accepting a diff is a deliberate act.
+
+Snapshots are normalized before they are written: fixture session IDs become
+`<SESSION>`, per-run temporary directories become `<TMP>`, and the checkout
+path becomes `<ROOT>`. Add a normalization rule when a new nondeterministic
+value reaches the screen.
+
+Limits: the mode tracker covers only the modes listed above, so a new mode needs
+an entry in `TRACKED_MODES`.
+
+`AGENT_PROTOCOL_PINS` in `tests/pty_harness.py` is the single source of truth
+for the upstream protocol version each fake emulates; the fakes in
+`tests/fake-bin/` only point at it. Bumping a pin changes the generated header,
+so regenerate every affected golden and review each scenario diff on its own.
 
 ## Memory harness
 
