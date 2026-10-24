@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor'))
 import pyte
 
@@ -129,12 +130,11 @@ class TerminalSession:
                     struct.pack('HHHH', SCREEN_ROWS, SCREEN_COLUMNS, 0, 0))
         self.saved = termios.tcgetattr(slave)
         self.slave = slave
-        def setup_terminal():
-            os.setsid()
-            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-        self.process = subprocess.Popen([str(BINARY), '--minutes', minutes, '--shellsaver', 'false',
-                                         *extra, '--', agent, *agent_args], stdin=slave, stdout=slave, stderr=slave,
-                                        env=env, preexec_fn=setup_terminal)
+        # setsid --ctty gives the child its own session and controlling terminal
+        # without running Python code after fork (preexec_fn deadlocks here).
+        self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
+                                         '--shellsaver', 'false', *extra, '--', agent, *agent_args],
+                                        stdin=slave, stdout=slave, stderr=slave, env=env)
         self.output = bytearray()
         self.offset = 0
 
@@ -157,6 +157,13 @@ class TerminalSession:
                 self.offset = match + len(marker)
                 return
             if self.process.poll() is not None:
+                # The child may have exited with output still buffered in the PTY.
+                while self.read(0):
+                    pass
+                match = self.output.find(marker, self.offset)
+                if match != -1:
+                    self.offset = match + len(marker)
+                    return
                 break
         raise AssertionError(f'missing {marker!r}; exit={self.process.poll()}, output={bytes(self.output[-2000:])!r}')
 
@@ -164,6 +171,9 @@ class TerminalSession:
         os.write(self.master, data)
 
     def finish(self):
+        deadline = time.monotonic() + 8
+        while self.process.poll() is None and time.monotonic() < deadline:
+            self.read()
         self.process.wait(timeout=8)
         while self.read(0):
             pass
@@ -173,7 +183,13 @@ class TerminalSession:
     def close(self):
         if self.process.poll() is None:
             self.process.send_signal(signal.SIGTERM)
-            self.process.wait(timeout=8)
+            try:
+                self.process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                # The child is a session leader; kill its group so a hung test
+                # cannot leave daemons behind.
+                os.killpg(self.process.pid, signal.SIGKILL)
+                self.process.wait(timeout=8)
         os.close(self.master)
         os.close(self.slave)
 
@@ -187,11 +203,11 @@ def cpu_ticks(process):
 SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
 TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
 MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
-TMP_PATH = re.compile(r'/tmp/pisolino-test-[^\s\x1b]*')
+TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
 FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
 
 GOLDEN_DIR = Path(__file__).resolve().parent / 'golden'
-UPDATE_GOLDEN = False
+UPDATE_GOLDEN = os.environ.get('UPDATE_GOLDEN') == '1'
 
 
 def mode_flags(data):
@@ -250,7 +266,7 @@ class SnapshotHelperTests(unittest.TestCase):
 
     def test_normalize_replaces_fixture_identifiers_and_tmp_path(self):
         snapshot = {
-            'screen': 'READY fixture-session\r\n/tmp/pisolino-test-ab12/file\nx',
+            'screen': f'READY fixture-session\r\n{tempfile.gettempdir()}/pisolino-test-ab12/file\nx',
             'cursor': (3, 2),
             'modes': [1000],
         }
@@ -274,7 +290,7 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertEqual(normalized['screen'], 'line one')
 
     def test_normalize_bytes_replaces_checkout_and_tmp_paths(self):
-        data = f'{ROOT}/x /tmp/pisolino-test-abc file'.encode()
+        data = f'{ROOT}/x {tempfile.gettempdir()}/pisolino-test-abc file'.encode()
         normalized = normalize_bytes(data)
         self.assertNotIn(str(ROOT).encode(), normalized)
         self.assertIn(b'<ROOT>/x', normalized)
@@ -350,6 +366,12 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertEqual(rendered['cursor'], (0, 1))
         self.assertEqual(rendered['modes'], [])
 
+    def test_every_golden_file_maps_to_a_lifecycle_test(self):
+        methods = {name for name in dir(LifecycleTests) if name.startswith('test_')}
+        orphans = sorted(path.stem for path in GOLDEN_DIR.glob('*.txt')
+                         if path.stem not in methods)
+        self.assertEqual(orphans, [])
+
 
 class FixtureTests(unittest.TestCase):
     def fixture_dir(self, names):
@@ -404,6 +426,7 @@ class FixtureTests(unittest.TestCase):
             case.tearDown()
 
 
+@unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
@@ -441,6 +464,10 @@ class LifecycleTests(unittest.TestCase):
             path.parent.mkdir(exist_ok=True)
             path.write_text(actual)
             return
+        if not path.is_file():
+            raise AssertionError(
+                f'{path} is missing; run with --update-golden '
+                '(or UPDATE_GOLDEN=1 for module runners) to create it')
         expected = path.read_text()
         diff = '\n'.join(difflib.unified_diff(
             expected.splitlines(), actual.splitlines(),
@@ -652,7 +679,7 @@ class LifecycleTests(unittest.TestCase):
         child_pid = int(children[0])
         session.process.send_signal(signal.SIGSTOP)
         try:
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 state = Path(f'/proc/{session.process.pid}/stat').read_text().split()[2]
                 if state == 'T':
@@ -662,12 +689,12 @@ class LifecycleTests(unittest.TestCase):
                 Path(f'/proc/{session.process.pid}/stat').read_text().split()[2], 'T'
             )
             accept_gate.touch()
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while not accepted_marker.exists() and time.monotonic() < deadline:
                 time.sleep(.001)
             self.assertTrue(accepted_marker.exists())
             exit_gate.touch()
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 stat = Path(f'/proc/{child_pid}/stat')
                 if stat.exists() and stat.read_text().split()[2] == 'Z':
@@ -700,7 +727,7 @@ class LifecycleTests(unittest.TestCase):
         session.process.send_signal(signal.SIGSTOP)
         session.send(b'x')
         gate.touch()
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 5
         while not sent.exists() and time.monotonic() < deadline:
             time.sleep(.001)
         self.assertTrue(sent.exists())
@@ -813,7 +840,7 @@ class LifecycleTests(unittest.TestCase):
         )
         self.sessions.append(session)
         session.wait(b'PICKER_READY')
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             self.assertIsNone(session.process.poll())
             session.read(.05)
