@@ -241,6 +241,11 @@ class SnapshotHelperTests(unittest.TestCase):
                 b'\x1b[?1000l\x1b[?2004h')
         self.assertEqual(mode_flags(data), {1049, 1002, 1006, 2004})
         self.assertEqual(mode_flags(data + b'\x1b[?1049l\x1b[?2004l'), {1002, 1006})
+        # Reads split a sequence mid-escape; the accumulated buffer resolves it.
+        reads = bytearray()
+        for chunk in (b'\x1b[?10', b'49h', b'noise\x1b[?1000', b'h'):
+            reads += chunk
+        self.assertEqual(mode_flags(reads), {1049, 1000})
 
     def test_normalize_replaces_fixture_identifiers_and_tmp_path(self):
         snapshot = {
@@ -784,6 +789,10 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'READY fixture-session')
         session.send(b'Q')
         session.wait(b'\x1b[?1006l')
+        self.assertEqual(
+            mode_flags(session.output[:session.output.index(b'\x1b[?1000l')]),
+            {1000, 1002, 1003, 1006},
+        )
         self.assertEqual(mode_flags(session.output) & {1000, 1002, 1003, 1006, 1049}, set())
         session.finish()
         self.assert_screen(session, self._testMethodName)
@@ -803,6 +812,10 @@ class LifecycleTests(unittest.TestCase):
             b'Codex client failed' in failure or
             b'transport disconnected' in failure,
             failure,
+        )
+        self.assertEqual(
+            mode_flags(failure[:failure.index(b'\x1b[?1000l')]),
+            {1000, 1002, 1003, 1006},
         )
         self.assertEqual(mode_flags(failure) & {1000, 1002, 1003, 1006, 1049}, set())
         self.assert_screen(failed, self._testMethodName)
