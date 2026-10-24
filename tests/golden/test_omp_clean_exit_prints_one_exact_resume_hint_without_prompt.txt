@@ -1,0 +1,8 @@
+# scenario: test_omp_clean_exit_prints_one_exact_resume_hint_without_prompt
+# agent: omp
+# fixture shapes: snapshot-v1
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+omp '--resume' '<SESSION>' '--model=@smol' '--cwd' '/tmp/omp cwd/it'\''s'
+cursor=(0, 2)
+modes=[]

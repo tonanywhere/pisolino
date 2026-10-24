@@ -1,0 +1,7 @@
+# scenario: test_mouse_modes_reset_after_clean_client_exit
+# agent: codex
+# fixture shapes: 0.162.1
+# grid: 120x40 TERM=xterm-256color
+
+cursor=(0, 0)
+modes=[]

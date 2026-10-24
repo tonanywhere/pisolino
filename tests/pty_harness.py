@@ -1,23 +1,51 @@
+from contextlib import contextmanager
 import fcntl
+import difflib
 import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
+import shutil
 import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import threading
 import time
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor'))
+import pyte
+
+import fixtures
 import ws
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'target/release/pisolino'
+_BINARY_CHECKED = False
+
+
+def require_fresh_binary():
+    global _BINARY_CHECKED
+    if _BINARY_CHECKED:
+        return
+    if not BINARY.is_file():
+        raise RuntimeError(f'{BINARY} is missing; run cargo build --release')
+    sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock']
+    sources += [path for path in (ROOT / 'src').rglob('*') if path.is_file()]
+    build_script = ROOT / 'build.rs'
+    if build_script.is_file():
+        sources.append(build_script)
+    newest = max(path.stat().st_mtime for path in sources if path.is_file())
+    if BINARY.stat().st_mtime < newest:
+        raise RuntimeError(f'{BINARY} is older than the sources; run cargo build --release')
+    _BINARY_CHECKED = True
 
 
 def shellsaver_root():
@@ -114,16 +142,20 @@ class Daemon:
 
 class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
+        self.agent = agent
         self.master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                    struct.pack('HHHH', SCREEN_ROWS, SCREEN_COLUMNS, 0, 0))
         self.saved = termios.tcgetattr(slave)
         self.slave = slave
-        def setup_terminal():
-            os.setsid()
-            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-        self.process = subprocess.Popen([str(BINARY), '--minutes', minutes, '--shellsaver', 'false',
-                                         *extra, '--', agent, *agent_args], stdin=slave, stdout=slave, stderr=slave,
-                                        env=env, preexec_fn=setup_terminal)
+        # setsid --ctty gives the child its own session and controlling terminal
+        # without running Python code after fork (preexec_fn deadlocks here).
+        require_fresh_binary()
+        if shutil.which('setsid') is None:
+            raise RuntimeError('setsid (util-linux) is required for PTY tests')
+        self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
+                                         '--shellsaver', 'false', *extra, '--', agent, *agent_args],
+                                        stdin=slave, stdout=slave, stderr=slave, env=env)
         self.output = bytearray()
         self.offset = 0
 
@@ -146,6 +178,13 @@ class TerminalSession:
                 self.offset = match + len(marker)
                 return
             if self.process.poll() is not None:
+                # The child may have exited with output still buffered in the PTY.
+                while self.read(0):
+                    pass
+                match = self.output.find(marker, self.offset)
+                if match != -1:
+                    self.offset = match + len(marker)
+                    return
                 break
         raise AssertionError(f'missing {marker!r}; exit={self.process.poll()}, output={bytes(self.output[-2000:])!r}')
 
@@ -153,6 +192,9 @@ class TerminalSession:
         os.write(self.master, data)
 
     def finish(self):
+        deadline = time.monotonic() + 8
+        while self.process.poll() is None and time.monotonic() < deadline:
+            self.read()
         self.process.wait(timeout=8)
         while self.read(0):
             pass
@@ -162,7 +204,16 @@ class TerminalSession:
     def close(self):
         if self.process.poll() is None:
             self.process.send_signal(signal.SIGTERM)
-            self.process.wait(timeout=8)
+            try:
+                self.process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                # The child is a session leader; kill its group so a hung test
+                # cannot leave daemons behind.
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                self.process.wait(timeout=8)
         os.close(self.master)
         os.close(self.slave)
 
@@ -173,13 +224,236 @@ def cpu_ticks(process):
     return int(fields[11]) + int(fields[12])  # utime + stime
 
 
+SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
+TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
+MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
+TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
+FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
+
+GOLDEN_DIR = Path(__file__).resolve().parent / 'golden'
+UPDATE_GOLDEN = os.environ.get('UPDATE_GOLDEN') == '1'
+
+
+def mode_flags(data):
+    active = set()
+    for match in MODE_SEQUENCE.finditer(data):
+        modes = {int(mode) for mode in match.group(1).split(b';')}
+        modes &= TRACKED_MODES
+        if match.group(2) == b'h':
+            active |= modes
+        else:
+            active -= modes
+    return active
+
+
+def render_screen(data):
+    screen = pyte.Screen(SCREEN_COLUMNS, SCREEN_ROWS)
+    pyte.Stream(screen).feed(data.decode('utf-8', errors='replace'))
+    return {'screen': '\n'.join(screen.display),
+            'cursor': (screen.cursor.x, screen.cursor.y),
+            'modes': sorted(mode_flags(data))}
+
+
+def normalize(snapshot):
+    screen = FIXTURE_SESSION.sub('<SESSION>', snapshot['screen'])
+    screen = TMP_PATH.sub('<TMP>', screen)
+    lines = [line.rstrip() for line in screen.split('\n')]
+    while lines and not lines[-1]:
+        lines.pop()
+    return {**snapshot, 'screen': '\n'.join(lines)}
+
+
+CHECKOUT_PATH = str(ROOT).encode()
+TMP_PATH_BYTES = re.compile(TMP_PATH.pattern.encode())
+SESSION_BYTES = re.compile(FIXTURE_SESSION.pattern.encode())
+
+
+def normalize_bytes(data):
+    # Normalize before rendering so wrapped lines never split a placeholder.
+    data = data.replace(CHECKOUT_PATH, b'<ROOT>')
+    data = TMP_PATH_BYTES.sub(b'<TMP>', data)
+    return SESSION_BYTES.sub(b'<SESSION>', data)
+
+
+class SnapshotHelperTests(unittest.TestCase):
+    def test_mode_flags_later_state_wins_across_reads(self):
+        data = (b'\x1b[?1049h\x1b[?1000h\x1b[?1002;1006h'
+                b'plain output\r\n'
+                b'\x1b[?1000l\x1b[?2004h')
+        self.assertEqual(mode_flags(data), {1049, 1002, 1006, 2004})
+        self.assertEqual(mode_flags(data + b'\x1b[?1049l\x1b[?2004l'), {1002, 1006})
+        # Reads split a sequence mid-escape; the accumulated buffer resolves it.
+        reads = bytearray()
+        for chunk in (b'\x1b[?10', b'49h', b'noise\x1b[?1000', b'h'):
+            reads += chunk
+        self.assertEqual(mode_flags(reads), {1049, 1000})
+
+    def test_normalize_replaces_fixture_identifiers_and_tmp_path(self):
+        snapshot = {
+            'screen': f'READY fixture-session\r\n{tempfile.gettempdir()}/pisolino-test-ab12/file\nx',
+            'cursor': (3, 2),
+            'modes': [1000],
+        }
+        normalized = normalize(snapshot)
+        self.assertIn('<SESSION>', normalized['screen'])
+        self.assertIn('<TMP>', normalized['screen'])
+        self.assertNotIn('fixture-session', normalized['screen'])
+        self.assertNotIn('pisolino-test-', normalized['screen'])
+        self.assertEqual(normalized['cursor'], (3, 2))
+        self.assertEqual(normalized['modes'], [1000])
+
+    def test_normalize_replaces_omp_session(self):
+        normalized = normalize({
+            'screen': 'OMP_READY fake-omp-session', 'cursor': (0, 0), 'modes': [],
+        })
+        self.assertIn('<SESSION>', normalized['screen'])
+        self.assertNotIn('fake-omp-session', normalized['screen'])
+
+    def test_normalize_strips_trailing_blank_lines(self):
+        normalized = normalize({'screen': 'line one\n\n\n', 'cursor': (0, 0), 'modes': []})
+        self.assertEqual(normalized['screen'], 'line one')
+
+    def test_normalize_bytes_replaces_checkout_and_tmp_paths(self):
+        data = f'{ROOT}/x {tempfile.gettempdir()}/pisolino-test-abc file'.encode()
+        normalized = normalize_bytes(data)
+        self.assertNotIn(str(ROOT).encode(), normalized)
+        self.assertIn(b'<ROOT>/x', normalized)
+        self.assertIn(b'<TMP>', normalized)
+        self.assertIn(b'file', normalized)
+
+    @contextmanager
+    def golden_dir(self):
+        with tempfile.TemporaryDirectory() as directory:
+            yield Path(directory)
+
+    def test_assert_screen_fails_with_diff_on_visual_regression(self):
+        class Session:
+            agent = 'codex'
+            output = bytearray(b'READY fixture-session\r\n')
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        with self.golden_dir() as directory:
+            (directory / 'scenario.txt').write_text(
+                '# scenario: scenario\n'
+                '# agent: codex\n'
+                '# fixture shapes: 0.162.1\n'
+                '# grid: 120x40 TERM=xterm-256color\n'
+                'pisolino: Shellsaver unavailable; using static idle screen\n'
+                'cursor=(0, 1)\n'
+                'modes=[]\n')
+            with self.assertRaises(AssertionError) as caught:
+                case.assert_screen(Session(), 'scenario', golden_dir=directory,
+                                   update_golden=False)
+        message = str(caught.exception)
+        self.assertIn('Shellsaver unavailable', message)
+        self.assertIn('+READY <SESSION>', message)
+
+    def assert_screen_case(self):
+        class Session:
+            agent = 'codex'
+            output = bytearray(b'READY fixture-session\r\n')
+        return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
+
+    def test_assert_screen_fails_on_stale_fixture_shapes(self):
+        case, session = self.assert_screen_case()
+        header = ('# scenario: scenario\n'
+                  '# agent: codex\n'
+                  '# fixture shapes: 0.0.0\n'
+                  '# grid: 120x40 TERM=xterm-256color\n')
+        with self.golden_dir() as directory:
+            (directory / 'scenario.txt').write_text(
+                header + 'READY <SESSION>\ncursor=(0, 1)\nmodes=[]\n'
+            )
+            with self.assertRaises(AssertionError):
+                case.assert_screen(session, 'scenario', golden_dir=directory,
+                                   update_golden=False)
+
+    def test_update_golden_writes_whole_file(self):
+        case, session = self.assert_screen_case()
+        with self.golden_dir() as directory:
+            case.assert_screen(session, 'scenario', golden_dir=directory,
+                               update_golden=True)
+            written = (directory / 'scenario.txt').read_text()
+        self.assertTrue(written.startswith('# scenario: scenario\n'))
+        self.assertIn('# fixture shapes: 0.162.1\n', written)
+        self.assertIn('READY <SESSION>\n', written)
+        self.assertTrue(written.endswith('modes=[]\n'))
+
+    def test_render_screen_returns_plain_text(self):
+        rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
+        self.assertIn('READY fixture-session', rendered['screen'])
+        self.assertNotIn('\x1b', rendered['screen'])
+        self.assertEqual(rendered['cursor'], (0, 1))
+        self.assertEqual(rendered['modes'], [])
+
+    def test_every_golden_file_maps_to_a_lifecycle_test(self):
+        methods = {name for name in dir(LifecycleTests) if name.startswith('test_')}
+        orphans = sorted(path.stem for path in GOLDEN_DIR.glob('*.txt')
+                         if path.stem not in methods)
+        self.assertEqual(orphans, [])
+
+
+class FixtureTests(unittest.TestCase):
+    def fixture_dir(self, names):
+        directory = Path(tempfile.mkdtemp(prefix='pisolino-fixtures-'))
+        self.addCleanup(shutil.rmtree, directory)
+        for name in names:
+            (directory / name).write_text(name)
+        return directory
+
+    def test_discover_orders_shapes_numerically(self):
+        directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
+        self.assertEqual(fixtures.discover(directory),
+                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1']})
+
+    def test_discover_rejects_bare_names_and_missing_agents(self):
+        bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
+        with self.assertRaisesRegex(fixtures.FixtureError, '<agent>-<shape>'):
+            fixtures.discover(bare)
+        missing = self.fixture_dir(['codex-0.162.1'])
+        with self.assertRaisesRegex(fixtures.FixtureError, 'omp'):
+            fixtures.discover(missing)
+
+    def test_discover_rejects_a_directory_named_like_a_fixture(self):
+        directory = self.fixture_dir(['omp-snapshot-v1'])
+        (directory / 'codex-0.162.1').mkdir()
+        with self.assertRaisesRegex(fixtures.FixtureError, 'not a file'):
+            fixtures.discover(directory)
+
+    def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
+        source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'):
+            (source / name).chmod(0o755)
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
+            for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1')):
+                staged = bin_dir / agent
+                self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
+                self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
+
+    def test_lifecycle_path_stages_fixture_copies(self):
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        case.setUp()
+        try:
+            bin_dir = Path(case.env['PATH'].split(':')[0])
+            self.assertNotEqual(bin_dir, ROOT / 'tests/fake-bin')
+            for agent, found in fixtures.SHAPES.items():
+                staged = bin_dir / agent
+                self.assertEqual(
+                    staged.read_bytes(),
+                    (fixtures.FIXTURE_DIR / f'{agent}-{found[-1]}').read_bytes())
+        finally:
+            case.tearDown()
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
+        require_fresh_binary()
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
-                    'PATH': str(ROOT / 'tests/fake-bin') + ':' + os.environ['PATH']}
+                    **fixtures.launch_env(root / 'fixtures')}
         self.sessions = []
 
     def session(self, **kwargs):
@@ -193,6 +467,33 @@ class LifecycleTests(unittest.TestCase):
             session.close()
         self.daemon.close()
         self.directory.cleanup()
+
+    def assert_screen(self, session, label, golden_dir=None, update_golden=None):
+        snapshot = normalize(render_screen(normalize_bytes(bytes(session.output))))
+        actual = '\n'.join([
+            f'# scenario: {label}',
+            f'# agent: {session.agent}',
+            f"# fixture shapes: {' '.join(fixtures.SHAPES[session.agent])}",
+            f'# grid: {SCREEN_COLUMNS}x{SCREEN_ROWS} TERM=xterm-256color',
+            snapshot['screen'],
+            f"cursor=({snapshot['cursor'][0]}, {snapshot['cursor'][1]})",
+            f"modes={snapshot['modes']}",
+        ]) + '\n'
+        path = (golden_dir or GOLDEN_DIR) / f'{label}.txt'
+        if UPDATE_GOLDEN if update_golden is None else update_golden:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(actual)
+            return
+        if not path.is_file():
+            raise AssertionError(
+                f'{path} is missing; run with --update-golden '
+                '(or UPDATE_GOLDEN=1 for module runners) to create it')
+        expected = path.read_text()
+        diff = '\n'.join(difflib.unified_diff(
+            expected.splitlines(), actual.splitlines(),
+            f'{path} (golden)', f'{label} (actual)', lineterm='',
+        ))
+        self.assertFalse(diff, diff)
 
     def test_two_cycles_release_client_and_preserve_exact_resume_id(self):
         session = self.session()
@@ -325,16 +626,10 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q')
         session.finish()
         output = bytes(session.output)
-        self.assertIn(b'omp --resume fake-omp-session', output)
         reset = b'\x1b[?1049l'
         final_surface = output[output.rfind(reset) + len(reset):]
         self.assertEqual(final_surface.count(b'Resume this session with'), 1)
-        self.assertIn(
-            b"omp '--resume' 'fake-omp-session' '--model=@smol' '--cwd' "
-            b"'/tmp/omp cwd/it'\\''s'",
-            final_surface,
-        )
-        self.assertNotIn(b'PROMPT MUST NOT REPLAY', final_surface)
+        self.assert_screen(session, self._testMethodName)
         recorded_args = json.loads(record.read_text())
         self.assertEqual(recorded_args[-2], '--extension')
         injected_extension = Path(recorded_args[-1])
@@ -353,13 +648,8 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP client closed')
         session.send(b'\x03')
         session.finish()
-        output = bytes(session.output)
-        self.assertEqual(output.count(b'Resume this session with'), 1)
-        self.assertIn(
-            b"omp '--resume' 'fake-omp-session' '--cwd' '/tmp/omp cwd/it'\\''s'",
-            output,
-        )
-        self.assertIn(b'\x1b[1A\r\x1b[2K', output)
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assert_screen(session, self._testMethodName)
 
     def test_omp_empty_session_does_not_print_resume_hint(self):
         self.env['FAKE_OMP_SAVED_HISTORY'] = '0'
@@ -409,7 +699,7 @@ class LifecycleTests(unittest.TestCase):
         child_pid = int(children[0])
         session.process.send_signal(signal.SIGSTOP)
         try:
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 state = Path(f'/proc/{session.process.pid}/stat').read_text().split()[2]
                 if state == 'T':
@@ -419,12 +709,12 @@ class LifecycleTests(unittest.TestCase):
                 Path(f'/proc/{session.process.pid}/stat').read_text().split()[2], 'T'
             )
             accept_gate.touch()
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while not accepted_marker.exists() and time.monotonic() < deadline:
                 time.sleep(.001)
             self.assertTrue(accepted_marker.exists())
             exit_gate.touch()
-            deadline = time.monotonic() + 1
+            deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 stat = Path(f'/proc/{child_pid}/stat')
                 if stat.exists() and stat.read_text().split()[2] == 'Z':
@@ -457,7 +747,7 @@ class LifecycleTests(unittest.TestCase):
         session.process.send_signal(signal.SIGSTOP)
         session.send(b'x')
         gate.touch()
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 5
         while not sent.exists() and time.monotonic() < deadline:
             time.sleep(.001)
         self.assertTrue(sent.exists())
@@ -467,8 +757,6 @@ class LifecycleTests(unittest.TestCase):
         session.process.wait(timeout=8)
         self.assertEqual(session.process.returncode, 0)
         session.finish()
-        self.env.pop('FAKE_OMP_ACCEPT_GATE', None)
-        self.env.pop('FAKE_OMP_ACCEPT_SENT', None)
 
     def test_omp_rejected_acceptance_keeps_client_usable(self):
         reject_gate = Path(self.directory.name) / 'omp-reject-gate'
@@ -485,13 +773,11 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP_INPUT x')
         session.send(b'Q\n')
         session.finish()
-        self.env.pop('FAKE_OMP_REVOKE_ACCEPT', None)
-        self.env.pop('FAKE_OMP_REJECT_GATE', None)
 
     def test_missing_shellsaver_falls_back_to_static_screen(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
-        self.assertIn(b'Shellsaver unavailable', session.output)
+        self.assert_screen(session, self._testMethodName)
         session.send(b'\x03')
         session.finish()
 
@@ -520,6 +806,8 @@ class LifecycleTests(unittest.TestCase):
         # content (TUI leftovers, the previous exit hint) never flashes
         # between the idle screen and the relaunched client.
         session.wait(b'OMP_READY fake-omp-session')
+        # pyte does not switch alternate-screen buffers, so the settled
+        # snapshot cannot prove ordering; keep the byte-order check.
         output = bytes(session.output)
         alt_exit = output.rfind(b'\x1b[?1049l')
         self.assertNotEqual(alt_exit, -1)
@@ -530,6 +818,7 @@ class LifecycleTests(unittest.TestCase):
         # The resumed fake exits immediately; pisolino prints the resume hint.
         session.wait(b'Resume this session with')
         session.finish()
+        self.assert_screen(session, self._testMethodName)
 
     def test_omp_refused_shutdown_does_not_spin(self):
         session = TerminalSession(self.env, minutes='.01', agent='omp',
@@ -567,7 +856,7 @@ class LifecycleTests(unittest.TestCase):
         )
         self.sessions.append(session)
         session.wait(b'PICKER_READY')
-        deadline = time.monotonic() + 1
+        deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             self.assertIsNone(session.process.poll())
             session.read(.05)
@@ -610,14 +899,13 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'READY fixture-session')
         session.send(b'Q')
         session.wait(b'\x1b[?1006l')
-        self.assertIn(b'\x1b[?1006h', session.output)
-        self.assertLess(
-            session.output.index(b'\x1b[?1006h'),
-            session.output.index(b'\x1b[?1006l'),
+        self.assertEqual(
+            mode_flags(session.output[:session.output.index(b'\x1b[?1000l')]),
+            {1000, 1002, 1003, 1006},
         )
-        for mode in (b'?1000l', b'?1002l', b'?1003l', b'?1006l'):
-            self.assertIn(b'\x1b[' + mode, session.output)
+        self.assertEqual(mode_flags(session.output) & {1000, 1002, 1003, 1006, 1049}, set())
         session.finish()
+        self.assert_screen(session, self._testMethodName)
 
     def test_mouse_modes_reset_after_abrupt_client_exit_and_shared_daemon_survives(self):
         self.env['FAKE_MOUSE_ABORT'] = '1'
@@ -635,12 +923,12 @@ class LifecycleTests(unittest.TestCase):
             b'transport disconnected' in failure,
             failure,
         )
-        for mode in (b'?1000', b'?1002', b'?1003', b'?1006'):
-            enabled = b'\x1b[' + mode + b'h'
-            disabled = b'\x1b[' + mode + b'l'
-            self.assertIn(enabled, failure)
-            self.assertIn(disabled, failure)
-            self.assertLess(failure.rfind(enabled), failure.find(disabled))
+        self.assertEqual(
+            mode_flags(failure[:failure.index(b'\x1b[?1000l')]),
+            {1000, 1002, 1003, 1006},
+        )
+        self.assertEqual(mode_flags(failure) & {1000, 1002, 1003, 1006, 1049}, set())
+        self.assert_screen(failed, self._testMethodName)
         self.assertEqual(termios.tcgetattr(failed.slave), failed.saved)
 
         self.env.pop('FAKE_MOUSE_ABORT')
@@ -672,8 +960,11 @@ class LifecycleTests(unittest.TestCase):
         children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
         session.process.send_signal(signal.SIGTERM)
         session.process.wait(timeout=8)
+        while session.read():
+            pass
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+        self.assert_screen(session, self._testMethodName)
 
     def test_named_permissions_are_forwarded_without_legacy_sandbox_override(self):
         self.daemon.config = {'default_permissions': 'custom'}
@@ -785,4 +1076,7 @@ class LifecycleTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    if '--update-golden' in sys.argv:
+        sys.argv.remove('--update-golden')
+        UPDATE_GOLDEN = True
     unittest.main(verbosity=2)

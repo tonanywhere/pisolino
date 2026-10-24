@@ -1,0 +1,8 @@
+# scenario: test_omp_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint
+# agent: omp
+# fixture shapes: snapshot-v1
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+omp '--resume' '<SESSION>' '--cwd' '/tmp/omp cwd/it'\''s'
+cursor=(0, 2)
+modes=[]

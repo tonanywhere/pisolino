@@ -9,6 +9,7 @@ import threading
 import tempfile
 import time
 
+import fixtures
 import pty_harness
 import ws
 
@@ -334,7 +335,7 @@ def run():
             'CODEX_HOME': str(root),
             'HOME': str(root),
             'TERM': 'xterm-256color',
-            'PATH': str(ROOT / 'tests/fake-bin') + ':' + os.environ['PATH'],
+            **fixtures.launch_env(root / 'fixtures'),
             'PISOLINO_DEBUG': '1',
             'FAKE_MAX_FRAME': str(FRAME_LIMIT),
             'FAKE_EXPECT_CATALOG_BYTES': str(len(payload)),

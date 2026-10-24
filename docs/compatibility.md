@@ -3,7 +3,8 @@
 ## Verified environment
 
 - Linux, Zsh 5.9.
-- Codex CLI and shared server 0.162.1.
+- Codex CLI and shared server shapes covered by the fixtures in
+  `tests/fake-bin/`.
 - OMP.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.

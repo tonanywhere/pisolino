@@ -6,8 +6,11 @@ Run every command from the repository root. Build the release binary first:
 cargo build --release
 ```
 
-Python is used only by test fixtures. They use the standard library and a fake
+Python is used only by test fixtures. They use the standard library plus
+vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
 Codex service; no live model calls happen unless you run the live test below.
+Shellsaver tests additionally need an external Oh My Zsh checkout; see
+[Shellsaver discovery](#shellsaver-discovery).
 
 ## Shellsaver discovery
 
@@ -22,7 +25,8 @@ To use another checkout:
 PISOLINO_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 ```
 
-The same variable applies to `sh scripts/verify.sh`.
+The same variable applies to `sh scripts/verify.sh`. The Shellsaver-dependent
+lifecycle tests fail if the checkout is missing; they do not silently skip.
 
 ## Terminal lifecycle tests
 
@@ -31,7 +35,87 @@ python3 tests/pty_harness.py
 ```
 
 Covers terminal restoration and owned-process cleanup with a fake Codex
-fixture.
+fixture. These tests require Linux `/proc`; they skip elsewhere. The harness
+runs the binary under `setsid --ctty` so each session has a controlling
+terminal; `setsid` comes from util-linux. It also fails if
+`target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
+`src/**/*.rs`, so a stale build cannot produce a green run.
+
+## Screen snapshots
+
+The lifecycle harness renders each session's captured PTY bytes through the
+vendored `pyte` terminal emulator and asserts on the rendered screen: the
+120x40 text grid, the cursor position, and the tracked DEC private mode flags
+(1049, 1000, 1002, 1003, 1006, 2004). Byte-marker `wait()` calls still gate
+timing; snapshots pin the visual result at those points, not mid-stream
+rendering.
+
+Expected screens live in `tests/golden/`, one file per scenario, named after
+the test method. A golden starts with generated `#` provenance lines
+(`scenario`, `agent`, `fixture shapes`, `grid`), then the screen text, then
+`cursor=(x, y)` and `modes=[...]`. The comparator diffs the whole file, so a
+stale shape, agent, or grid fails the gate too.
+
+A plain run compares against the goldens and fails with a unified diff:
+
+```zsh
+python3 tests/pty_harness.py
+```
+
+Regenerate after an intended visual change:
+
+```zsh
+python3 tests/pty_harness.py --update-golden LifecycleTests.test_name
+```
+
+The flag rewrites the whole file, header included. Running through
+`python -m unittest` or `pytest` bypasses the script entry point, so set
+`UPDATE_GOLDEN=1` there instead. Review the diff before
+committing, then run the harness twice: the second run must produce no diff. A
+golden diff that appears without an intended behavior change is a regression,
+not churn to regenerate. Accepting a diff is a deliberate act.
+
+Snapshots are normalized before they are written: fixture session IDs become
+`<SESSION>`, per-run temporary directories become `<TMP>`, and the checkout
+path becomes `<ROOT>`. Add a normalization rule when a new nondeterministic
+value reaches the screen. Normalizing bytes before rendering makes goldens
+machine-independent, but a path replaced by a shorter placeholder can change
+line wrapping and cursor positions compared with what a user sees. That trade
+is intentional.
+
+Limits: the mode tracker covers only the modes listed above, so a new mode needs
+an entry in `TRACKED_MODES`.
+
+## Fake agent fixtures
+
+`tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
+emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol.
+The directory is the support policy — what is present is what is supported and
+what the gate runs; there is no separate pins list. A version that is
+wire-identical to a present shape adds no file: keep shapes, not versions.
+Every name must parse as `<agent>-<shape>`; a malformed, missing, or non-file
+entry is a suite error before any test runs.
+
+The harness never runs `tests/fake-bin` directly. For each test it copies each
+agent's highest present shape (its "latest") into a temporary bin directory
+under the bare names `codex` and `omp`, then prepends that directory to `PATH`.
+`latest` is derived, never checked in, so it cannot go stale. Staged copies
+still import the shared helper `tests/ws.py`; the harness exposes the tests
+directory through `PYTHONPATH` for that.
+
+Adding a shape is purely additive: copy the closest fixture to `<agent>-X.Y.Z`,
+adjust its protocol messages and argv surface to the real release, and it
+becomes `latest` automatically — old shapes stay supported. Dropping a shape is
+a separate release decision (version bump, release notes): `git rm` the fixture,
+run `--update-golden`, review the diff, and commit. One focused PR per new
+shape.
+
+A release that is wire-identical to a present shape needs no new fixture, but
+"do nothing" requires evidence: capture the real new version's wire traffic,
+confirm it matches a present shape's capture, and use `tests/live_codex.py` as
+the tiebreaker when the diff is ambiguous. A changelog that does not mention
+protocol changes is not evidence. Replaying a recorded corpus to automate that
+comparison is deferred research.
 
 ## Memory harness
 
