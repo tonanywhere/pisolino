@@ -15,6 +15,16 @@ system-installed pyte cannot shadow the vendored copy.
 - Vendored: 2026-10-24 (`92c0925`)
 - Patched: no. Package files match the sdist `pyte/` tree byte-for-byte.
 
+## wcwidth
+
+pyte imports `wcwidth`; it is vendored the same way, not installed.
+
+- Version: 0.2.13 (`wcwidth/VERSION`, also `__version__`)
+- Source: https://pypi.org/project/wcwidth/0.2.13/ (`wcwidth-0.2.13.tar.gz`)
+- License: MIT (`wcwidth/LICENSE`, copied from the sdist root)
+- Vendored: 2026-10-24 (`92c0925`)
+- Patched: no. Package files match the sdist `wcwidth/` tree byte-for-byte.
+
 `VERSION` files in each package dir are ours (commit `b78ce55`); they are not
 part of the upstream trees.
 
