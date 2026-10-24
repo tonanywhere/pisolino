@@ -287,6 +287,30 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertIn('Shellsaver unavailable', message)
         self.assertIn('+READY <SESSION>', message)
 
+    def assert_screen_case(self):
+        class Session:
+            agent = 'codex'
+            output = bytearray(b'READY fixture-session\r\n')
+        return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
+
+    def test_assert_screen_fails_on_stale_fixture_pin(self):
+        case, session = self.assert_screen_case()
+        header = ('# scenario: scenario\n'
+                  '# agent: codex\n'
+                  '# fixture pin: 0.0.0\n'
+                  '# grid: 120x40 TERM=xterm-256color\n')
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'scenario.txt').write_text(
+                header + 'READY <SESSION>\ncursor=(0, 1)\nmodes=[]\n'
+            )
+            original = GOLDEN_DIR
+            globals()['GOLDEN_DIR'] = Path(directory)
+            try:
+                with self.assertRaises(AssertionError):
+                    case.assert_screen(session, 'scenario')
+            finally:
+                globals()['GOLDEN_DIR'] = original
+
     def test_render_screen_returns_plain_text(self):
         rendered = render_screen(b'\x1b[32mREADY fixture-session\x1b[0m\r\n')
         self.assertIn('READY fixture-session', rendered['screen'])
@@ -333,10 +357,9 @@ class LifecycleTests(unittest.TestCase):
             path.write_text(actual)
             return
         expected = path.read_text()
-        body = lambda text: [line for line in text.splitlines() if not line.startswith('#')]
         diff = '\n'.join(difflib.unified_diff(
-            body(expected), body(actual), f'{path} (golden)', f'{label} (actual)',
-            lineterm='',
+            expected.splitlines(), actual.splitlines(),
+            f'{path} (golden)', f'{label} (actual)', lineterm='',
         ))
         self.assertFalse(diff, diff)
 
@@ -650,6 +673,15 @@ class LifecycleTests(unittest.TestCase):
         # content (TUI leftovers, the previous exit hint) never flashes
         # between the idle screen and the relaunched client.
         session.wait(b'OMP_READY fake-omp-session')
+        # pyte does not switch alternate-screen buffers, so the settled
+        # snapshot cannot prove ordering; keep the byte-order check.
+        output = bytes(session.output)
+        alt_exit = output.rfind(b'\x1b[?1049l')
+        self.assertNotEqual(alt_exit, -1)
+        clear = output.find(b'\x1b[2J', alt_exit)
+        ready = output.find(b'OMP_READY fake-omp-session', alt_exit)
+        self.assertNotEqual(clear, -1, 'main screen not cleared on wake')
+        self.assertLess(clear, ready, 'stale main screen visible before relaunch')
         # The resumed fake exits immediately; pisolino prints the resume hint.
         session.wait(b'Resume this session with')
         session.finish()
@@ -735,8 +767,8 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q')
         session.wait(b'\x1b[?1006l')
         self.assertEqual(mode_flags(session.output) & {1000, 1002, 1003, 1006, 1049}, set())
-        self.assert_screen(session, self._testMethodName)
         session.finish()
+        self.assert_screen(session, self._testMethodName)
 
     def test_mouse_modes_reset_after_abrupt_client_exit_and_shared_daemon_survives(self):
         self.env['FAKE_MOUSE_ABORT'] = '1'

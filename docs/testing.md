@@ -45,8 +45,9 @@ rendering.
 
 Expected screens live in `tests/golden/`, one file per scenario, named after
 the test method. A golden starts with generated `#` provenance lines
-(`scenario`, `agent`, `fixture pin`, `grid`) that the comparator skips, then the
-screen text, then `cursor=(x, y)` and `modes=[...]`.
+(`scenario`, `agent`, `fixture pin`, `grid`), then the screen text, then
+`cursor=(x, y)` and `modes=[...]`. The comparator diffs the whole file, so a
+stale pin, agent, or grid fails the gate too.
 
 A plain run compares against the goldens and fails with a unified diff:
 
