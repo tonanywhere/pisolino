@@ -1,0 +1,9 @@
+# scenario: test_missing_shellsaver_falls_back_to_static_screen
+# agent: codex
+# fixture pin: 0.162.1
+# grid: 120x40 TERM=xterm-256color
+pisolino: Shellsaver unavailable; using static idle screen
+
+pisolino: Codex client closed. Press any key to resume; Ctrl-C exits.
+cursor=(0, 3)
+modes=[]

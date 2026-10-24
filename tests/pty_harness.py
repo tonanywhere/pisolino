@@ -1,4 +1,5 @@
 import fcntl
+import difflib
 import json
 import os
 from pathlib import Path
@@ -119,6 +120,7 @@ class Daemon:
 
 class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
+        self.agent = agent
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 120, 0, 0))
         self.saved = termios.tcgetattr(slave)
@@ -185,6 +187,9 @@ TMP_PATH = re.compile(r'/tmp/pisolino-test-[^\s\x1b]*')
 FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
 
 AGENT_PROTOCOL_PINS = {'codex': '0.162.1', 'omp': 'snapshot-v1'}
+
+GOLDEN_DIR = Path(__file__).resolve().parent / 'golden'
+UPDATE_GOLDEN = False
 
 
 def mode_flags(data):
@@ -277,6 +282,30 @@ class LifecycleTests(unittest.TestCase):
             session.close()
         self.daemon.close()
         self.directory.cleanup()
+
+    def assert_screen(self, session, label):
+        snapshot = normalize(render_screen(bytes(session.output)))
+        actual = '\n'.join([
+            f'# scenario: {label}',
+            f'# agent: {session.agent}',
+            f'# fixture pin: {AGENT_PROTOCOL_PINS[session.agent]}',
+            f'# grid: {SCREEN_COLUMNS}x{SCREEN_ROWS} TERM=xterm-256color',
+            snapshot['screen'],
+            f"cursor=({snapshot['cursor'][0]}, {snapshot['cursor'][1]})",
+            f"modes={snapshot['modes']}",
+        ]) + '\n'
+        path = GOLDEN_DIR / f'{label}.txt'
+        if UPDATE_GOLDEN:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(actual)
+            return
+        expected = path.read_text()
+        body = lambda text: [line for line in text.splitlines() if not line.startswith('#')]
+        diff = '\n'.join(difflib.unified_diff(
+            body(expected), body(actual), f'{path} (golden)', f'{label} (actual)',
+            lineterm='',
+        ))
+        self.assertFalse(diff, diff)
 
     def test_two_cycles_release_client_and_preserve_exact_resume_id(self):
         session = self.session()
@@ -575,7 +604,7 @@ class LifecycleTests(unittest.TestCase):
     def test_missing_shellsaver_falls_back_to_static_screen(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
-        self.assertIn(b'Shellsaver unavailable', session.output)
+        self.assert_screen(session, self._testMethodName)
         session.send(b'\x03')
         session.finish()
 
@@ -869,4 +898,7 @@ class LifecycleTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    if '--update-golden' in sys.argv:
+        sys.argv.remove('--update-golden')
+        UPDATE_GOLDEN = True
     unittest.main(verbosity=2)

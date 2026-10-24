@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Emulated upstream protocol version: see AGENT_PROTOCOL_PINS in tests/pty_harness.py.
 import json
 import os
 from pathlib import Path
