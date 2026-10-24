@@ -28,6 +28,24 @@ import ws
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'target/release/pisolino'
+_BINARY_CHECKED = False
+
+
+def require_fresh_binary():
+    global _BINARY_CHECKED
+    if _BINARY_CHECKED:
+        return
+    if not BINARY.is_file():
+        raise RuntimeError(f'{BINARY} is missing; run cargo build --release')
+    sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock']
+    sources += list((ROOT / 'src').rglob('*.rs'))
+    build_script = ROOT / 'build.rs'
+    if build_script.is_file():
+        sources.append(build_script)
+    newest = max(path.stat().st_mtime for path in sources if path.is_file())
+    if BINARY.stat().st_mtime < newest:
+        raise RuntimeError(f'{BINARY} is older than the sources; run cargo build --release')
+    _BINARY_CHECKED = True
 
 
 def shellsaver_root():
@@ -132,6 +150,9 @@ class TerminalSession:
         self.slave = slave
         # setsid --ctty gives the child its own session and controlling terminal
         # without running Python code after fork (preexec_fn deadlocks here).
+        require_fresh_binary()
+        if shutil.which('setsid') is None:
+            raise RuntimeError('setsid (util-linux) is required for PTY tests')
         self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
                                          '--shellsaver', 'false', *extra, '--', agent, *agent_args],
                                         stdin=slave, stdout=slave, stderr=slave, env=env)
@@ -188,7 +209,10 @@ class TerminalSession:
             except subprocess.TimeoutExpired:
                 # The child is a session leader; kill its group so a hung test
                 # cannot leave daemons behind.
-                os.killpg(self.process.pid, signal.SIGKILL)
+                try:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 self.process.wait(timeout=8)
         os.close(self.master)
         os.close(self.slave)
@@ -298,17 +322,9 @@ class SnapshotHelperTests(unittest.TestCase):
         self.assertIn(b'file', normalized)
 
     @contextmanager
-    def golden_dir(self, update=False):
-        # Helper tests run against their own goldens; a suite-wide
-        # --update-golden must neither rewrite nor leak into them.
+    def golden_dir(self):
         with tempfile.TemporaryDirectory() as directory:
-            originals = GOLDEN_DIR, UPDATE_GOLDEN
-            globals()['GOLDEN_DIR'] = Path(directory)
-            globals()['UPDATE_GOLDEN'] = update
-            try:
-                yield Path(directory)
-            finally:
-                globals()['GOLDEN_DIR'], globals()['UPDATE_GOLDEN'] = originals
+            yield Path(directory)
 
     def test_assert_screen_fails_with_diff_on_visual_regression(self):
         class Session:
@@ -325,7 +341,8 @@ class SnapshotHelperTests(unittest.TestCase):
                 'cursor=(0, 1)\n'
                 'modes=[]\n')
             with self.assertRaises(AssertionError) as caught:
-                case.assert_screen(Session(), 'scenario')
+                case.assert_screen(Session(), 'scenario', golden_dir=directory,
+                                   update_golden=False)
         message = str(caught.exception)
         self.assertIn('Shellsaver unavailable', message)
         self.assertIn('+READY <SESSION>', message)
@@ -347,12 +364,14 @@ class SnapshotHelperTests(unittest.TestCase):
                 header + 'READY <SESSION>\ncursor=(0, 1)\nmodes=[]\n'
             )
             with self.assertRaises(AssertionError):
-                case.assert_screen(session, 'scenario')
+                case.assert_screen(session, 'scenario', golden_dir=directory,
+                                   update_golden=False)
 
     def test_update_golden_writes_whole_file(self):
         case, session = self.assert_screen_case()
-        with self.golden_dir(update=True) as directory:
-            case.assert_screen(session, 'scenario')
+        with self.golden_dir() as directory:
+            case.assert_screen(session, 'scenario', golden_dir=directory,
+                               update_golden=True)
             written = (directory / 'scenario.txt').read_text()
         self.assertTrue(written.startswith('# scenario: scenario\n'))
         self.assertIn('# fixture shapes: 0.162.1\n', written)
@@ -448,7 +467,7 @@ class LifecycleTests(unittest.TestCase):
         self.daemon.close()
         self.directory.cleanup()
 
-    def assert_screen(self, session, label):
+    def assert_screen(self, session, label, golden_dir=None, update_golden=None):
         snapshot = normalize(render_screen(normalize_bytes(bytes(session.output))))
         actual = '\n'.join([
             f'# scenario: {label}',
@@ -459,8 +478,8 @@ class LifecycleTests(unittest.TestCase):
             f"cursor=({snapshot['cursor'][0]}, {snapshot['cursor'][1]})",
             f"modes={snapshot['modes']}",
         ]) + '\n'
-        path = GOLDEN_DIR / f'{label}.txt'
-        if UPDATE_GOLDEN:
+        path = (golden_dir or GOLDEN_DIR) / f'{label}.txt'
+        if UPDATE_GOLDEN if update_golden is None else update_golden:
             path.parent.mkdir(exist_ok=True)
             path.write_text(actual)
             return
@@ -737,8 +756,6 @@ class LifecycleTests(unittest.TestCase):
         session.process.wait(timeout=8)
         self.assertEqual(session.process.returncode, 0)
         session.finish()
-        self.env.pop('FAKE_OMP_ACCEPT_GATE', None)
-        self.env.pop('FAKE_OMP_ACCEPT_SENT', None)
 
     def test_omp_rejected_acceptance_keeps_client_usable(self):
         reject_gate = Path(self.directory.name) / 'omp-reject-gate'
@@ -755,8 +772,6 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP_INPUT x')
         session.send(b'Q\n')
         session.finish()
-        self.env.pop('FAKE_OMP_REVOKE_ACCEPT', None)
-        self.env.pop('FAKE_OMP_REJECT_GATE', None)
 
     def test_missing_shellsaver_falls_back_to_static_screen(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
