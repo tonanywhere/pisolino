@@ -522,6 +522,149 @@ mod tests {
     }
 
     #[test]
+    fn clean_close_wins_over_a_failed_connection_in_one_pump() {
+        use std::io::Write;
+
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let upstream = thread::spawn(move || {
+            let (first, _) = listener.accept().unwrap();
+            thread::spawn(move || serve_socket(first));
+            let (second, _) = listener.accept().unwrap();
+            thread::spawn(move || {
+                let mut socket = tungstenite::accept(second).unwrap();
+                let _ = socket.read();
+            });
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(
+            endpoint,
+            upstream_path,
+            Vec::new(),
+            None,
+            /*workspace_count*/ 1,
+        );
+
+        let (close_main_tx, close_main_rx) = mpsc::channel();
+        let (main_closed_tx, main_closed_rx) = mpsc::channel();
+        let main = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "one"}}),
+                );
+                close_main_rx.recv().unwrap();
+                close(&mut socket);
+                main_closed_tx.send(()).unwrap();
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.resume_target().is_some());
+
+        let (write_picker_tx, write_picker_rx) = mpsc::channel();
+        let (picker_written_tx, picker_written_rx) = mpsc::channel();
+        let (release_picker_tx, release_picker_rx) = mpsc::channel();
+        let picker = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let stream = UnixStream::connect(path).unwrap();
+                let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
+                write_picker_rx.recv().unwrap();
+                socket.get_mut().write_all(&[0x81, 0x01, b'x']).unwrap();
+                picker_written_tx.send(()).unwrap();
+                release_picker_rx.recv().unwrap();
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.fds().len() == 5);
+        close_main_tx.send(()).unwrap();
+        write_picker_tx.send(()).unwrap();
+        main_closed_rx.recv().unwrap();
+        picker_written_rx.recv().unwrap();
+        let mut revents = vec![0; runtime.fds().len()];
+        revents[0] = libc::POLLIN;
+        assert!(runtime.pump(&revents).is_ok());
+        assert!(runtime.disconnected());
+        release_picker_tx.send(()).unwrap();
+        main.join().unwrap();
+        picker.join().unwrap();
+        upstream.join().unwrap();
+    }
+
+    #[test]
+    fn listener_error_is_fatal() {
+        let endpoint = Endpoint::new().unwrap();
+        let mut runtime =
+            CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
+        assert!(runtime.pump(&[libc::POLLERR]).is_err());
+    }
+
+    #[test]
+    fn accepts_one_connection_per_pump() {
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let upstream = thread::spawn(move || {
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().unwrap();
+                thread::spawn(move || serve_socket(stream));
+            }
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(
+            endpoint,
+            upstream_path,
+            Vec::new(),
+            None,
+            /*workspace_count*/ 1,
+        );
+
+        let (a_connected_tx, a_connected_rx) = mpsc::channel();
+        let (a_release_tx, a_release_rx) = mpsc::channel();
+        let a = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let stream = UnixStream::connect(path).unwrap();
+                a_connected_tx.send(()).unwrap();
+                let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
+                a_release_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        let (b_connected_tx, b_connected_rx) = mpsc::channel();
+        let (b_release_tx, b_release_rx) = mpsc::channel();
+        let b = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let stream = UnixStream::connect(path).unwrap();
+                b_connected_tx.send(()).unwrap();
+                let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
+                b_release_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        a_connected_rx.recv().unwrap();
+        b_connected_rx.recv().unwrap();
+        let mut revents = vec![0; runtime.fds().len()];
+        revents[0] = libc::POLLIN;
+        runtime.pump(&revents).unwrap();
+        assert_eq!(runtime.fds().len(), 3);
+        let mut revents = vec![0; runtime.fds().len()];
+        revents[0] = libc::POLLIN;
+        runtime.pump(&revents).unwrap();
+        assert_eq!(runtime.fds().len(), 5);
+        a_release_tx.send(()).unwrap();
+        b_release_tx.send(()).unwrap();
+        a.join().unwrap();
+        b.join().unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        upstream.join().unwrap();
+    }
+
+    #[test]
     fn protocol_error_on_additional_connection_does_not_end_the_session() {
         use std::io::Write;
 

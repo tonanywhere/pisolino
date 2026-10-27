@@ -38,15 +38,19 @@ def accept(stream):
 def connect(path):
     stream = socket.socket(socket.AF_UNIX)
     stream.settimeout(5)
-    stream.connect(path)
-    key = base64.b64encode(os.urandom(16)).decode()
-    stream.sendall(('GET /rpc HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n'
-                    'Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
-                    'Sec-WebSocket-Key: ' + key + '\r\n\r\n').encode())
     try:
+        stream.connect(path)
+        key = base64.b64encode(os.urandom(16)).decode()
+        stream.sendall(('GET /rpc HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n'
+                        'Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
+                        'Sec-WebSocket-Key: ' + key + '\r\n\r\n').encode())
         assert '101 Switching' in headers(stream)
     except TimeoutError:
+        stream.close()
         raise AssertionError('timed out waiting for websocket handshake')
+    except Exception:
+        stream.close()
+        raise
     return stream
 
 
