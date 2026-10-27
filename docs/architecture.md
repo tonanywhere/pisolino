@@ -1,10 +1,11 @@
 # Add support for another agent
 
 Terminal handling, idle timing, Shellsaver, and wake behavior are shared. Agent
-differences live behind two traits in `src/adapter/mod.rs`:
+differences live in `src/adapter/mod.rs` behind one trait and one runtime enum:
 
-- `AgentDriver` — launch and service behavior.
-- `AgentAdapter` — state, session selection, exit input, and resume arguments.
+- `AgentDriver` — launch, passthrough, and service behavior.
+- `AgentRuntime` — an enum variant per agent for state observation, session
+  selection, shutdown, and the exact resume arguments.
 
 Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
 `src/adapter/claude.rs`.
@@ -14,9 +15,10 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
 1. Read `src/adapter/mod.rs` and one existing adapter end to end.
 2. Implement `AgentDriver` for how the agent starts, exposes its server, and
    exits.
-3. Implement `AgentAdapter` for state observation, session selection, the input
-   that triggers exit, and the exact resume arguments.
-4. Register the driver in the adapter factory, next to the existing entries.
+3. Add an `AgentRuntime` variant and implement every method arm for state
+   observation, session selection, the input that triggers exit, and the exact
+   resume arguments.
+4. Register the driver in `driver()`, next to the existing entries.
 5. Add a transport implementation if the agent uses a different event
    transport; see `src/transport.rs`.
 

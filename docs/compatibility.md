@@ -119,8 +119,8 @@ reconnection are outside this version.
 - Error cleanup closes only the owned TUI process group and restores the
   terminal where possible. The shared server is never stopped.
 - SIGKILL cannot run terminal cleanup.
-- Codex's normal folder-trust prompt still applies. Complete it yourself before
-  using a new directory; this plugin does not change trust settings.
+- The agent's normal folder-trust prompt still applies. Complete it yourself
+  before using a new directory; this plugin does not change trust settings.
 
 ## OMP adapter
 
@@ -201,6 +201,9 @@ Accepted limits in this version:
   turn stays `Busy` (`turn_active` remains true) and hibernation stays blocked
   until the next completed turn. The `idle_prompt` notification repeats after a
   completed turn, not after an interrupt.
+- A Claude exit with code 130 is a deliberate exit only within two seconds of a
+  forwarded Ctrl-C or during a requested shutdown. Any other 130 is reported as
+  a client failure.
 - Compaction is not tracked separately; the transcript-age guard and the
   five-second shutdown timeout are the only protection if the idle timer expires
   during a long compaction.
