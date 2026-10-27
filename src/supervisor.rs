@@ -16,6 +16,7 @@ use std::{
 };
 
 const QUEUE_LIMIT: usize = 1024 * 1024;
+const INTERRUPT_EXIT_WINDOW: Duration = Duration::from_secs(2);
 
 fn descriptor(fd: i32, events: i16) -> libc::pollfd {
     libc::pollfd {
@@ -334,7 +335,7 @@ fn run_client(
     let mut buffer = [0u8; 16384];
     let mut shutdown_requested = false;
     let mut shutdown_pending = false;
-    let mut user_interrupt = false;
+    let mut user_interrupt: Option<Instant> = None;
     let mut last_diagnostics = String::new();
     let mut debug = DebugLog::from_env();
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
@@ -371,8 +372,10 @@ fn run_client(
                     terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
                 }
             }
+            let recent_interrupt =
+                user_interrupt.is_some_and(|pressed| pressed.elapsed() <= INTERRUPT_EXIT_WINDOW);
             let user_exit =
-                (user_interrupt || shutdown_requested) && runtime.accepts_interrupt_exit(&status);
+                (recent_interrupt || shutdown_requested) && runtime.accepts_interrupt_exit(&status);
             if shutdown_requested && !status.success() && !user_exit {
                 return Err(format!("{label} exit failed: {status}").into());
             }
@@ -465,9 +468,11 @@ fn run_client(
                 if accepted {
                     wake_input.extend(&buffer[..n]);
                 } else {
-                    // Only the latest read counts: an old Ctrl-C must not excuse
-                    // a later spontaneous 130 in the same client generation.
-                    user_interrupt = buffer[..n].contains(&3);
+                    // Only a recent Ctrl-C excuses the interrupt exit code; an
+                    // old one must not mask a later spontaneous failure.
+                    if buffer[..n].contains(&3) {
+                        user_interrupt = Some(Instant::now());
+                    }
                     input.push_user(&buffer[..n]);
                 }
             }
