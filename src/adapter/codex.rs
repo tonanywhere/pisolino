@@ -592,6 +592,7 @@ pub struct Codex {
     persisted: bool,
     pending: HashMap<(u64, String), PendingThread>,
     states: HashMap<String, AgentState>,
+    state_owners: HashMap<String, u64>,
     requests: HashSet<(u64, String)>,
     commands: HashSet<(u64, String)>,
     persistent: Vec<OsString>,
@@ -613,6 +614,7 @@ impl Codex {
             persisted: false,
             pending: HashMap::new(),
             states: HashMap::new(),
+            state_owners: HashMap::new(),
             requests: HashSet::new(),
             commands: HashSet::new(),
             persistent,
@@ -655,11 +657,14 @@ impl Codex {
         self.commands
             .retain(|(candidate, _)| *candidate != connection);
         if self.target_connection == Some(connection) {
-            if let Some(target) = &self.target {
-                self.states.remove(&target.session_id);
+            if let Some(session_id) = self.target.as_ref().map(|target| target.session_id.clone()) {
+                self.remove_state(&session_id);
             }
             self.target_lost = true;
         }
+        self.states
+            .retain(|id, _| self.state_owners.get(id) != Some(&connection));
+        self.state_owners.retain(|_, owner| *owner != connection);
     }
     pub fn diagnostics(&self) -> String {
         let target = self
@@ -684,6 +689,19 @@ impl Codex {
     }
     fn knows(&self, id: &str) -> bool {
         self.states.contains_key(id)
+    }
+    fn set_state(&mut self, connection: u64, id: &str, state: AgentState) -> bool {
+        if self.states.len() >= 512 {
+            self.fault = true;
+            return false;
+        }
+        self.states.insert(id.into(), state);
+        self.state_owners.insert(id.into(), connection);
+        true
+    }
+    fn remove_state(&mut self, id: &str) {
+        self.states.remove(id);
+        self.state_owners.remove(id);
     }
     fn status_type(status: Option<&str>) -> AgentState {
         match status {
@@ -744,7 +762,7 @@ impl Codex {
         ) {
             if let Some(id) = message.params.thread_id.as_deref() {
                 if self.knows(id) {
-                    self.states.insert(id.into(), AgentState::Busy);
+                    self.set_state(connection, id, AgentState::Busy);
                 }
             }
         }
@@ -757,14 +775,11 @@ impl Codex {
                 let thread = &message.result.thread;
                 if matches!(pending, PendingThread::Auxiliary) {
                     if let Some(id) = thread.id.as_deref() {
-                        if self.states.len() >= 512 {
-                            self.fault = true;
-                        } else {
-                            self.states.insert(
-                                id.into(),
-                                Self::status_type(thread.status_type.as_deref()),
-                            );
-                        }
+                        self.set_state(
+                            connection,
+                            id,
+                            Self::status_type(thread.status_type.as_deref()),
+                        );
                     }
                     return;
                 }
@@ -779,8 +794,11 @@ impl Codex {
                     thread.id.as_deref(),
                     message.result.cwd.as_deref().or(thread.cwd.as_deref()),
                 ) {
-                    self.states
-                        .insert(id.into(), Self::status_type(thread.status_type.as_deref()));
+                    self.set_state(
+                        connection,
+                        id,
+                        Self::status_type(thread.status_type.as_deref()),
+                    );
                     self.target = Some(ResumeTarget {
                         session_id: id.into(),
                         cwd: cwd.into(),
@@ -810,14 +828,13 @@ impl Codex {
                 .is_some_and(|parent| self.knows(parent))
         {
             if let Some(id) = message.params.thread.id.as_deref() {
-                if self.states.len() >= 512 {
-                    self.fault = true;
+                if !self.set_state(
+                    connection,
+                    id,
+                    Self::status_type(message.params.thread.status_type.as_deref()),
+                ) {
                     return;
                 }
-                self.states.insert(
-                    id.into(),
-                    Self::status_type(message.params.thread.status_type.as_deref()),
-                );
             }
         }
         if !thread_id.is_some_and(|id| self.knows(id)) {
@@ -832,16 +849,17 @@ impl Codex {
                         .as_ref()
                         .is_some_and(|target| target.session_id != id)
                 {
-                    self.states.remove(id);
+                    self.remove_state(id);
                 } else {
-                    self.states.insert(
-                        id.into(),
+                    self.set_state(
+                        connection,
+                        id,
                         Self::status_type(message.params.status_type.as_deref()),
                     );
                 }
             }
             "turn/started" => {
-                self.states.insert(id.into(), AgentState::Busy);
+                self.set_state(connection, id, AgentState::Busy);
             }
             "turn/completed" => {
                 if self
@@ -860,7 +878,7 @@ impl Codex {
                 {
                     self.fault = true;
                 } else {
-                    self.states.remove(id);
+                    self.remove_state(id);
                 }
             }
             "item/started"
@@ -905,11 +923,9 @@ impl Codex {
                     }
                     _ => AgentState::Unknown,
                 };
-                if self.states.len() >= 512 {
-                    self.fault = true;
+                if !self.set_state(connection, receiver, state) {
                     break;
                 }
-                self.states.insert(receiver.clone(), state);
             }
         }
         if message.id.is_some() && message.method_present {

@@ -369,6 +369,48 @@ fn losing_a_busy_target_does_not_leave_stale_busy_state() {
 }
 
 #[test]
+fn forgetting_a_connection_drops_its_auxiliary_thread_state() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 2, "method": "thread/start", "params": {"ephemeral": true, "threadSource": "subagent"}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 2, "result": {"cwd": "/tmp", "thread": {"id": "aux", "status": {"type": "active"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Busy);
+    adapter.forget_connection(0);
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 3, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(1, &json!({"id": 3, "result": {"cwd": "/tmp", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
+fn target_lost_blocks_hibernation_after_state_relearned() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.forget_connection(0);
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 2, "method": "thread/start", "params": {"ephemeral": true, "threadSource": "subagent"}}),
+    );
+    adapter.observe_server_from(1, &json!({"id": 2, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.resume_target().unwrap().session_id, "one");
+    assert_eq!(adapter.state(), AgentState::Unknown);
+}
+
+#[test]
 fn a_confirmed_target_on_another_connection_recovers_lost_target() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(
