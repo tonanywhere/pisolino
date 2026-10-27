@@ -189,16 +189,18 @@ Accepted limits in this version:
 
 - A user-supplied `--settings` replaces the injected document, so such launches
   are supervised but never hibernate. Repeated `--settings` values do not merge.
-- `--bare`, `--safe-mode`, `disableAllHooks`, and a managed
-  `allowManagedHooksOnly` produce no hook events, so those launches never
-  hibernate. A `--setting-sources` value does not suppress the injected hooks.
+- `--bare` and `--safe-mode` produce no hook events (observed on 2.1.311), so
+  those launches never hibernate. `disableAllHooks` and a managed
+  `allowManagedHooksOnly` are documented Claude settings with the same effect;
+  the fixture does not model them. A `--setting-sources` value does not suppress
+  the injected hooks (observed on 2.1.311).
 - Background and scheduled work is visible only through the `background_tasks`
   and `session_crons` arrays on `Stop`. A background task that finishes without
   waking the session keeps hibernation blocked until the next `Stop`.
 - An interrupted turn (Esc) fires no hook event in Claude Code 2.1.311, so the
-  session stays `Unknown` and hibernation stays blocked until the next completed
-  turn. The `idle_prompt` notification repeats after a completed turn, not after
-  an interrupt.
+  turn stays `Busy` (`turn_active` remains true) and hibernation stays blocked
+  until the next completed turn. The `idle_prompt` notification repeats after a
+  completed turn, not after an interrupt.
 - Compaction is not tracked separately; the transcript-age guard and the
   five-second shutdown timeout are the only protection if the idle timer expires
   during a long compaction.
