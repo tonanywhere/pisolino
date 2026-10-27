@@ -51,8 +51,8 @@ confirmed the resume target marks the session unknown until another connection
 confirms a target.
 
 Observed state is rebuilt only when a new connection arrives with no other
-connection active. Only a failure on the sole connection ends the session;
-failures on additional connections are dropped.
+connection active. Only a failure to establish or service the sole connection
+ends the session; failures on additional connections are dropped.
 
 ## Codex transport and configuration
 

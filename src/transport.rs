@@ -45,7 +45,13 @@ impl Endpoint {
             listener,
         })
     }
-    pub fn accept(&self, upstream: &Path, handshake_timeout: Duration) -> Result<Option<Proxy>> {
+    pub fn accept(
+        &self,
+        upstream: &Path,
+        downstream_timeout: Duration,
+        upstream_timeout: Duration,
+        tolerate_failure: bool,
+    ) -> Result<Option<Proxy>> {
         let downstream = match self.listener.accept() {
             Ok((stream, _)) => stream,
             Err(error)
@@ -60,67 +66,91 @@ impl Endpoint {
         };
         // The queued connection is consumed even when the handshake fails, so
         // dropping it cannot leave the listener readable.
-        match bridge(downstream, upstream, handshake_timeout) {
+        match bridge(downstream, upstream, downstream_timeout, upstream_timeout) {
             Ok(proxy) => Ok(Some(proxy)),
-            Err(error) => {
-                if std::env::var_os("PISOLINO_DEBUG").is_some() {
-                    eprintln!("\r\npisolino debug: dropped Codex handshake: {error}");
-                }
+            Err(error) if tolerate_failure => {
+                eprintln!("\r\npisolino: dropped Codex connection handshake: {error}");
                 Ok(None)
             }
+            Err(error) => Err(error),
         }
     }
 }
 
-fn bridge(downstream: UnixStream, upstream: &Path, handshake_timeout: Duration) -> Result<Proxy> {
+fn bridge(
+    downstream: UnixStream,
+    upstream: &Path,
+    downstream_timeout: Duration,
+    upstream_timeout: Duration,
+) -> Result<Proxy> {
     let server = BoundedStream::new_with_peek(
         InterruptSafe(retry(|| UnixStream::connect(upstream))?),
         peek_unix_stream,
     );
     let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);
-    for stream in [&downstream, &server] {
-        stream.set_read_timeout(Some(handshake_timeout))?;
-        stream.set_write_timeout(Some(handshake_timeout))?;
-    }
-    let config = WebSocketConfig::default()
-        .read_buffer_size(4 * 1024)
-        .max_message_size(Some(BUFFER_LIMIT))
-        .max_frame_size(Some(BUFFER_LIMIT))
-        .write_buffer_size(0)
-        .max_write_buffer_size(BUFFER_LIMIT + 65536);
-    let (mut upstream, response) =
-        tungstenite::client::client_with_config("ws://localhost/rpc", server, Some(config))?;
-    let mut downstream = tungstenite::accept_hdr_with_config(
-        downstream,
-        move |_: &tungstenite::handshake::server::Request,
-              mut reply: tungstenite::handshake::server::Response| {
-            // Preserve Codex's advertised frame cap across the local bridge.
-            let key = "x-codex-websocket-max-unfragmented-message-bytes";
-            if let Some(value) = response.headers().get(key) {
-                reply.headers_mut().insert(key, value.clone());
-            }
-            Ok(reply)
-        },
-        Some(config),
-    )?;
-    for socket in [&downstream, &upstream] {
-        socket.get_ref().set_read_timeout(None)?;
-        socket.get_ref().set_write_timeout(None)?;
-        socket.get_ref().set_nonblocking(true)?;
-    }
-    downstream.get_mut().begin_frames();
-    upstream.get_mut().begin_frames();
-    Ok(Proxy {
-        downstream: SocketSlot::new(downstream, Role::Server),
-        upstream: SocketSlot::new(upstream, Role::Client),
-        downstream_closed: false,
-        upstream_closed: false,
-        downstream_pending: false,
-        upstream_pending: false,
-        downstream_read_uncertain: false,
-        upstream_read_uncertain: false,
-        trim_pending: false,
-    })
+    server.set_read_timeout(Some(upstream_timeout))?;
+    server.set_write_timeout(Some(upstream_timeout))?;
+    downstream.set_read_timeout(Some(downstream_timeout))?;
+    downstream.set_write_timeout(Some(downstream_timeout))?;
+    // A trickling peer can stretch per-read timeouts indefinitely. Shut both
+    // sockets down at one total deadline; the clones keep the fds alive until
+    // the watchdog exits.
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let watch_downstream = downstream.try_clone()?;
+    let watch_server = server.try_clone()?;
+    let watchdog = std::thread::spawn(move || {
+        if done_rx
+            .recv_timeout(downstream_timeout + upstream_timeout)
+            .is_err()
+        {
+            let _ = watch_downstream.shutdown(std::net::Shutdown::Both);
+            let _ = watch_server.shutdown(std::net::Shutdown::Both);
+        }
+    });
+    let result = (|| -> Result<Proxy> {
+        let config = WebSocketConfig::default()
+            .read_buffer_size(4 * 1024)
+            .max_message_size(Some(BUFFER_LIMIT))
+            .max_frame_size(Some(BUFFER_LIMIT))
+            .write_buffer_size(0)
+            .max_write_buffer_size(BUFFER_LIMIT + 65536);
+        let (mut upstream, response) =
+            tungstenite::client::client_with_config("ws://localhost/rpc", server, Some(config))?;
+        let mut downstream = tungstenite::accept_hdr_with_config(
+            downstream,
+            move |_: &tungstenite::handshake::server::Request,
+                  mut reply: tungstenite::handshake::server::Response| {
+                // Preserve Codex's advertised frame cap across the local bridge.
+                let key = "x-codex-websocket-max-unfragmented-message-bytes";
+                if let Some(value) = response.headers().get(key) {
+                    reply.headers_mut().insert(key, value.clone());
+                }
+                Ok(reply)
+            },
+            Some(config),
+        )?;
+        for socket in [&downstream, &upstream] {
+            socket.get_ref().set_read_timeout(None)?;
+            socket.get_ref().set_write_timeout(None)?;
+            socket.get_ref().set_nonblocking(true)?;
+        }
+        downstream.get_mut().begin_frames();
+        upstream.get_mut().begin_frames();
+        Ok(Proxy {
+            downstream: SocketSlot::new(downstream, Role::Server),
+            upstream: SocketSlot::new(upstream, Role::Client),
+            downstream_closed: false,
+            upstream_closed: false,
+            downstream_pending: false,
+            upstream_pending: false,
+            downstream_read_uncertain: false,
+            upstream_read_uncertain: false,
+            trim_pending: false,
+        })
+    })();
+    let _ = done_tx.send(());
+    let _ = watchdog.join();
+    result
 }
 
 struct SocketSlot {
@@ -583,7 +613,12 @@ mod tests {
         });
         client_connected_rx.recv().unwrap();
         let mut proxy = endpoint
-            .accept(&upstream_path, Duration::from_secs(2))
+            .accept(
+                &upstream_path,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                false,
+            )
             .unwrap()
             .unwrap();
         client_ready_rx.recv().unwrap();
@@ -679,7 +714,12 @@ mod tests {
         });
         client_connected_rx.recv().unwrap();
         let mut proxy = endpoint
-            .accept(&upstream_path, Duration::from_secs(2))
+            .accept(
+                &upstream_path,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                false,
+            )
             .unwrap()
             .unwrap();
         client_ready_rx.recv().unwrap();
@@ -774,7 +814,12 @@ mod tests {
         });
         client_connected_rx.recv().unwrap();
         let mut proxy = endpoint
-            .accept(&upstream_path, Duration::from_secs(2))
+            .accept(
+                &upstream_path,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                false,
+            )
             .unwrap()
             .unwrap();
         client_ready_rx.recv().unwrap();
@@ -884,7 +929,12 @@ mod tests {
         });
         client_connected_rx.recv().unwrap();
         let mut proxy = endpoint
-            .accept(&upstream_path, Duration::from_secs(2))
+            .accept(
+                &upstream_path,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                false,
+            )
             .unwrap()
             .unwrap();
         client_ready_rx.recv().unwrap();
@@ -1015,7 +1065,12 @@ mod tests {
             });
             client_connected_rx.recv().unwrap();
             let mut proxy = endpoint
-                .accept(&upstream_path, Duration::from_secs(2))
+                .accept(
+                    &upstream_path,
+                    Duration::from_secs(2),
+                    Duration::from_secs(2),
+                    false,
+                )
                 .unwrap()
                 .unwrap();
             client_ready_rx.recv().unwrap();
