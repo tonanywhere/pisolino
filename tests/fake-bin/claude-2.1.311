@@ -180,6 +180,11 @@ try:
     if os.environ.get('FAKE_CLAUDE_CRASH_130') == '1':
         sys.exit(130)
     c_press = None
+
+    def exit_after(seconds):
+        time.sleep(seconds)
+        os._exit(130)
+
     while True:
         chunk = os.read(0, 1024)
         if not chunk:
@@ -195,6 +200,11 @@ try:
                     # Real 2.1.311 can die with 130 when Ctrl-C reaches it
                     # before the TUI enables raw mode.
                     sys.exit(int(os.environ.get('FAKE_CLAUDE_EXIT_CODE', '0')))
+                if (c_press is None or now - c_press > 0.8) and os.environ.get(
+                        'FAKE_CLAUDE_EXIT_AFTER'):
+                    delay = float(os.environ['FAKE_CLAUDE_EXIT_AFTER'])
+                    threading.Thread(
+                        target=exit_after, args=(delay,), daemon=True).start()
                 c_press = now
                 say('Press Ctrl-C again to exit')
             elif byte == ord('P'):
