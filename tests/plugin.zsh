@@ -57,13 +57,13 @@ fi
 
 export PISOLINO_TEST_RECORD="$temporary_dir/claude-actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/claude-agent"
-claude --model 'value with spaces' 'quoted "value"'
+claude --model 'value with spaces' 'quoted "value"' '' '--version'
 printf '%s\0' \
   --minutes '7 minutes' \
   --shellsaver false \
   --scene 'quiet room' \
   --zsh-root "$ZSH" \
-  -- claude --model 'value with spaces' 'quoted "value"' > "$temporary_dir/claude-expected"
+  -- claude --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/claude-expected"
 if ! command cmp -s "$temporary_dir/claude-expected" "$PISOLINO_TEST_RECORD"; then
   print -u2 -- 'pisolino test failed: Claude helper arguments did not match'
   exit 1
@@ -79,6 +79,14 @@ omp --version
 agent_hint="$(<"$PISOLINO_TEST_AGENT")"
 if [[ "$agent_hint" != omp ]]; then
   print -u2 -- "pisolino test failed: OMP metadata was $agent_hint"
+  exit 1
+fi
+unset HERDR_ENV
+export HERDR_ENV=1
+claude --version
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != claude ]]; then
+  print -u2 -- "pisolino test failed: Claude metadata was $agent_hint"
   exit 1
 fi
 unset HERDR_ENV
@@ -110,6 +118,14 @@ export PISOLINO_TEST_AGENT="$temporary_dir/path-omp-agent"
 omp --version
 if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != omp ]]; then
   print -u2 -- 'pisolino test failed: OMP helper on PATH was not used'
+  exit 1
+fi
+
+export PISOLINO_TEST_RECORD="$temporary_dir/path-claude-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/path-claude-agent"
+claude --version
+if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != claude ]]; then
+  print -u2 -- 'pisolino test failed: Claude helper on PATH was not used'
   exit 1
 fi
 
