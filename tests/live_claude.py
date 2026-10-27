@@ -30,17 +30,12 @@ parser.add_argument('--clear', action='store_true',
 options = parser.parse_args()
 
 # Diagnostics in the PTY corrupt the fullscreen TUI, so they go to a file.
-debug_log = Path(tempfile.mkstemp(prefix='pisolino-live-claude-', suffix='.log')[1])
+fd, debug_name = tempfile.mkstemp(prefix='pisolino-live-claude-', suffix='.log')
+os.close(fd)
+debug_log = Path(debug_name)
 os.environ['PISOLINO_DEBUG'] = str(debug_log)
-os.chdir(options.cwd)
 # Interrupt mode sends its own long prompt; the default path needs a turn to verify.
 prompt = () if options.interrupt else ('Reply with exactly OK. Do not use tools.',)
-session = TerminalSession(
-    {**os.environ, 'TERM': 'xterm-256color'},
-    minutes=options.minutes,
-    agent='claude',
-    agent_args=('--model', 'haiku', *prompt),
-)
 
 DEBUG = re.compile(rb'pisolino debug: Claude state=(\w+) identity=([^ ]+) turn=(\w+) '
                    rb'completed=(\w+) background=(\w+) ended=(\w+)')
@@ -100,19 +95,30 @@ def transcript_for(session_id):
 
 
 report = {}
+session = None
 try:
+    os.chdir(options.cwd)
+    session = TerminalSession(
+        {**os.environ, 'TERM': 'xterm-256color'},
+        minutes=options.minutes,
+        agent='claude',
+        agent_args=('--model', 'haiku', *prompt),
+    )
     start = wait_for(lambda entry: entry[0] == 'Unknown', 65,
                      'real client did not start')
     report['startup'] = start
 
     if options.interrupt:
-        # Esc fires no hook event on 2.1.311, so the turn stays Busy/Unknown and
+        # Esc fires no hook event on 2.1.311, so the turn stays Busy and
         # hibernation stays blocked. No assertion promises recovery.
         mark = len(diagnostics())
         session.send(b'Count slowly from 1 to 1000, one number per line. Do not use tools.\r')
         wait_for(lambda entry: entry[0] == 'Busy', 30,
                  'turn never became busy before the interrupt', start=mark)
-        time.sleep(1)
+        settle = time.monotonic() + 1
+        while time.monotonic() < settle:
+            session.read()
+            respond()
         session.send(b'\x1b')
         hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 95,
                  'interrupt unexpectedly reached Idle; revisit the adapter', start=mark)
@@ -176,5 +182,6 @@ try:
         'utf-8', 'replace'), 'missing exact resume hint'
     print('PASS', json.dumps(report), flush=True)
 finally:
-    session.close()
+    if session is not None:
+        session.close()
     debug_log.unlink(missing_ok=True)
