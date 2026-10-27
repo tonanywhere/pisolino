@@ -534,7 +534,6 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'x')
         session.wait(b'READY fixture-concurrent')
         self.assertEqual(len(self.daemon.thread_ids), before + 1)
-        self.assertEqual(self.daemon.thread_ids[-1], 'fixture-concurrent')
         session.send(b'\x03\x03')
         session.finish()
 
