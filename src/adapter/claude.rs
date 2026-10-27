@@ -430,8 +430,9 @@ impl ClaudeRuntime {
     }
 
     pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
-        // A user's Ctrl-C can reach Claude before its TUI enables raw mode and
-        // kill it with the conventional interrupt code; that is still a clean exit.
+        // Claude reports the conventional interrupt code when Ctrl-C reaches it
+        // before its TUI enables raw mode. The supervisor accepts it only after
+        // forwarding a user Ctrl-C or requesting shutdown.
         status.code() == Some(130)
     }
 

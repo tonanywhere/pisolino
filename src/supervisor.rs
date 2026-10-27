@@ -324,6 +324,7 @@ fn run_client(
     let mut buffer = [0u8; 16384];
     let mut shutdown_requested = false;
     let mut shutdown_pending = false;
+    let mut user_interrupt = false;
     let mut last_diagnostics = String::new();
     let mut debug = DebugLog::from_env();
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
@@ -360,10 +361,12 @@ fn run_client(
                     terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
                 }
             }
-            if shutdown_requested && !status.success() && !runtime.accepts_interrupt_exit(&status) {
+            let user_exit =
+                (user_interrupt || shutdown_requested) && runtime.accepts_interrupt_exit(&status);
+            if shutdown_requested && !status.success() && !user_exit {
                 return Err(format!("{label} exit failed: {status}").into());
             }
-            if !status.success() && !runtime.accepts_interrupt_exit(&status) {
+            if !status.success() && !user_exit {
                 return Err(format!("{label} client failed: {status}").into());
             }
             return Ok((shutdown_requested, wake_input));
@@ -452,6 +455,7 @@ fn run_client(
                 if accepted {
                     wake_input.extend(&buffer[..n]);
                 } else {
+                    user_interrupt |= buffer[..n].contains(&3);
                     input.push_user(&buffer[..n]);
                 }
             }

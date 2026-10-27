@@ -177,6 +177,8 @@ if sys.stdin.isatty():
 try:
     say('CLAUDE_READY ' + state['session_id'])
     fire('SessionStart', source='resume' if resume is not None else 'startup')
+    if os.environ.get('FAKE_CLAUDE_CRASH_130') == '1':
+        sys.exit(130)
     c_press = None
     while True:
         chunk = os.read(0, 1024)

@@ -524,6 +524,8 @@ class LifecycleTests(unittest.TestCase):
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
                     'FAKE_CLAUDE_DIR': str(root / 'claude'),
                     **fixtures.launch_env(root / 'fixtures')}
+        for key in ('PISOLINO_DEBUG', 'FAKE_CLAUDE_EXIT_CODE', 'FAKE_CLAUDE_CRASH_130'):
+            self.env.pop(key, None)
         self.sessions = []
 
     def session(self, **kwargs):
@@ -1422,6 +1424,28 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assertNotIn(b'client failed', session.output)
         self.assertIn(b"claude '--resume' 'fake-claude-session'", session.output)
+
+    def test_claude_shutdown_with_exit_130_still_hibernates(self):
+        # pisolino's own Ctrl-C cadence can also produce 130; that is a successful
+        # automatic shutdown, not a failure.
+        self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_claude_unexplained_exit_130_is_a_client_failure(self):
+        # No Ctrl-C was forwarded and no shutdown was requested.
+        self.env['FAKE_CLAUDE_CRASH_130'] = '1'
+        session = self.claude_session(minutes='0')
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'Claude client failed: exit status: 130', session.output)
+        self.assertNotIn(b'Resume this session with', session.output)
 
     def test_claude_shellsaver_idle_screen_ctrl_c_exits(self):
         session = self.claude_session(
