@@ -67,7 +67,7 @@ The plugin compiles nothing and starts no supervisor during shell startup.
 ## 5. Verify
 
 ```zsh
-zsh -ic 'whence -w codex omp'
+zsh -ic 'whence -w codex omp claude'
 ```
 
 Expected output:
@@ -75,6 +75,7 @@ Expected output:
 ```text
 codex: function
 omp: function
+claude: function
 ```
 
 ```zsh

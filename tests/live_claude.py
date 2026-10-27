@@ -24,7 +24,7 @@ parser.add_argument('--cwd', default=str(Path.cwd()),
                     help='an already trusted Claude working directory')
 parser.add_argument('--minutes', default='.4')
 parser.add_argument('--interrupt', action='store_true',
-                    help='verify that Esc leaves the session Unknown (hooks never report it)')
+                    help='verify that Esc leaves the turn Busy (hooks never report it)')
 parser.add_argument('--clear', action='store_true',
                     help='verify that /clear drops saved history')
 options = parser.parse_args()
@@ -116,7 +116,7 @@ try:
         session.send(b'\x1b')
         hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 95,
                  'interrupt unexpectedly reached Idle; revisit the adapter', start=mark)
-        report['interrupt'] = 'Unknown and blocked after Esc'
+        report['interrupt'] = 'Busy and blocked after Esc'
 
     if options.clear:
         if options.interrupt:

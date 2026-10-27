@@ -6,7 +6,8 @@ differences live behind two traits in `src/adapter/mod.rs`:
 - `AgentDriver` — launch and service behavior.
 - `AgentAdapter` — state, session selection, exit input, and resume arguments.
 
-Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`.
+Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
+`src/adapter/claude.rs`.
 
 ## Steps
 

@@ -205,9 +205,9 @@ transcript exists at the first idle state, waits for hibernation, then wakes the
 exact session and checks the resume hint. `--minutes` (default `.4`) sets the
 idle timer.
 
-`--interrupt` sends a long prompt, presses Esc, and asserts that the session
-stays `Unknown` with hibernation blocked for 95 seconds: Claude Code 2.1.311
-fires no hook on an interrupt. `--clear` asserts `Unknown` with
+`--interrupt` sends a long prompt, presses Esc, and asserts that the turn stays
+`Busy` with hibernation blocked for 95 seconds: Claude Code 2.1.311 fires no
+hook on an interrupt. `--clear` asserts `Unknown` with
 `completed=false` and no identity after `/clear`, then that no later event
 restores saved history. The flags are independent: with both, the test checks
 the interrupt first, completes a fresh turn, and then runs `/clear`. Every
