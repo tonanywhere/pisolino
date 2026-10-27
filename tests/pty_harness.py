@@ -119,6 +119,8 @@ class Daemon:
                     if self.runtime_environments is not None:
                         result['thread']['environments'] = self.runtime_environments
                     send({'id': message['id'], 'result': result})
+                elif method == 'thread/list':
+                    send({'id': message['id'], 'result': {'data': [], 'nextCursor': None}})
                 elif method == 'turn/start':
                     target = message['params']['threadId']
                     send({'id': message['id'], 'result': {}})
@@ -521,6 +523,19 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'Codex client closed')
         session.send(b'x')
         session.wait(b'READY fixture-second')
+
+    def test_concurrent_resume_picker_connection_preserves_target(self):
+        session = self.session()
+        session.send(b'C')
+        session.wait(b'CONCURRENT_PICKER_READY')
+        self.assertIn('thread/list', self.daemon.methods)
+        before = len(self.daemon.thread_ids)
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-concurrent')
+        self.assertEqual(len(self.daemon.thread_ids), before + 1)
+        session.send(b'\x03\x03')
+        session.finish()
 
     def test_zero_timer_and_large_output_then_explicit_exit(self):
         session = self.session(minutes='0')
