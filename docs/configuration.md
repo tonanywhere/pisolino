@@ -12,7 +12,7 @@ agent configuration.
 | `PISOLINO_SCENE` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
 | `PISOLINO_SHELLSAVER_ROOT` | `$ZSH` | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
 | `PISOLINO_BIN` | `pisolino` on `PATH` | Optional helper executable override. |
-| `PISOLINO_DEBUG` | Unset | Print state diagnostics when set, even to `0`; unset to disable. Export it for the helper. |
+| `PISOLINO_DEBUG` | Unset | Append state diagnostics to the named file (for example `/tmp/pisolino.log`). `1` or `0` prints to stderr only when stderr is not the client's terminal. Unset to disable. Export it for the helper. |
 
 Missing or failed Shellsaver falls back to the static idle message.
 
@@ -20,6 +20,10 @@ Missing or failed Shellsaver falls back to the static idle message.
 
 ```zsh
 PISOLINO_MINUTES=5 PISOLINO_SCENE=logo codex
+```
+
+```zsh
+PISOLINO_DEBUG=/tmp/pisolino.log claude
 ```
 
 ```zsh

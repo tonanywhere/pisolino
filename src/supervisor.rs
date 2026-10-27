@@ -42,6 +42,52 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
     Ok(())
 }
 
+enum DebugLog {
+    Off,
+    Stderr,
+    File(std::fs::File),
+}
+
+impl DebugLog {
+    fn from_env() -> Self {
+        let Some(value) = std::env::var_os("PISOLINO_DEBUG") else {
+            return Self::Off;
+        };
+        // The client's fullscreen TUI shares stderr, so diagnostics go to a file
+        // unless stderr is redirected away from the terminal.
+        if !value.is_empty() && value != "0" && value != "1" {
+            return match std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::path::PathBuf::from(value))
+            {
+                Ok(file) => Self::File(file),
+                Err(_) => Self::Off,
+            };
+        }
+        if unsafe { libc::isatty(2) } == 1 {
+            Self::Off
+        } else {
+            Self::Stderr
+        }
+    }
+
+    fn is_off(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+
+    fn write(&mut self, diagnostics: &str) {
+        match self {
+            Self::Off => {}
+            Self::Stderr => eprintln!("\r\npisolino debug: {diagnostics}\r"),
+            Self::File(file) => {
+                let _ = writeln!(file, "pisolino debug: {diagnostics}");
+                let _ = file.flush();
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct InputQueue {
     bytes: VecDeque<u8>,
@@ -279,15 +325,15 @@ fn run_client(
     let mut shutdown_requested = false;
     let mut shutdown_pending = false;
     let mut last_diagnostics = String::new();
-    let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
+    let mut debug = DebugLog::from_env();
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
     let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
     loop {
         timer.update(runtime.state(), runtime.resume_identity(), Instant::now());
-        if debug {
+        if !debug.is_off() {
             let diagnostics = runtime.diagnostics();
             if diagnostics != last_diagnostics {
-                eprintln!("\r\npisolino debug: {diagnostics}\r");
+                debug.write(&diagnostics);
                 last_diagnostics = diagnostics;
             }
         }

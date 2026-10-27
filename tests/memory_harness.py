@@ -278,16 +278,16 @@ def state_diagnostics(output, start=0):
     return states
 
 
-def wait_for_latest_state(session, expected, seconds, start=0, minimum=1):
+def wait_for_latest_state(session, debug_log, expected, seconds, start=0, minimum=1):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         session.read()
-        states = state_diagnostics(session.output, start)
+        states = state_diagnostics(debug_log.read_bytes(), start)
         if len(states) >= minimum and states[-1] == expected:
             return
     raise AssertionError(
         f'missing latest state {expected!r}; '
-        f'exit={session.process.poll()}, states={state_diagnostics(session.output, start)!r}, '
+        f'exit={session.process.poll()}, states={state_diagnostics(debug_log.read_bytes(), start)!r}, '
         f'output={bytes(session.output[-2000:])!r}')
 
 
@@ -326,6 +326,7 @@ def run():
         command_output_metrics() if options.command_output else (0, ''))
     with tempfile.TemporaryDirectory(prefix='pisolino-memory-') as name:
         root = Path(name)
+        debug_log = root / 'pisolino-debug.log'
         daemon = CatalogDaemon(
             root, payload, options.repeat, options.fragmented, options.history,
             options.command_output, options.attachments, options.reorder)
@@ -336,7 +337,7 @@ def run():
             'HOME': str(root),
             'TERM': 'xterm-256color',
             **fixtures.launch_env(root / 'fixtures'),
-            'PISOLINO_DEBUG': '1',
+            'PISOLINO_DEBUG': str(debug_log),
             'FAKE_MAX_FRAME': str(FRAME_LIMIT),
             'FAKE_EXPECT_CATALOG_BYTES': str(len(payload)),
             'FAKE_EXPECT_CATALOG_SHA256': digest,
@@ -360,6 +361,7 @@ def run():
         started = time.monotonic()
         reports = []
         output_start = 0
+        debug_start = 0
         try:
             for cycle in range(lifecycles):
                 wait_for_marker_count(
@@ -377,7 +379,7 @@ def run():
                         raise AssertionError('stalled catalog was not sent')
                     wait_for_marker_count(session, b'CATALOG_OK', 1, 30, stall_start)
                 wait_for_latest_state(
-                    session, 'Idle', 15, output_start,
+                    session, debug_log, 'Idle', 15, debug_start,
                     minimum=3 if options.command_output else 1)
 
                 settled = proc_memory(session.process.pid)
@@ -412,6 +414,7 @@ def run():
                 if options.cycles and cycle + 1 < lifecycles:
                     drain_session(session)
                     output_start = len(session.output)
+                    debug_start = len(debug_log.read_bytes())
                     session.send(b'x')
 
             if len(daemon.lifecycle_checks) != lifecycles:

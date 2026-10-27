@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import time
 
 from pty_harness import TerminalSession, shellsaver_root
@@ -36,13 +37,19 @@ parser.add_argument('--shellsaver', action='store_true')
 parser.add_argument('--minutes', default='.4')
 parser.add_argument('--turn', action='store_true', help='send one minimal verification turn even when resuming')
 options = parser.parse_args()
-os.environ['PISOLINO_DEBUG'] = '1'
+# Diagnostics in the PTY corrupt every fullscreen TUI, so they go to a file.
+debug_log = Path(tempfile.mkstemp(prefix='pisolino-live-codex-', suffix='.log')[1])
+os.environ['PISOLINO_DEBUG'] = str(debug_log)
 args = (('resume', options.resume) if options.resume else ()) + ('--no-alt-screen', '-m', 'gpt-5.6-luna', '-C', options.cwd)
 if not options.resume or options.turn:
     args += ('Reply with exactly OK. Do not inspect files or use tools.',)
 extra = ('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
 session = TerminalSession({**os.environ, 'TERM': 'xterm-256color'}, minutes=options.minutes, extra=extra, agent_args=args)
 marker = b'\x1b[?1049h' if options.shellsaver else b'Codex client closed'
+
+
+def debug_bytes():
+    return debug_log.read_bytes()
 
 
 def assert_clients_closed():
@@ -64,20 +71,20 @@ try:
             session.send(b'\x1b[1;1R')
         if b'\x1b[c' in data:
             session.send(b'\x1b[?1;2c')
-        if re.search(rb'target=[a-zA-Z0-9-]+', session.output) and 'active' not in report:
+        if re.search(rb'target=[a-zA-Z0-9-]+', debug_bytes()) and 'active' not in report:
             report['active'] = memory(session.process.pid)
             report['client_memory'] = [memory(pid) for pid in children(session.process.pid)]
         if session.process.poll() is not None:
             break
     if marker not in session.output:
-        print('SESSION_IDS', re.findall(rb'target=([a-zA-Z0-9-]+)', session.output), flush=True)
-        print('DIAGNOSTICS', re.findall(rb'pisolino debug: [^\r\n]*', session.output), flush=True)
+        print('SESSION_IDS', re.findall(rb'target=([a-zA-Z0-9-]+)', debug_bytes()), flush=True)
+        print('DIAGNOSTICS', re.findall(rb'pisolino debug: [^\r\n]*', debug_bytes()), flush=True)
         print('FAILED', repr(bytes(session.output[-3000:])), flush=True)
         raise AssertionError('real client did not hibernate')
-    ids = re.findall(rb'target=([a-zA-Z0-9-]+)', session.output)
+    ids = re.findall(rb'target=([a-zA-Z0-9-]+)', debug_bytes())
     assert ids, 'missing session ID'
     report['session_id'] = ids[-1].decode()
-    report['state_transitions'] = [line.decode() for line in re.findall(rb'pisolino debug: [^\r\n]*', session.output)]
+    report['state_transitions'] = [line.decode() for line in re.findall(rb'pisolino debug: [^\r\n]*', debug_bytes())]
     report['hibernated'] = memory(session.process.pid)
     assert_clients_closed()
     start = Path(f'/proc/{session.process.pid}/stat').read_text().split()
@@ -87,8 +94,13 @@ try:
     print('HIBERNATED', json.dumps(report), flush=True)
     session.offset = len(session.output)
     session.send(b'x')
-    session.wait(rb'target=' + report['session_id'].encode(), seconds=30)
-    resumed = re.findall(rb'target=([a-zA-Z0-9-]+)', session.output)[-1].decode()
+    target = re.escape(report['session_id'].encode())
+    deadline = time.monotonic() + 30
+    while not re.search(rb'target=' + target, debug_bytes()):
+        if time.monotonic() >= deadline:
+            raise AssertionError('wake did not resume the same session')
+        session.read()
+    resumed = re.findall(rb'target=([a-zA-Z0-9-]+)', debug_bytes())[-1].decode()
     assert resumed == report['session_id'], (resumed, report['session_id'])
     print('RESUMED_EXACT_ID', resumed, flush=True)
     session.wait(marker, seconds=40)
@@ -99,3 +111,4 @@ try:
     print('PASS', json.dumps(report), flush=True)
 finally:
     session.close()
+    debug_log.unlink(missing_ok=True)
