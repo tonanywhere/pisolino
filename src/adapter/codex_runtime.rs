@@ -17,13 +17,18 @@ const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 pub struct CodexRuntime {
     endpoint: Endpoint,
     upstream: PathBuf,
-    proxy: Option<Proxy>,
+    proxies: Vec<Connection>,
+    next_connection: u64,
     adapter: Codex,
-    fds: [PollFd; 2],
-    fd_count: usize,
+    fds: Vec<PollFd>,
     disconnected_at: Option<Instant>,
     shutdown_started: Option<Instant>,
     next_shutdown: Instant,
+}
+
+struct Connection {
+    id: u64,
+    proxy: Proxy,
 }
 
 impl CodexRuntime {
@@ -37,10 +42,10 @@ impl CodexRuntime {
         let mut runtime = Self {
             endpoint,
             upstream,
-            proxy: None,
+            proxies: Vec::new(),
+            next_connection: 0,
             adapter: Codex::with_config(persistent, permissions, workspace_count),
-            fds: [PollFd { fd: -1, events: 0 }; 2],
-            fd_count: 0,
+            fds: Vec::new(),
             disconnected_at: None,
             shutdown_started: None,
             next_shutdown: Instant::now(),
@@ -50,51 +55,109 @@ impl CodexRuntime {
     }
 
     fn refresh_fds(&mut self) {
-        if let Some(proxy) = &self.proxy {
-            for (slot, (fd, events)) in self.fds.iter_mut().zip(proxy.fds()) {
-                *slot = PollFd { fd, events };
-            }
-            self.fd_count = 2;
-        } else {
-            self.fds[0] = PollFd {
-                fd: self.endpoint.listener.as_raw_fd(),
-                events: libc::POLLIN,
-            };
-            self.fd_count = 1;
+        self.fds.clear();
+        self.fds.push(PollFd {
+            fd: self.endpoint.listener.as_raw_fd(),
+            events: libc::POLLIN,
+        });
+        for connection in &self.proxies {
+            self.fds.extend(
+                connection
+                    .proxy
+                    .fds()
+                    .into_iter()
+                    .map(|(fd, events)| PollFd { fd, events }),
+            );
         }
     }
 
     pub fn fds(&self) -> &[PollFd] {
-        &self.fds[..self.fd_count]
+        &self.fds
     }
 
-    pub fn pump(&mut self, _revents: &[i16]) -> Result<()> {
-        if self.proxy.is_none() {
-            if let Some(connected) = self.endpoint.accept(&self.upstream)? {
-                self.adapter = self.adapter.reset_connection();
-                self.proxy = Some(connected);
-                self.disconnected_at = None;
-            }
-        }
-        if let Some(proxy) = &mut self.proxy {
+    /// `revents` mirrors `fds()`: the listener first, then two entries per
+    /// connection. An empty slice is allowed when the client already exited.
+    pub fn pump(&mut self, revents: &[i16]) -> Result<()> {
+        debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
+        let sole = self.proxies.len() == 1;
+        let mut failed = Vec::new();
+        for connection in &mut self.proxies {
+            let id = connection.id;
             let adapter = &mut self.adapter;
-            proxy.pump(|incoming, message| {
+            if let Err(error) = connection.proxy.pump(|incoming, message| {
                 if let tungstenite::Message::Text(text) = message {
                     if incoming {
-                        adapter.observe_server_text(text.as_str());
+                        adapter.observe_server_text_from(id, text.as_str());
                     } else {
-                        adapter.prepare_client_text(text);
+                        adapter.prepare_client_text_from(id, text);
                     }
-                } else if matches!(message, tungstenite::Message::Close(_)) {
-                    adapter.invalidate();
                 }
-            })?;
-            if proxy.disconnected() && self.disconnected_at.is_none() {
-                self.disconnected_at = Some(Instant::now());
+            }) {
+                if sole {
+                    return Err(error);
+                }
+                if std::env::var_os("PISOLINO_DEBUG").is_some() {
+                    eprintln!("\r\npisolino debug: dropped Codex connection {id}: {error}");
+                }
+                failed.push(id);
             }
         }
-        if self.proxy.as_ref().is_some_and(Proxy::disconnected) {
-            self.proxy = None;
+        let was_connected = !self.proxies.is_empty();
+        let mut closed = Vec::new();
+        self.proxies.retain(|connection| {
+            if connection.proxy.disconnected() || failed.contains(&connection.id) {
+                closed.push(connection.id);
+                false
+            } else {
+                true
+            }
+        });
+        for id in closed {
+            self.adapter.forget_connection(id);
+        }
+        if self.proxies.is_empty() {
+            if was_connected && self.disconnected_at.is_none() {
+                self.disconnected_at = Some(Instant::now());
+            }
+            if was_connected {
+                self.adapter.invalidate();
+            }
+        } else {
+            self.disconnected_at = None;
+        }
+        // Codex opens a second connection for the in-TUI resume picker while
+        // the main session stays connected.
+        if revents
+            .first()
+            .is_some_and(|events| events & (libc::POLLIN | libc::POLLHUP) != 0)
+        {
+            let mut reset = self.proxies.is_empty();
+            loop {
+                match self.endpoint.accept(&self.upstream) {
+                    Ok(Some(proxy)) => {
+                        if reset {
+                            self.adapter = self.adapter.reset_connection();
+                            reset = false;
+                        }
+                        let id = self.next_connection;
+                        self.next_connection += 1;
+                        self.proxies.push(Connection { id, proxy });
+                        self.disconnected_at = None;
+                    }
+                    Ok(None) => break,
+                    // A failed additional connection must not kill a healthy
+                    // supervised session.
+                    Err(error) if !self.proxies.is_empty() => {
+                        if std::env::var_os("PISOLINO_DEBUG").is_some() {
+                            eprintln!(
+                                "\r\npisolino debug: dropped additional Codex connection: {error}"
+                            );
+                        }
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
         }
         self.refresh_fds();
         Ok(())
@@ -159,5 +222,307 @@ impl CodexRuntime {
     }
     pub fn shutdown_started(&self) -> bool {
         self.shutdown_started.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{
+        os::unix::net::{UnixListener, UnixStream},
+        sync::mpsc,
+        thread,
+    };
+    use tempfile::tempdir;
+    use tungstenite::Message;
+
+    fn serve_socket(stream: UnixStream) {
+        let mut socket = tungstenite::accept(stream).unwrap();
+        loop {
+            match socket.read().unwrap() {
+                Message::Text(text) => {
+                    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                    let id = value["id"].clone();
+                    let result = if value["method"] == "thread/resume" {
+                        let thread = value["params"]["threadId"]
+                            .as_str()
+                            .unwrap_or("one")
+                            .to_owned();
+                        json!({
+                            "id": id,
+                            "result": {
+                                "cwd": "/tmp",
+                                "thread": {
+                                    "id": thread,
+                                    "status": {"type": "idle"},
+                                    "turns": [1]
+                                }
+                            }
+                        })
+                    } else {
+                        json!({"id": id, "result": {"data": []}})
+                    };
+                    socket
+                        .send(Message::Text(result.to_string().into()))
+                        .unwrap();
+                }
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+    }
+
+    fn serve_upstream(path: PathBuf) -> thread::JoinHandle<()> {
+        let listener = UnixListener::bind(&path).unwrap();
+        thread::spawn(move || {
+            for _ in 0..3 {
+                let (stream, _) = listener.accept().unwrap();
+                thread::spawn(move || serve_socket(stream));
+            }
+        })
+    }
+
+    fn connect(path: PathBuf) -> tungstenite::WebSocket<UnixStream> {
+        let stream = UnixStream::connect(path).unwrap();
+        tungstenite::client("ws://localhost/rpc", stream).unwrap().0
+    }
+
+    fn request(socket: &mut tungstenite::WebSocket<UnixStream>, value: serde_json::Value) {
+        socket
+            .send(Message::Text(value.to_string().into()))
+            .unwrap();
+        loop {
+            if let Message::Text(text) = socket.read().unwrap() {
+                let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+                if response["id"] == value["id"] {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn close(socket: &mut tungstenite::WebSocket<UnixStream>) {
+        socket.close(None).unwrap();
+        socket.flush().unwrap();
+    }
+
+    fn drive(runtime: &mut CodexRuntime, until: impl Fn(&CodexRuntime) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !until(runtime) && Instant::now() < deadline {
+            let mut revents = vec![0; runtime.fds().len()];
+            revents[0] = libc::POLLIN;
+            runtime.pump(&revents).unwrap();
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(until(runtime), "timed out driving the proxy");
+    }
+
+    #[test]
+    fn second_connection_shares_state_while_the_first_stays_open() {
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let upstream = serve_upstream(upstream_path.clone());
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(
+            endpoint,
+            upstream_path,
+            Vec::new(),
+            None,
+            /*workspace_count*/ 1,
+        );
+
+        let (close_main_tx, close_main_rx) = mpsc::channel();
+        let main = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "one"}}),
+                );
+                close_main_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        thread::sleep(Duration::from_millis(50));
+        assert!(!main.is_finished());
+        runtime.pump(&[0]).unwrap();
+        assert_eq!(runtime.fds().len(), 1);
+        drive(&mut runtime, |runtime| runtime.resume_target().is_some());
+        assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+        assert_eq!(runtime.fds().len(), 3);
+
+        let (close_picker_tx, close_picker_rx) = mpsc::channel();
+        let picker = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/list", "params": {}}),
+                );
+                close_picker_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.fds().len() == 5);
+        assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+        assert!(!runtime.disconnected());
+
+        close_picker_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.fds().len() == 3);
+        assert!(!runtime.disconnected());
+        assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+        assert_eq!(runtime.state(), AgentState::Idle);
+
+        close_main_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        assert_eq!(runtime.state(), AgentState::Unknown);
+        main.join().unwrap();
+        picker.join().unwrap();
+
+        let (close_reconnect_tx, close_reconnect_rx) = mpsc::channel();
+        let reconnect = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "two"}}),
+                );
+                close_reconnect_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        drive(&mut runtime, |runtime| {
+            runtime
+                .resume_target()
+                .is_some_and(|target| target.session_id == "two")
+        });
+        assert_eq!(runtime.resume_target().unwrap().session_id, "two");
+        assert_eq!(runtime.fds().len(), 3);
+        assert_eq!(runtime.state(), AgentState::Idle);
+        close_reconnect_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        reconnect.join().unwrap();
+        upstream.join().unwrap();
+    }
+
+    #[test]
+    fn failed_additional_connection_does_not_end_the_session() {
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let upstream = thread::spawn(move || {
+            let (first, _) = listener.accept().unwrap();
+            thread::spawn(move || serve_socket(first));
+            let (second, _) = listener.accept().unwrap();
+            drop(second);
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(
+            endpoint,
+            upstream_path,
+            Vec::new(),
+            None,
+            /*workspace_count*/ 1,
+        );
+
+        let (close_main_tx, close_main_rx) = mpsc::channel();
+        let main = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "one"}}),
+                );
+                close_main_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.resume_target().is_some());
+
+        let picker = thread::spawn(move || {
+            let stream = UnixStream::connect(path).unwrap();
+            tungstenite::client("ws://localhost/rpc", stream).is_err()
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !picker.is_finished() && Instant::now() < deadline {
+            let mut revents = vec![0; runtime.fds().len()];
+            revents[0] = libc::POLLIN;
+            runtime.pump(&revents).unwrap();
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(picker.join().unwrap(), "picker handshake should fail");
+        assert_eq!(runtime.fds().len(), 3);
+        assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+
+        close_main_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        main.join().unwrap();
+        upstream.join().unwrap();
+    }
+
+    #[test]
+    fn protocol_error_on_additional_connection_does_not_end_the_session() {
+        use std::io::Write;
+
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let upstream = thread::spawn(move || {
+            let (first, _) = listener.accept().unwrap();
+            thread::spawn(move || serve_socket(first));
+            let (second, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(second).unwrap();
+            let _ = socket.read();
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(
+            endpoint,
+            upstream_path,
+            Vec::new(),
+            None,
+            /*workspace_count*/ 1,
+        );
+
+        let (close_main_tx, close_main_rx) = mpsc::channel();
+        let main = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "one"}}),
+                );
+                close_main_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.resume_target().is_some());
+
+        let picker = thread::spawn(move || {
+            let stream = UnixStream::connect(path).unwrap();
+            let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
+            // Clients must mask frames; an unmasked frame is a protocol error.
+            socket.get_mut().write_all(&[0x81, 0x01, b'x']).unwrap();
+            thread::sleep(Duration::from_millis(500));
+        });
+        drive(&mut runtime, |runtime| runtime.fds().len() == 5);
+        drive(&mut runtime, |runtime| runtime.fds().len() == 3);
+        assert!(!runtime.disconnected());
+        assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+        assert_eq!(runtime.state(), AgentState::Idle);
+
+        picker.join().unwrap();
+        close_main_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        main.join().unwrap();
+        upstream.join().unwrap();
     }
 }

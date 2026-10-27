@@ -225,6 +225,36 @@ try:
                 target = 'fixture-second'
                 ws.send(stream, {'id': 4, 'method': 'thread/start', 'params': {'threadId': target}}, masked=True)
                 os.write(1, b'CHANGED fixture-second\r\n')
+            elif data == b'C':
+                # The in-TUI resume picker opens a second connection while the
+                # main session stays connected.
+                picker_stream = ws.connect(path)
+                ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+                while True:
+                    opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode in (9, 10):
+                        continue
+                    assert json.loads(payload).get('id') == 1
+                    break
+                ws.send(picker_stream, {'method': 'initialized'}, masked=True)
+                ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
+                while True:
+                    opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode in (9, 10):
+                        continue
+                    if json.loads(payload).get('id') == 'picker-list':
+                        break
+                target = 'fixture-concurrent'
+                ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
+                while True:
+                    opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode in (9, 10):
+                        continue
+                    if json.loads(payload).get('id') == 6:
+                        break
+                ws.send(picker_stream, b'', masked=True, opcode=8)
+                picker_stream.close()
+                os.write(1, b'CONCURRENT_PICKER_READY\r\n')
             elif data == b'L':
                 os.write(1, b'large-output-' * 150000)
                 os.write(1, b'END-LARGE\r\n')

@@ -587,11 +587,13 @@ pub struct Codex {
     configured_workspace_count: usize,
     workspace_count: usize,
     target: Option<ResumeTarget>,
+    target_connection: Option<u64>,
+    target_lost: bool,
     persisted: bool,
-    pending: HashMap<String, PendingThread>,
+    pending: HashMap<(u64, String), PendingThread>,
     states: HashMap<String, AgentState>,
-    requests: HashSet<String>,
-    commands: HashSet<String>,
+    requests: HashSet<(u64, String)>,
+    commands: HashSet<(u64, String)>,
     persistent: Vec<OsString>,
     fault: bool,
     selections: usize,
@@ -606,6 +608,8 @@ impl Codex {
             configured_workspace_count: 0,
             workspace_count: 0,
             target: None,
+            target_connection: None,
+            target_lost: false,
             persisted: false,
             pending: HashMap::new(),
             states: HashMap::new(),
@@ -637,6 +641,22 @@ impl Codex {
     }
     pub fn invalidate(&mut self) {
         self.fault = true;
+    }
+    /// Drops per-connection protocol bookkeeping when its proxy closes. The
+    /// confirmed resume target becomes untrusted if its own connection dies,
+    /// until another connection confirms a target.
+    pub fn forget_connection(&mut self, connection: u64) {
+        let before = self.pending.len();
+        self.pending
+            .retain(|(candidate, _), _| *candidate != connection);
+        self.selections = self.selections.saturating_sub(before - self.pending.len());
+        self.requests
+            .retain(|(candidate, _)| *candidate != connection);
+        self.commands
+            .retain(|(candidate, _)| *candidate != connection);
+        if self.target_connection == Some(connection) {
+            self.target_lost = true;
+        }
     }
     pub fn diagnostics(&self) -> String {
         let target = self
@@ -688,14 +708,13 @@ fn auxiliary_message(message: &protocol::Message) -> bool {
 }
 
 impl Codex {
-    fn observe_client_message(&mut self, message: &protocol::Message) {
+    fn observe_client_message(&mut self, connection: u64, message: &protocol::Message) {
         let method = message.method.as_deref().unwrap_or("");
         if let Some(id) = message.id.clone() {
             if !message.method_present {
-                self.requests.remove(&id);
+                self.requests.remove(&(connection, id.clone()));
             }
             if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
-                self.selections += 1;
                 if self.pending.len() >= 512 {
                     self.fault = true;
                     return;
@@ -707,7 +726,9 @@ impl Codex {
                         resumed: method == "thread/resume",
                     }
                 };
-                self.pending.insert(id, pending);
+                if self.pending.insert((connection, id), pending).is_none() {
+                    self.selections += 1;
+                }
             }
         }
         if matches!(
@@ -726,9 +747,9 @@ impl Codex {
         }
     }
 
-    fn observe_server_message(&mut self, message: &protocol::Message) {
+    fn observe_server_message(&mut self, connection: u64, message: &protocol::Message) {
         if let Some(id) = message.id.as_ref().filter(|_| !message.method_present) {
-            if let Some(pending) = self.pending.remove(id) {
+            if let Some(pending) = self.pending.remove(&(connection, id.clone())) {
                 self.selections = self.selections.saturating_sub(1);
                 let thread = &message.result.thread;
                 if matches!(pending, PendingThread::Auxiliary) {
@@ -761,6 +782,8 @@ impl Codex {
                         session_id: id.into(),
                         cwd: cwd.into(),
                     });
+                    self.target_connection = Some(connection);
+                    self.target_lost = false;
                     self.persisted = matches!(pending, PendingThread::User { resumed: true })
                         || thread
                             .path
@@ -841,7 +864,7 @@ impl Codex {
                 if message.params.item.item_type.as_deref() == Some("commandExecution") =>
             {
                 if let Some(item) = message.params.item.id.as_deref() {
-                    self.commands.insert(item.into());
+                    self.commands.insert((connection, item.into()));
                 }
             }
             "item/completed" => {
@@ -851,13 +874,13 @@ impl Codex {
                     || matches!(item.status.as_deref(), Some("failed" | "declined"))
                 {
                     if let Some(item) = item.id.as_deref() {
-                        self.commands.remove(item);
+                        self.commands.remove(&(connection, item.into()));
                     }
                 }
             }
             "serverRequest/resolved" => {
                 if let Some(request_id) = message.params.request_id.as_ref() {
-                    self.requests.remove(request_id);
+                    self.requests.remove(&(connection, request_id.clone()));
                 }
             }
             _ => {}
@@ -887,7 +910,8 @@ impl Codex {
             }
         }
         if message.id.is_some() && message.method_present {
-            self.requests.insert(message.id.clone().unwrap());
+            self.requests
+                .insert((connection, message.id.clone().unwrap()));
         }
         if self.requests.len() > 512 || self.commands.len() > 512 {
             self.fault = true;
@@ -915,6 +939,13 @@ impl Codex {
         false
     }
     pub fn prepare_client_text(&mut self, text: &mut tungstenite::Utf8Bytes) -> bool {
+        self.prepare_client_text_from(0, text)
+    }
+    pub fn prepare_client_text_from(
+        &mut self,
+        connection: u64,
+        text: &mut tungstenite::Utf8Bytes,
+    ) -> bool {
         let Ok(message) = protocol::parse(text.as_str()) else {
             self.invalidate();
             return false;
@@ -934,17 +965,20 @@ impl Codex {
                 }
             }
         }
-        self.observe_client_message(&message);
+        self.observe_client_message(connection, &message);
         changed
     }
     pub fn observe_server_text(&mut self, text: &str) {
+        self.observe_server_text_from(0, text);
+    }
+    pub fn observe_server_text_from(&mut self, connection: u64, text: &str) {
         match protocol::parse(text) {
-            Ok(message) => self.observe_server_message(&message),
+            Ok(message) => self.observe_server_message(connection, &message),
             Err(_) => self.invalidate(),
         }
     }
     pub fn state(&self) -> AgentState {
-        if self.fault || self.selections > 0 {
+        if self.fault || self.target_lost || self.selections > 0 {
             return AgentState::Unknown;
         }
         let Some(target) = &self.target else {
@@ -978,10 +1012,16 @@ impl Codex {
         self.target.as_ref()
     }
     pub fn observe_client(&mut self, message: &Value) {
-        self.observe_client_message(&protocol::from_value(message));
+        self.observe_client_from(0, message);
+    }
+    pub fn observe_client_from(&mut self, connection: u64, message: &Value) {
+        self.observe_client_message(connection, &protocol::from_value(message));
     }
     pub fn observe_server(&mut self, message: &Value) {
-        self.observe_server_message(&protocol::from_value(message));
+        self.observe_server_from(0, message);
+    }
+    pub fn observe_server_from(&mut self, connection: u64, message: &Value) {
+        self.observe_server_message(connection, &protocol::from_value(message));
     }
     pub fn resume_args(&self) -> Result<Vec<OsString>> {
         let target = self
@@ -1047,7 +1087,7 @@ mod tests {
         assert_eq!(value["params"]["input"], json!([{"text": "keep"}]));
         assert_eq!(value["params"]["permissions"], "workspace_write");
         assert!(value["params"]["sandbox"].is_null());
-        assert!(adapter.pending.contains_key("7"));
+        assert!(adapter.pending.contains_key(&(0, "7".into())));
         assert_eq!(adapter.selections, 1);
     }
 

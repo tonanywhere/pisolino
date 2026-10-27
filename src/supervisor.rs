@@ -281,6 +281,8 @@ fn run_client(
     let mut shutdown_pending = false;
     let mut last_diagnostics = String::new();
     let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
+    let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
+    let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
     loop {
         timer.update(runtime.state(), runtime.resume_identity(), Instant::now());
         if debug {
@@ -340,36 +342,35 @@ fn run_client(
             let limit = Instant::now() + Duration::from_millis(100);
             deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
         }
-        let mut fds = [descriptor(0, 0); 6];
-        fds[0] = descriptor(
+        fds.clear();
+        fds.push(descriptor(
             0,
             if input.len().saturating_add(wake_input.len()) < QUEUE_LIMIT {
                 libc::POLLIN
             } else {
                 0
             },
-        );
-        fds[1] = descriptor(
+        ));
+        fds.push(descriptor(
             client.master.as_raw_fd(),
             if output.len() < QUEUE_LIMIT {
                 libc::POLLIN
             } else {
                 0
             } | if !input.is_empty() { libc::POLLOUT } else { 0 },
-        );
-        fds[2] = descriptor(1, if !output.is_empty() { libc::POLLOUT } else { 0 });
-        fds[3] = descriptor(signals.read.as_raw_fd(), libc::POLLIN);
-        let runtime_fds = runtime.fds();
-        let fd_count = 4 + runtime_fds.len();
-        for (slot, runtime_fd) in fds[4..fd_count].iter_mut().zip(runtime_fds) {
-            *slot = descriptor(runtime_fd.fd, runtime_fd.events);
+        ));
+        fds.push(descriptor(
+            1,
+            if !output.is_empty() { libc::POLLOUT } else { 0 },
+        ));
+        fds.push(descriptor(signals.read.as_raw_fd(), libc::POLLIN));
+        for runtime_fd in runtime.fds() {
+            fds.push(descriptor(runtime_fd.fd, runtime_fd.events));
         }
-        terminal::poll(&mut fds[..fd_count], milliseconds(deadline))?;
-        let mut runtime_revents = [0i16; 2];
-        for (slot, fd) in runtime_revents.iter_mut().zip(&fds[4..fd_count]) {
-            *slot = fd.revents;
-        }
-        runtime.pump(&runtime_revents[..fd_count - 4])?;
+        terminal::poll(&mut fds, milliseconds(deadline))?;
+        runtime_revents.clear();
+        runtime_revents.extend(fds[4..].iter().map(|fd| fd.revents));
+        runtime.pump(&runtime_revents)?;
         apply_runtime_shutdown_state(
             runtime,
             &mut input,
@@ -430,7 +431,7 @@ fn run_client(
             && runtime.state() == adapter::AgentState::Idle
             && input.is_empty()
             && fds[0].revents == 0
-            && fds[4..fd_count].iter().all(|fd| fd.revents == 0)
+            && fds[4..].iter().all(|fd| fd.revents == 0)
         {
             let _ = runtime.commit_shutdown();
         }
@@ -440,7 +441,7 @@ fn run_client(
             && timer.expired(Instant::now())
             && input.is_empty()
             && fds[0].revents == 0
-            && fds[4..fd_count].iter().all(|fd| fd.revents == 0)
+            && fds[4..].iter().all(|fd| fd.revents == 0)
         {
             match runtime.request_shutdown()? {
                 ShutdownAction::Prepare => {}

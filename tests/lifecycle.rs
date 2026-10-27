@@ -296,3 +296,91 @@ fn exact_resume_wake_does_not_replay_picker_options() {
         ["resume", "exact", "--profile", "custom", "-C", "/tmp"].map(std::ffi::OsString::from)
     );
 }
+
+#[test]
+fn connection_scoped_selections_do_not_collide() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(0, &json!({"id": 1, "method": "thread/start", "params": {}}));
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp/one", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.resume_target().unwrap().session_id, "one");
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.observe_server_from(1, &json!({"id": 1, "result": {"cwd": "/tmp/two", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.resume_target().unwrap().session_id, "two");
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
+fn forgetting_a_connection_drops_its_pending_selection() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.observe_client_from(1, &json!({"id": 2, "method": "thread/start", "params": {}}));
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.forget_connection(1);
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
+fn closing_the_target_connection_invalidates_while_another_remains() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
+    adapter.forget_connection(1);
+    assert_eq!(adapter.state(), AgentState::Idle);
+    adapter.forget_connection(0);
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    assert_eq!(adapter.resume_target().unwrap().session_id, "one");
+}
+
+#[test]
+fn a_confirmed_target_on_another_connection_recovers_lost_target() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.forget_connection(0);
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 2, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(1, &json!({"id": 2, "result": {"cwd": "/tmp", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.resume_target().unwrap().session_id, "two");
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
+fn duplicate_selection_ids_do_not_drift_the_pending_count() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(0, &json!({"id": 1, "method": "thread/start", "params": {}}));
+    adapter.observe_client_from(0, &json!({"id": 1, "method": "thread/start", "params": {}}));
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
+fn forgetting_a_connection_drops_its_running_command() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.observe_server_from(1, &json!({"method": "item/started", "params": {"threadId": "one", "item": {"id": "cmd", "type": "commandExecution"}}}));
+    assert_eq!(adapter.state(), AgentState::Busy);
+    adapter.forget_connection(1);
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
