@@ -90,7 +90,7 @@ an entry in `TRACKED_MODES`.
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
 emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol,
-and `claude-2.1.310` the Claude Code hook payloads and Ctrl-C behavior.
+and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.

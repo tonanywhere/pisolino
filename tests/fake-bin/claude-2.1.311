@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fake Claude Code 2.1.310 TUI: real hooks, argv rules, and Ctrl-C handling."""
+"""Fake Claude Code 2.1.311 TUI: real hooks, argv rules, and Ctrl-C handling."""
 import json
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ record = os.environ.get('FAKE_CLAUDE_RECORD_ARGS')
 if record:
     Path(record).write_text(json.dumps(args))
 if '--version' in args or '-v' in args:
-    print('2.1.310 (Claude Code)')
+    print('2.1.311 (Claude Code)')
     sys.exit(0)
 if '--help' in args or '-h' in args:
     print('Usage: claude [options]')
@@ -48,7 +48,8 @@ while i < len(args):
     elif name == '--session-id' and value is not None:
         session_opt = value
     elif name == '--settings' and value is not None:
-        # Probed on 2.1.310: repeated --settings replace each other; the last wins.
+        # Probed on 2.1.310 and observed on 2.1.311: repeated --settings
+        # replace each other; the last wins.
         settings_arg = value
 
 if session_opt is not None and resume is not None and '--fork-session' not in args:
@@ -189,7 +190,9 @@ try:
                 now = time.monotonic()
                 if c_press is not None and now - c_press <= 0.8:
                     fire('SessionEnd', reason='prompt_input_exit')
-                    sys.exit(0)
+                    # Real 2.1.311 can die with 130 when Ctrl-C reaches it
+                    # before the TUI enables raw mode.
+                    sys.exit(int(os.environ.get('FAKE_CLAUDE_EXIT_CODE', '0')))
                 c_press = now
                 say('Press Ctrl-C again to exit')
             elif byte == ord('P'):
