@@ -38,13 +38,14 @@ parser.add_argument('--minutes', default='.4')
 parser.add_argument('--turn', action='store_true', help='send one minimal verification turn even when resuming')
 options = parser.parse_args()
 # Diagnostics in the PTY corrupt every fullscreen TUI, so they go to a file.
-debug_log = Path(tempfile.mkstemp(prefix='pisolino-live-codex-', suffix='.log')[1])
+fd, debug_name = tempfile.mkstemp(prefix='pisolino-live-codex-', suffix='.log')
+os.close(fd)
+debug_log = Path(debug_name)
 os.environ['PISOLINO_DEBUG'] = str(debug_log)
 args = (('resume', options.resume) if options.resume else ()) + ('--no-alt-screen', '-m', 'gpt-5.6-luna', '-C', options.cwd)
 if not options.resume or options.turn:
     args += ('Reply with exactly OK. Do not inspect files or use tools.',)
 extra = ('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
-session = TerminalSession({**os.environ, 'TERM': 'xterm-256color'}, minutes=options.minutes, extra=extra, agent_args=args)
 marker = b'\x1b[?1049h' if options.shellsaver else b'Codex client closed'
 
 
@@ -61,7 +62,9 @@ def assert_clients_closed():
 
 
 report = {}
+session = None
 try:
+    session = TerminalSession({**os.environ, 'TERM': 'xterm-256color'}, minutes=options.minutes, extra=extra, agent_args=args)
     deadline = time.monotonic() + 65
     while marker not in session.output and time.monotonic() < deadline:
         session.read()
@@ -98,6 +101,8 @@ try:
     target = re.escape(report['session_id'].encode())
     deadline = time.monotonic() + 30
     while not re.search(rb'target=' + target, debug_bytes()[mark:]):
+        if session.process.poll() is not None:
+            raise AssertionError('client exited before the wake target appeared')
         if time.monotonic() >= deadline:
             raise AssertionError('wake did not resume the same session')
         session.read()
@@ -111,5 +116,6 @@ try:
     session.finish()
     print('PASS', json.dumps(report), flush=True)
 finally:
-    session.close()
+    if session is not None:
+        session.close()
     debug_log.unlink(missing_ok=True)
