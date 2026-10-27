@@ -195,8 +195,10 @@ Accepted limits in this version:
 - Background and scheduled work is visible only through the `background_tasks`
   and `session_crons` arrays on `Stop`. A background task that finishes without
   waking the session keeps hibernation blocked until the next `Stop`.
-- Interrupted turns recover through the `idle_prompt` notification. If that
-  notification never arrives, the session stays blocked until the next prompt.
+- An interrupted turn (Esc) fires no hook event in Claude Code 2.1.311, so the
+  session stays `Unknown` and hibernation stays blocked until the next completed
+  turn. The `idle_prompt` notification repeats after a completed turn, not after
+  an interrupt.
 - Compaction is not tracked separately; the transcript-age guard and the
   five-second shutdown timeout are the only protection if the idle timer expires
   during a long compaction.

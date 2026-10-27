@@ -81,7 +81,8 @@ Press any key on the idle screen. The exact session resumes and the wake key is
 consumed.
 
 - Unsent text may be discarded.
-- Ctrl-C on the idle screen exits the supervisor instead of waking.
+- Ctrl-C on the idle screen exits the supervisor instead of waking. This holds
+  on both the static screen and the Shellsaver scene.
 - For OMP, input typed while shutdown is still being prepared cancels only that
   shutdown's queued interrupt. Input after OMP accepts shutdown is kept as the
   wake key.

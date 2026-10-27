@@ -203,10 +203,16 @@ python3 tests/live_claude.py --cwd /already/trusted/directory
 It sends one minimal turn with `--model haiku`, asserts that a non-empty
 transcript exists at the first idle state, waits for hibernation, then wakes the
 exact session and checks the resume hint. `--minutes` (default `.4`) sets the
-idle timer. `--interrupt` verifies recovery through the `idle_prompt`
-notification and `--clear` asserts a new session identity with `completed=false`
-after `/clear`; both stop after their own check, before hibernation and wake.
-Every post-action assertion only accepts diagnostics printed after the action;
-`tests/live_claude.py` always sets `PISOLINO_DEBUG=1`.
+idle timer.
+
+`--interrupt` sends a long prompt, presses Esc, and asserts that the session
+stays `Unknown` with hibernation blocked for 95 seconds: Claude Code 2.1.311
+fires no hook on an interrupt. `--clear` asserts `Unknown` with
+`completed=false` and no identity after `/clear`, then that no later event
+restores saved history. The flags are independent: with both, the test checks
+the interrupt first, completes a fresh turn, and then runs `/clear`. Every
+post-action assertion only accepts diagnostics printed after the action;
+`tests/live_claude.py` writes diagnostics to a temporary file through
+`PISOLINO_DEBUG` and deletes it afterwards.
 
 Observed memory and CPU numbers: [verification/pisolino.md](verification/pisolino.md).
