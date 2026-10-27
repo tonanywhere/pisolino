@@ -6,6 +6,7 @@
 - Codex CLI and shared server shapes covered by the fixtures in
   `tests/fake-bin/`.
 - OMP.
+- Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.310`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
 - The optional Shellsaver needs Zsh and its normal terminal capabilities.
@@ -148,3 +149,56 @@ delivered.
 Accepted limits in this version: foreground `!` commands, foreground Python
 execution, and hidden scheduled work are not complete blockers. Active turns and
 unknown lifecycle state always block hibernation.
+
+## Claude adapter
+
+Claude Code has no server or extension API, so the adapter observes its
+lifecycle through hooks. Each supervised launch injects a hooks document with
+`--settings <inline JSON>`; the user, project, and managed Claude configuration
+are never read or written. Every hook runs the pisolino executable itself,
+which forwards a reduced record (ids, event name, and background-task counts,
+never prompt or tool content) to a private Unix datagram socket owned by the
+supervisor. Shutdown is Ctrl-C sent through the PTY.
+
+Supervised versus direct commands:
+
+- Interactive launches are supervised. `-p/--print`, `--help`, `--version`,
+  `--bg/--background`, `--cloud`, `--remote`, `--teleport`, `--desktop`,
+  `--tmux`, `--init-only`, and `--exec` run directly without a PTY, as do the
+  management subcommands (`agents`, `auth`, `mcp`, `plugin`, `plugins`,
+  `doctor`, `update`, and the rest of Claude's own command list).
+- A subcommand name that appears as an option value, for example
+  `--model agents`, is not mistaken for a command.
+- The original options are replayed on wake. `--worktree/-w`, `--environment`,
+  `--remote-control/--rc`, `--channels`, unknown short flags, and unknown long
+  options with a separate value mark the launch unreplayable: it stays
+  supervised but never hibernates.
+
+Hibernation requires a confirmed idle session with saved history. Two extra
+guards apply:
+
+- The session transcript must exist, be non-empty, and have an mtime at least
+  10 seconds old. Hook payloads alone do not prove the file is flushed, and a
+  missed busy event would otherwise let the idle timer interrupt live work.
+- A `Stop` or `StopFailure` only applies to the turn whose `prompt_id` matches;
+  an event without a prompt id never ends a turn. A `Stop` without a preceding
+  prompt for the same session is therefore not proof of a saved turn. Sessions
+  cleared in the TUI drop the resume target even if a spurious `Stop` follows.
+
+Accepted limits in this version:
+
+- A user-supplied `--settings` replaces the injected document, so such launches
+  are supervised but never hibernate. Repeated `--settings` values do not merge.
+- `--bare`, `--safe-mode`, `disableAllHooks`, and a managed
+  `allowManagedHooksOnly` produce no hook events, so those launches never
+  hibernate. A `--setting-sources` value does not suppress the injected hooks.
+- Background and scheduled work is visible only through the `background_tasks`
+  and `session_crons` arrays on `Stop`. A background task that finishes without
+  waking the session keeps hibernation blocked until the next `Stop`.
+- Interrupted turns recover through the `idle_prompt` notification. If that
+  notification never arrives, the session stays blocked until the next prompt.
+- Compaction is not tracked separately; the transcript-age guard and the
+  five-second shutdown timeout are the only protection if the idle timer expires
+  during a long compaction.
+- A shutdown that times out is reported as a failure, and the transcript remains
+  resumable by hand.

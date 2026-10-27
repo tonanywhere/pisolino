@@ -12,8 +12,12 @@ codex
 omp
 ```
 
-Both wrappers preserve the agent's normal interactive TUI and accept its normal
-arguments.
+```zsh
+claude
+```
+
+All three wrappers preserve the agent's normal interactive TUI and accept its
+normal arguments.
 
 ## Resume a saved conversation
 
@@ -45,8 +49,18 @@ omp --resume SESSION_ID
 omp -r SESSION_ID
 ```
 
+Claude:
+
+```zsh
+claude --resume
+```
+
+```zsh
+claude --resume SESSION_ID
+```
+
 Bare `codex resume` stays supervised through Codex's picker until you select a
-saved session. A `/resume` switch inside either TUI also stays supervised;
+saved session. A `/resume` switch inside any TUI also stays supervised;
 hibernation and wake then target the newly selected exact session ID.
 
 ## Before hibernation can happen
@@ -72,11 +86,11 @@ consumed.
   shutdown's queued interrupt. Input after OMP accepts shutdown is kept as the
   wake key.
 
-## Read the OMP resume hint
+## Read the resume hint
 
-After a normal exit with a confirmed saved session, OMP prints one shell-quoted
-`omp --resume ...` command after terminal restoration. Empty or unconfirmed
-sessions print no hint.
+After a normal exit with a confirmed saved session, OMP and Claude print one
+shell-quoted `omp --resume ...` or `claude --resume ...` command after terminal
+restoration. Empty or unconfirmed sessions print no hint.
 
 Ctrl-C from the idle screen replaces the wake message with that same final
 command.

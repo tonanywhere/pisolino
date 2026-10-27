@@ -22,8 +22,8 @@ the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
 not require a version increase against any other branch.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
-release build, Zsh checks, and the fake Codex PTY tests. It stops at the first
-failure and never runs live Codex tests.
+release build, Zsh checks, and the fake agent PTY tests. It stops at the first
+failure and never runs live Codex or Claude tests.
 
 ## Test a worktree in this shell
 
@@ -33,7 +33,8 @@ source scripts/prepare-shell.zsh
 ```
 
 The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
-`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex` and `omp` wrappers.
+`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, and
+`claude` wrappers.
 It launches no agent and changes no global configuration.
 
 Launch an agent yourself when ready. An eligible saved session must be idle

@@ -1,7 +1,7 @@
 # Configuration
 
 Settings apply when a supervised session starts. Nothing edits your shell or
-Codex/OMP configuration.
+agent configuration.
 
 ## Settings
 
