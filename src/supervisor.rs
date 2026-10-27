@@ -314,10 +314,10 @@ fn run_client(
                     terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
                 }
             }
-            if shutdown_requested && !status.success() {
+            if shutdown_requested && !status.success() && !runtime.accepts_interrupt_exit(&status) {
                 return Err(format!("{label} exit failed: {status}").into());
             }
-            if !status.success() {
+            if !status.success() && !runtime.accepts_interrupt_exit(&status) {
                 return Err(format!("{label} client failed: {status}").into());
             }
             return Ok((shutdown_requested, wake_input));
