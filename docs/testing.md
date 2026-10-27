@@ -89,7 +89,8 @@ an entry in `TRACKED_MODES`.
 ## Fake agent fixtures
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
-emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol.
+emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol,
+and `claude-2.1.310` the Claude Code hook payloads and Ctrl-C behavior.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
@@ -98,7 +99,8 @@ entry is a suite error before any test runs.
 
 The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
-under the bare names `codex` and `omp`, then prepends that directory to `PATH`.
+under the bare names `codex`, `omp`, and `claude`, then prepends that directory
+to `PATH`.
 `latest` is derived, never checked in, so it cannot go stale. Staged copies
 still import the shared helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.
@@ -186,5 +188,24 @@ Options:
 | `--minutes .05` | Use a three-second idle timer for a saved-session test. |
 
 `PISOLINO_DEBUG=1` enables the same diagnostics for a manual helper run.
+
+## Live Claude test
+
+**STOP: this creates a real Claude Code conversation and sends model requests.**
+It is never part of `scripts/verify.sh` and does not answer Claude's own trust
+prompt.
+
+```zsh
+python3 tests/live_claude.py --cwd /already/trusted/directory
+```
+
+It sends one minimal turn with `--model haiku`, asserts that a non-empty
+transcript exists at the first idle state, waits for hibernation, then wakes the
+exact session and checks the resume hint. `--minutes` (default `.4`) sets the
+idle timer. `--interrupt` verifies recovery through the `idle_prompt`
+notification and `--clear` asserts a new session identity with `completed=false`
+after `/clear`; both stop after their own check, before hibernation and wake.
+Every post-action assertion only accepts diagnostics printed after the action;
+`tests/live_claude.py` always sets `PISOLINO_DEBUG=1`.
 
 Observed memory and CPU numbers: [verification/pisolino.md](verification/pisolino.md).
