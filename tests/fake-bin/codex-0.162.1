@@ -236,7 +236,8 @@ try:
                         raise AssertionError('picker closed during initialize')
                     if opcode in (9, 10):
                         continue
-                    if json.loads(payload).get('id') != 1:
+                    message = json.loads(payload)
+                    if message.get('id') != 1 or 'result' not in message or 'error' in message:
                         raise AssertionError('unexpected picker initialize response')
                     break
                 ws.send(picker_stream, {'method': 'initialized'}, masked=True)

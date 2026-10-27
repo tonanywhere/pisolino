@@ -393,6 +393,27 @@ fn forgetting_a_connection_drops_its_auxiliary_thread_state() {
 }
 
 #[test]
+fn closing_an_observer_connection_keeps_the_live_target_state() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.observe_server_from(
+        1,
+        &json!({"method": "thread/status/changed", "params": {"threadId": "one", "status": {"type": "idle"}}}),
+    );
+    adapter.forget_connection(1);
+    assert_eq!(adapter.state(), AgentState::Idle);
+    adapter.observe_server_from(
+        0,
+        &json!({"method": "turn/started", "params": {"threadId": "one"}}),
+    );
+    assert_eq!(adapter.state(), AgentState::Busy);
+}
+
+#[test]
 fn target_lost_blocks_hibernation_after_state_relearned() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(

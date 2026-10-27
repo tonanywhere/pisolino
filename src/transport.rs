@@ -69,7 +69,9 @@ impl Endpoint {
         match bridge(downstream, upstream, downstream_timeout, upstream_timeout) {
             Ok(proxy) => Ok(Some(proxy)),
             Err(error) if tolerate_failure => {
-                eprintln!("\r\npisolino: dropped Codex connection handshake: {error}");
+                if std::env::var_os("PISOLINO_DEBUG").is_some() {
+                    eprintln!("\r\npisolino debug: dropped Codex connection handshake: {error}");
+                }
                 Ok(None)
             }
             Err(error) => Err(error),
@@ -96,6 +98,8 @@ fn bridge(
     // sockets down at one total deadline; the clones keep the fds alive until
     // the watchdog exits.
     let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watchdog_flag = timed_out.clone();
     let watch_downstream = downstream.try_clone()?;
     let watch_server = server.try_clone()?;
     let watchdog = std::thread::spawn(move || {
@@ -103,6 +107,7 @@ fn bridge(
             .recv_timeout(downstream_timeout + upstream_timeout)
             .is_err()
         {
+            watchdog_flag.store(true, std::sync::atomic::Ordering::SeqCst);
             let _ = watch_downstream.shutdown(std::net::Shutdown::Both);
             let _ = watch_server.shutdown(std::net::Shutdown::Both);
         }
@@ -150,6 +155,9 @@ fn bridge(
     })();
     let _ = done_tx.send(());
     let _ = watchdog.join();
+    if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("Codex handshake deadline exceeded".into());
+    }
     result
 }
 

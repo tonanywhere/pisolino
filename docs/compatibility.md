@@ -52,7 +52,10 @@ confirms a target.
 
 Observed state is rebuilt only when a new connection arrives with no other
 connection active. Only a failure to establish or service the sole connection
-ends the session; failures on additional connections are dropped.
+ends the session; failures on additional connections are dropped. Additional
+connections are accepted one per pump. A stalled additional handshake is
+time-bounded and dropped, and can delay terminal I/O for that bound. If every
+connection fails in the same pump, the session also ends.
 
 ## Codex transport and configuration
 

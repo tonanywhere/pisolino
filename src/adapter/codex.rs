@@ -662,9 +662,20 @@ impl Codex {
             }
             self.target_lost = true;
         }
-        self.states
-            .retain(|id, _| self.state_owners.get(id) != Some(&connection));
-        self.state_owners.retain(|_, owner| *owner != connection);
+        self.states.retain(|id, _| {
+            self.target
+                .as_ref()
+                .map(|target| target.session_id.as_str())
+                == Some(id.as_str())
+                || self.state_owners.get(id) != Some(&connection)
+        });
+        self.state_owners.retain(|id, owner| {
+            self.target
+                .as_ref()
+                .map(|target| target.session_id.as_str())
+                == Some(id.as_str())
+                || *owner != connection
+        });
     }
     pub fn diagnostics(&self) -> String {
         let target = self
@@ -691,7 +702,7 @@ impl Codex {
         self.states.contains_key(id)
     }
     fn set_state(&mut self, connection: u64, id: &str, state: AgentState) -> bool {
-        if self.states.len() >= 512 {
+        if self.states.len() >= 512 && !self.states.contains_key(id) {
             self.fault = true;
             return false;
         }

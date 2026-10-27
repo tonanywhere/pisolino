@@ -676,6 +676,8 @@ mod tests {
         );
 
         let barrier = Arc::new(Barrier::new(3));
+        let (written_a_tx, written_a_rx) = mpsc::channel();
+        let (written_b_tx, written_b_rx) = mpsc::channel();
         let (release_a_tx, release_a_rx) = mpsc::channel();
         let (release_b_tx, release_b_rx) = mpsc::channel();
         let client_a = {
@@ -686,6 +688,7 @@ mod tests {
                 let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
                 barrier.wait();
                 socket.get_mut().write_all(&[0x81, 0x01, b'a']).unwrap();
+                written_a_tx.send(()).unwrap();
                 release_a_rx.recv().unwrap();
             })
         };
@@ -697,21 +700,18 @@ mod tests {
                 let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
                 barrier.wait();
                 socket.get_mut().write_all(&[0x81, 0x01, b'b']).unwrap();
+                written_b_tx.send(()).unwrap();
                 release_b_rx.recv().unwrap();
             })
         };
         drive(&mut runtime, |runtime| runtime.fds().len() == 5);
         barrier.wait();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut failure = None;
-        while failure.is_none() && Instant::now() < deadline {
-            let mut revents = vec![0; runtime.fds().len()];
-            revents[0] = libc::POLLIN;
-            failure = runtime.pump(&revents).err();
-            thread::sleep(Duration::from_millis(1));
-        }
+        written_a_rx.recv().unwrap();
+        written_b_rx.recv().unwrap();
+        let mut revents = vec![0; runtime.fds().len()];
+        revents[0] = libc::POLLIN;
         assert!(
-            failure.is_some(),
+            runtime.pump(&revents).is_err(),
             "two connection failures in one pump must be fatal"
         );
         release_a_tx.send(()).unwrap();
