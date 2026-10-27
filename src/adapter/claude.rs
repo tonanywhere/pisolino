@@ -426,6 +426,12 @@ impl ClaudeRuntime {
         Ok(())
     }
 
+    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+        // A user's Ctrl-C can reach Claude before its TUI enables raw mode and
+        // kill it with the conventional interrupt code; that is still a clean exit.
+        status.code() == Some(130)
+    }
+
     pub fn shutdown_started(&self) -> bool {
         self.shutdown_started.is_some()
     }
@@ -1446,6 +1452,16 @@ mod tests {
         let (mut orphan, _peer) = test_runtime(false);
         assert!(orphan.resume_args().is_err());
         assert_eq!(orphan.request_shutdown().unwrap(), ShutdownAction::Noop);
+    }
+
+    #[test]
+    fn interrupt_exit_accepts_only_the_conventional_ctrl_c_code() {
+        use std::os::unix::process::ExitStatusExt;
+        let (runtime, _peer) = test_runtime(true);
+        assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
     }
 
     #[test]

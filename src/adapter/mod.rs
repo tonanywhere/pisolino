@@ -168,6 +168,13 @@ impl AgentRuntime {
             Self::Omp(runtime) => runtime.shutdown_revoked(),
         }
     }
+    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+        match self {
+            Self::Claude(runtime) => runtime.accepts_interrupt_exit(status),
+            Self::Codex(_) => false,
+            Self::Omp(_) => false,
+        }
+    }
     pub fn set_child_pid(&mut self, pid: u32) {
         if let Self::Omp(runtime) = self {
             runtime.set_child_pid(pid);
