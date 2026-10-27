@@ -118,7 +118,7 @@ if picker:
     while True:
         readable, _, _ = select.select([0, stream], [], [])
         if stream in readable:
-            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            opcode, payload = receive_frame(stream)
             if opcode == 8:
                 sys.exit(1)
             continue
@@ -134,7 +134,7 @@ if picker:
             stream.close()
             stream = ws.connect(path)
             ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-            ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            receive_frame(stream)
             ws.send(stream, {'method': 'initialized'}, masked=True)
             send_thread_request(target)
             break
@@ -143,7 +143,7 @@ catalog_count = 0
 command_seen = not EXPECT_COMMAND
 response_seen = False
 while True:
-    opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+    opcode, payload = receive_frame(stream)
     if opcode in (9, 10):
         continue
     message = json.loads(payload)
@@ -200,7 +200,7 @@ try:
     while True:
         readable, _, _ = select.select([0, stream], [], [])
         if stream in readable:
-            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            opcode, payload = receive_frame(stream)
             if opcode == 8:
                 break
             if opcode in (9, 10):
@@ -255,7 +255,10 @@ try:
                         raise AssertionError('picker closed during thread/list')
                     if opcode in (9, 10):
                         continue
-                    if json.loads(payload).get('id') == 'picker-list':
+                    message = json.loads(payload)
+                    if message.get('id') == 'picker-list':
+                        if 'result' not in message or 'error' in message:
+                            raise AssertionError('unexpected picker thread/list response')
                         break
                 target = 'fixture-concurrent'
                 ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)

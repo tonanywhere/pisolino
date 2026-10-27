@@ -1,6 +1,6 @@
 use super::{codex::Codex, AgentState, PollFd, ResumeTarget, ShutdownAction};
 use crate::{
-    transport::{Endpoint, Proxy},
+    transport::{Accepted, Endpoint, Proxy},
     Result,
 };
 use std::{
@@ -138,10 +138,9 @@ impl CodexRuntime {
         }
         // Codex opens a second connection for the in-TUI resume picker while
         // the main session stays connected.
-        if revents
-            .first()
-            .is_some_and(|events| events & (libc::POLLIN | libc::POLLHUP) != 0)
-        {
+        if revents.first().is_some_and(|events| {
+            events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+        }) {
             let reset = self.proxies.is_empty();
             let (downstream_timeout, upstream_timeout) = if reset {
                 (HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
@@ -150,19 +149,25 @@ impl CodexRuntime {
             };
             // Accept one connection per pump so a stalled handshake cannot
             // delay every queued connection; the listener stays readable.
-            if let Some(proxy) = self.endpoint.accept(
+            match self.endpoint.accept(
                 &self.upstream,
                 downstream_timeout,
                 upstream_timeout,
                 !reset,
             )? {
-                if reset {
-                    self.adapter = self.adapter.reset_connection();
+                Accepted::Proxy(proxy) => {
+                    if reset {
+                        self.adapter = self.adapter.reset_connection();
+                    }
+                    let id = self.next_connection;
+                    self.next_connection += 1;
+                    self.proxies.push(Connection { id, proxy });
+                    self.disconnected_at = None;
                 }
-                let id = self.next_connection;
-                self.next_connection += 1;
-                self.proxies.push(Connection { id, proxy });
-                self.disconnected_at = None;
+                Accepted::Dropped => {
+                    self.dropped = self.dropped.saturating_add(1);
+                }
+                Accepted::Idle => {}
             }
         }
         self.refresh_fds();
@@ -471,6 +476,7 @@ mod tests {
         assert!(picker.join().unwrap(), "picker handshake should fail");
         assert_eq!(runtime.fds().len(), 3);
         assert_eq!(runtime.resume_target().unwrap().session_id, "one");
+        assert!(runtime.diagnostics().contains("dropped=1"));
 
         close_main_tx.send(()).unwrap();
         drive(&mut runtime, |runtime| runtime.disconnected());

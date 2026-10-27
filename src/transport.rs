@@ -11,7 +11,7 @@ use std::{
         unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 use tungstenite::{
@@ -33,6 +33,13 @@ pub struct Endpoint {
     pub listener: UnixListener,
 }
 
+#[allow(clippy::large_enum_variant)]
+pub enum Accepted {
+    Proxy(Proxy),
+    Idle,
+    Dropped,
+}
+
 impl Endpoint {
     pub fn new() -> Result<Self> {
         let directory = tempfile::Builder::new().prefix("pisolino-").tempdir()?;
@@ -51,7 +58,7 @@ impl Endpoint {
         downstream_timeout: Duration,
         upstream_timeout: Duration,
         tolerate_failure: bool,
-    ) -> Result<Option<Proxy>> {
+    ) -> Result<Accepted> {
         let downstream = match self.listener.accept() {
             Ok((stream, _)) => stream,
             Err(error)
@@ -60,19 +67,19 @@ impl Endpoint {
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                return Ok(None)
+                return Ok(Accepted::Idle)
             }
             Err(error) => return Err(error.into()),
         };
         // The queued connection is consumed even when the handshake fails, so
         // dropping it cannot leave the listener readable.
         match bridge(downstream, upstream, downstream_timeout, upstream_timeout) {
-            Ok(proxy) => Ok(Some(proxy)),
+            Ok(proxy) => Ok(Accepted::Proxy(proxy)),
             Err(error) if tolerate_failure => {
                 if std::env::var_os("PISOLINO_DEBUG").is_some() {
                     eprintln!("\r\npisolino debug: dropped Codex connection handshake: {error}");
                 }
-                Ok(None)
+                Ok(Accepted::Dropped)
             }
             Err(error) => Err(error),
         }
@@ -81,7 +88,8 @@ impl Endpoint {
 
 fn connect_upstream(upstream: &Path, timeout: Duration) -> io::Result<UnixStream> {
     // A stalled connect cannot be interrupted from this thread, so run it on a
-    // helper and bound the wait. The helper exits when connect returns.
+    // helper and bound the wait. The helper stays blocked until the server
+    // answers, then exits.
     let (sender, receiver) = std::sync::mpsc::channel();
     let path = upstream.to_path_buf();
     std::thread::spawn(move || {
@@ -102,8 +110,12 @@ fn bridge(
     downstream_timeout: Duration,
     upstream_timeout: Duration,
 ) -> Result<Proxy> {
+    let deadline = Instant::now() + downstream_timeout + upstream_timeout;
+    let connect_timeout = deadline
+        .saturating_duration_since(Instant::now())
+        .min(upstream_timeout);
     let server = BoundedStream::new_with_peek(
-        InterruptSafe(connect_upstream(upstream, upstream_timeout)?),
+        InterruptSafe(connect_upstream(upstream, connect_timeout)?),
         peek_unix_stream,
     );
     let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);
@@ -114,16 +126,17 @@ fn bridge(
     // A trickling peer can stretch per-read timeouts indefinitely. Shut both
     // sockets down at one total deadline; the clones keep the fds alive until
     // the watchdog exits.
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err("Codex handshake deadline exceeded".into());
+    }
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watchdog_flag = timed_out.clone();
     let watch_downstream = downstream.try_clone()?;
     let watch_server = server.try_clone()?;
     let watchdog = std::thread::spawn(move || {
-        if done_rx
-            .recv_timeout(downstream_timeout + upstream_timeout)
-            .is_err()
-        {
+        if done_rx.recv_timeout(remaining).is_err() {
             watchdog_flag.store(true, std::sync::atomic::Ordering::SeqCst);
             let _ = watch_downstream.shutdown(std::net::Shutdown::Both);
             let _ = watch_server.shutdown(std::net::Shutdown::Both);
@@ -538,7 +551,7 @@ fn disconnected(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::Endpoint;
+    use super::{Accepted, Endpoint, Proxy};
     use std::{
         io::Write,
         os::unix::net::{UnixListener, UnixStream},
@@ -548,6 +561,21 @@ mod tests {
     };
     use tempfile::tempdir;
     use tungstenite::Message;
+
+    fn accepted(endpoint: &Endpoint, upstream: &std::path::Path) -> Proxy {
+        match endpoint
+            .accept(
+                upstream,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                false,
+            )
+            .unwrap()
+        {
+            Accepted::Proxy(proxy) => proxy,
+            _ => panic!("expected a proxy"),
+        }
+    }
 
     fn frame(fin: bool, opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
         let mut frame = Vec::with_capacity(payload.len() + 14);
@@ -637,15 +665,7 @@ mod tests {
             }
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint
-            .accept(
-                &upstream_path,
-                Duration::from_secs(2),
-                Duration::from_secs(2),
-                false,
-            )
-            .unwrap()
-            .unwrap();
+        let mut proxy = accepted(&endpoint, &upstream_path);
         client_ready_rx.recv().unwrap();
 
         let mut messages = Vec::new();
@@ -738,15 +758,7 @@ mod tests {
             }
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint
-            .accept(
-                &upstream_path,
-                Duration::from_secs(2),
-                Duration::from_secs(2),
-                false,
-            )
-            .unwrap()
-            .unwrap();
+        let mut proxy = accepted(&endpoint, &upstream_path);
         client_ready_rx.recv().unwrap();
 
         let mut ping_seen = false;
@@ -838,15 +850,7 @@ mod tests {
             messages_tx.send(messages).unwrap();
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint
-            .accept(
-                &upstream_path,
-                Duration::from_secs(2),
-                Duration::from_secs(2),
-                false,
-            )
-            .unwrap()
-            .unwrap();
+        let mut proxy = accepted(&endpoint, &upstream_path);
         client_ready_rx.recv().unwrap();
 
         let mut send_large = Some(send_large_tx);
@@ -953,15 +957,7 @@ mod tests {
             messages_tx.send((messages, saw_pong)).unwrap();
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint
-            .accept(
-                &upstream_path,
-                Duration::from_secs(2),
-                Duration::from_secs(2),
-                false,
-            )
-            .unwrap()
-            .unwrap();
+        let mut proxy = accepted(&endpoint, &upstream_path);
         client_ready_rx.recv().unwrap();
 
         let mut saw_pending = false;
@@ -1089,15 +1085,7 @@ mod tests {
                 }
             });
             client_connected_rx.recv().unwrap();
-            let mut proxy = endpoint
-                .accept(
-                    &upstream_path,
-                    Duration::from_secs(2),
-                    Duration::from_secs(2),
-                    false,
-                )
-                .unwrap()
-                .unwrap();
+            let mut proxy = accepted(&endpoint, &upstream_path);
             client_ready_rx.recv().unwrap();
 
             let mut forwarded_application = 0;

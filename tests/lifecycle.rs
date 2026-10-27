@@ -393,6 +393,30 @@ fn forgetting_a_connection_drops_its_auxiliary_thread_state() {
 }
 
 #[test]
+fn lost_target_state_is_pruned_by_its_observer() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.forget_connection(0);
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 2, "method": "thread/start", "params": {"ephemeral": true, "threadSource": "subagent"}}),
+    );
+    adapter.observe_server_from(1, &json!({"id": 2, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "active"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.forget_connection(1);
+    adapter.observe_client_from(
+        2,
+        &json!({"id": 3, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(2, &json!({"id": 3, "result": {"cwd": "/tmp", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
+}
+
+#[test]
 fn stale_side_thread_state_is_pruned_with_its_owner() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(
