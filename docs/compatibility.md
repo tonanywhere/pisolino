@@ -6,7 +6,7 @@
 - Codex CLI and shared server shapes covered by the fixtures in
   `tests/fake-bin/`.
 - OMP.
-- Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.310`.
+- Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
 - The optional Shellsaver needs Zsh and its normal terminal capabilities.

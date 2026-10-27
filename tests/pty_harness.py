@@ -419,10 +419,10 @@ class FixtureTests(unittest.TestCase):
 
     def test_discover_orders_shapes_numerically(self):
         directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                     'claude-2.1.310'])
+                                     'claude-2.1.311'])
         self.assertEqual(fixtures.discover(directory),
                          {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1'],
-                          'claude': ['2.1.310']})
+                          'claude': ['2.1.311']})
 
     def test_discover_rejects_bare_names_and_missing_agents(self):
         bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
@@ -440,13 +440,13 @@ class FixtureTests(unittest.TestCase):
 
     def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
         source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                  'claude-2.1.310'])
-        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.310'):
+                                  'claude-2.1.311'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.311'):
             (source / name).chmod(0o755)
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
             for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1'),
-                                 ('claude', '2.1.310')):
+                                 ('claude', '2.1.311')):
                 staged = bin_dir / agent
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
@@ -1322,7 +1322,7 @@ class LifecycleTests(unittest.TestCase):
     def test_claude_passthrough_preserves_argv_exit_code_and_streams(self):
         # C7/A6: once any bypass path is taken, pisolino must not touch the run.
         cases = [
-            (('--version',), 0, b'2.1.310 (Claude Code)\n'),
+            (('--version',), 0, b'2.1.311 (Claude Code)\n'),
             (('-p', 'hello'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
             (('mcp', 'list'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
             (('--model', 'sonnet'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
