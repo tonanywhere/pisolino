@@ -183,6 +183,9 @@ try:
             break
         for byte in chunk:
             if byte == 0x03:
+                # Stamina mode: a blocked real Claude never exits either.
+                if os.environ.get('FAKE_CLAUDE_IGNORE_EXIT') == '1':
+                    continue
                 now = time.monotonic()
                 if c_press is not None and now - c_press <= 0.8:
                     fire('SessionEnd', reason='prompt_input_exit')
