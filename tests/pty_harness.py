@@ -1430,6 +1430,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
         self.assertIn(b'pisolino debug: Claude state=', session.process.stderr.read())
+        self.assertNotIn(b'pisolino debug:', session.output)
 
     def test_claude_exit_130_after_double_ctrl_c_is_a_clean_user_exit(self):
         # A real client can die with 130 when Ctrl-C reaches it before its TUI
@@ -1455,6 +1456,21 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'Claude client closed')
         session.send(b'\x03')
         session.finish()
+
+    def test_claude_exit_130_long_after_ctrl_c_is_a_client_failure(self):
+        # A single Ctrl-C stops being an excuse once the window passes.
+        self.env['FAKE_CLAUDE_EXIT_AFTER'] = '2.5'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        session.wait(b'Press Ctrl-C again to exit')
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'Claude client failed: exit status: 130', session.output)
+        self.assertNotIn(b'Resume this session with', session.output)
 
     def test_claude_unexplained_exit_130_is_a_client_failure(self):
         # No Ctrl-C was forwarded and no shutdown was requested.
