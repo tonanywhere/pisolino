@@ -148,7 +148,8 @@ class Daemon:
 
 
 class TerminalSession:
-    def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
+    def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex',
+                 stderr=None):
         self.agent = agent
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ,
@@ -162,7 +163,9 @@ class TerminalSession:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
         self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
                                          '--shellsaver', 'false', *extra, '--', agent, *agent_args],
-                                        stdin=slave, stdout=slave, stderr=slave, env=env)
+                                        stdin=slave, stdout=slave,
+                                        stderr=slave if stderr is None else stderr,
+                                        env=env)
         self.output = bytearray()
         self.offset = 0
 
@@ -223,6 +226,8 @@ class TerminalSession:
                 self.process.wait(timeout=8)
         os.close(self.master)
         os.close(self.slave)
+        if self.process.stderr is not None:
+            self.process.stderr.close()
 
 
 def cpu_ticks(process):
@@ -524,8 +529,10 @@ class LifecycleTests(unittest.TestCase):
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
                     'FAKE_CLAUDE_DIR': str(root / 'claude'),
                     **fixtures.launch_env(root / 'fixtures')}
-        for key in ('PISOLINO_DEBUG', 'FAKE_CLAUDE_EXIT_CODE', 'FAKE_CLAUDE_CRASH_130'):
-            self.env.pop(key, None)
+        for key in [key for key in self.env
+                    if (key.startswith('FAKE_CLAUDE_') and key != 'FAKE_CLAUDE_DIR')
+                    or key == 'PISOLINO_DEBUG']:
+            self.env.pop(key)
         self.sessions = []
 
     def session(self, **kwargs):
@@ -1410,6 +1417,19 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'CLAUDE_DONE')
         self.claude_exit(session)
         self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_debug_flag_prints_to_a_redirected_stderr(self):
+        session = TerminalSession({**self.env, 'PISOLINO_DEBUG': '1'}, minutes='0',
+                                  agent='claude', stderr=subprocess.PIPE)
+        self.sessions.append(session)
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertIn(b'pisolino debug: Claude state=', session.process.stderr.read())
 
     def test_claude_exit_130_after_double_ctrl_c_is_a_clean_user_exit(self):
         # A real client can die with 130 when Ctrl-C reaches it before its TUI
