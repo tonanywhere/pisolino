@@ -232,14 +232,19 @@ try:
                 ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
                 while True:
                     opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode == 8:
+                        raise AssertionError('picker closed during initialize')
                     if opcode in (9, 10):
                         continue
-                    assert json.loads(payload).get('id') == 1
+                    if json.loads(payload).get('id') != 1:
+                        raise AssertionError('unexpected picker initialize response')
                     break
                 ws.send(picker_stream, {'method': 'initialized'}, masked=True)
                 ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
                 while True:
                     opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode == 8:
+                        raise AssertionError('picker closed during thread/list')
                     if opcode in (9, 10):
                         continue
                     if json.loads(payload).get('id') == 'picker-list':
@@ -248,6 +253,8 @@ try:
                 ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
                 while True:
                     opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    if opcode == 8:
+                        raise AssertionError('main connection closed during resume')
                     if opcode in (9, 10):
                         continue
                     if json.loads(payload).get('id') == 6:

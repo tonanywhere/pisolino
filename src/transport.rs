@@ -45,7 +45,7 @@ impl Endpoint {
             listener,
         })
     }
-    pub fn accept(&self, upstream: &Path) -> Result<Option<Proxy>> {
+    pub fn accept(&self, upstream: &Path, handshake_timeout: Duration) -> Result<Option<Proxy>> {
         let downstream = match self.listener.accept() {
             Ok((stream, _)) => stream,
             Err(error)
@@ -58,55 +58,69 @@ impl Endpoint {
             }
             Err(error) => return Err(error.into()),
         };
-        let server = BoundedStream::new_with_peek(
-            InterruptSafe(retry(|| UnixStream::connect(upstream))?),
-            peek_unix_stream,
-        );
-        let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);
-        for stream in [&downstream, &server] {
-            stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-            stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-        }
-        let config = WebSocketConfig::default()
-            .read_buffer_size(4 * 1024)
-            .max_message_size(Some(BUFFER_LIMIT))
-            .max_frame_size(Some(BUFFER_LIMIT))
-            .write_buffer_size(0)
-            .max_write_buffer_size(BUFFER_LIMIT + 65536);
-        let (mut upstream, response) =
-            tungstenite::client::client_with_config("ws://localhost/rpc", server, Some(config))?;
-        let mut downstream = tungstenite::accept_hdr_with_config(
-            downstream,
-            move |_: &tungstenite::handshake::server::Request,
-                  mut reply: tungstenite::handshake::server::Response| {
-                // Preserve Codex's advertised frame cap across the local bridge.
-                let key = "x-codex-websocket-max-unfragmented-message-bytes";
-                if let Some(value) = response.headers().get(key) {
-                    reply.headers_mut().insert(key, value.clone());
+        // The queued connection is consumed even when the handshake fails, so
+        // dropping it cannot leave the listener readable.
+        match bridge(downstream, upstream, handshake_timeout) {
+            Ok(proxy) => Ok(Some(proxy)),
+            Err(error) => {
+                if std::env::var_os("PISOLINO_DEBUG").is_some() {
+                    eprintln!("\r\npisolino debug: dropped Codex handshake: {error}");
                 }
-                Ok(reply)
-            },
-            Some(config),
-        )?;
-        for socket in [&downstream, &upstream] {
-            socket.get_ref().set_read_timeout(None)?;
-            socket.get_ref().set_write_timeout(None)?;
-            socket.get_ref().set_nonblocking(true)?;
+                Ok(None)
+            }
         }
-        downstream.get_mut().begin_frames();
-        upstream.get_mut().begin_frames();
-        Ok(Some(Proxy {
-            downstream: SocketSlot::new(downstream, Role::Server),
-            upstream: SocketSlot::new(upstream, Role::Client),
-            downstream_closed: false,
-            upstream_closed: false,
-            downstream_pending: false,
-            upstream_pending: false,
-            downstream_read_uncertain: false,
-            upstream_read_uncertain: false,
-            trim_pending: false,
-        }))
     }
+}
+
+fn bridge(downstream: UnixStream, upstream: &Path, handshake_timeout: Duration) -> Result<Proxy> {
+    let server = BoundedStream::new_with_peek(
+        InterruptSafe(retry(|| UnixStream::connect(upstream))?),
+        peek_unix_stream,
+    );
+    let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);
+    for stream in [&downstream, &server] {
+        stream.set_read_timeout(Some(handshake_timeout))?;
+        stream.set_write_timeout(Some(handshake_timeout))?;
+    }
+    let config = WebSocketConfig::default()
+        .read_buffer_size(4 * 1024)
+        .max_message_size(Some(BUFFER_LIMIT))
+        .max_frame_size(Some(BUFFER_LIMIT))
+        .write_buffer_size(0)
+        .max_write_buffer_size(BUFFER_LIMIT + 65536);
+    let (mut upstream, response) =
+        tungstenite::client::client_with_config("ws://localhost/rpc", server, Some(config))?;
+    let mut downstream = tungstenite::accept_hdr_with_config(
+        downstream,
+        move |_: &tungstenite::handshake::server::Request,
+              mut reply: tungstenite::handshake::server::Response| {
+            // Preserve Codex's advertised frame cap across the local bridge.
+            let key = "x-codex-websocket-max-unfragmented-message-bytes";
+            if let Some(value) = response.headers().get(key) {
+                reply.headers_mut().insert(key, value.clone());
+            }
+            Ok(reply)
+        },
+        Some(config),
+    )?;
+    for socket in [&downstream, &upstream] {
+        socket.get_ref().set_read_timeout(None)?;
+        socket.get_ref().set_write_timeout(None)?;
+        socket.get_ref().set_nonblocking(true)?;
+    }
+    downstream.get_mut().begin_frames();
+    upstream.get_mut().begin_frames();
+    Ok(Proxy {
+        downstream: SocketSlot::new(downstream, Role::Server),
+        upstream: SocketSlot::new(upstream, Role::Client),
+        downstream_closed: false,
+        upstream_closed: false,
+        downstream_pending: false,
+        upstream_pending: false,
+        downstream_read_uncertain: false,
+        upstream_read_uncertain: false,
+        trim_pending: false,
+    })
 }
 
 struct SocketSlot {
@@ -568,7 +582,10 @@ mod tests {
             }
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint.accept(&upstream_path).unwrap().unwrap();
+        let mut proxy = endpoint
+            .accept(&upstream_path, Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
         client_ready_rx.recv().unwrap();
 
         let mut messages = Vec::new();
@@ -661,7 +678,10 @@ mod tests {
             }
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint.accept(&upstream_path).unwrap().unwrap();
+        let mut proxy = endpoint
+            .accept(&upstream_path, Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
         client_ready_rx.recv().unwrap();
 
         let mut ping_seen = false;
@@ -753,7 +773,10 @@ mod tests {
             messages_tx.send(messages).unwrap();
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint.accept(&upstream_path).unwrap().unwrap();
+        let mut proxy = endpoint
+            .accept(&upstream_path, Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
         client_ready_rx.recv().unwrap();
 
         let mut send_large = Some(send_large_tx);
@@ -860,7 +883,10 @@ mod tests {
             messages_tx.send((messages, saw_pong)).unwrap();
         });
         client_connected_rx.recv().unwrap();
-        let mut proxy = endpoint.accept(&upstream_path).unwrap().unwrap();
+        let mut proxy = endpoint
+            .accept(&upstream_path, Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
         client_ready_rx.recv().unwrap();
 
         let mut saw_pending = false;
@@ -988,7 +1014,10 @@ mod tests {
                 }
             });
             client_connected_rx.recv().unwrap();
-            let mut proxy = endpoint.accept(&upstream_path).unwrap().unwrap();
+            let mut proxy = endpoint
+                .accept(&upstream_path, Duration::from_secs(2))
+                .unwrap()
+                .unwrap();
             client_ready_rx.recv().unwrap();
 
             let mut forwarded_application = 0;

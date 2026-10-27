@@ -336,11 +336,36 @@ fn closing_the_target_connection_invalidates_while_another_remains() {
     );
     adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
     assert_eq!(adapter.state(), AgentState::Idle);
-    adapter.forget_connection(1);
-    assert_eq!(adapter.state(), AgentState::Idle);
+    adapter.observe_client_from(1, &json!({"id": 2, "method": "thread/start", "params": {}}));
+    assert_eq!(adapter.state(), AgentState::Unknown);
     adapter.forget_connection(0);
     assert_eq!(adapter.state(), AgentState::Unknown);
-    assert_eq!(adapter.resume_target().unwrap().session_id, "one");
+    adapter.observe_server_from(1, &json!({"id": 2, "result": {"cwd": "/tmp/two", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
+    assert_eq!(adapter.resume_target().unwrap().session_id, "two");
+}
+
+#[test]
+fn losing_a_busy_target_does_not_leave_stale_busy_state() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client_from(
+        0,
+        &json!({"id": 1, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(0, &json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "one", "status": {"type": "idle"}, "turns": [1]}}}));
+    adapter.observe_server_from(
+        0,
+        &json!({"method": "turn/started", "params": {"threadId": "one"}}),
+    );
+    assert_eq!(adapter.state(), AgentState::Busy);
+    adapter.forget_connection(0);
+    assert_eq!(adapter.state(), AgentState::Unknown);
+    adapter.observe_client_from(
+        1,
+        &json!({"id": 2, "method": "thread/resume", "params": {}}),
+    );
+    adapter.observe_server_from(1, &json!({"id": 2, "result": {"cwd": "/tmp", "thread": {"id": "two", "status": {"type": "idle"}, "turns": [1]}}}));
+    assert_eq!(adapter.state(), AgentState::Idle);
 }
 
 #[test]

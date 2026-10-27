@@ -438,6 +438,7 @@ fn run_client(
         shutdown_pending = runtime.shutdown_pending();
         if !shutdown_requested
             && !shutdown_pending
+            && runtime.state() == adapter::AgentState::Idle
             && timer.expired(Instant::now())
             && input.is_empty()
             && fds[0].revents == 0

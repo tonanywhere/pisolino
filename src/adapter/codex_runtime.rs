@@ -13,6 +13,8 @@ use std::{
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
+const ADDITIONAL_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub struct CodexRuntime {
     endpoint: Endpoint,
@@ -79,9 +81,12 @@ impl CodexRuntime {
     /// connection. An empty slice is allowed when the client already exited.
     pub fn pump(&mut self, revents: &[i16]) -> Result<()> {
         debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
-        let sole = self.proxies.len() == 1;
+        let mut failure: Option<Box<dyn std::error::Error>> = None;
         let mut failed = Vec::new();
         for connection in &mut self.proxies {
+            if connection.proxy.disconnected() {
+                continue;
+            }
             let id = connection.id;
             let adapter = &mut self.adapter;
             if let Err(error) = connection.proxy.pump(|incoming, message| {
@@ -93,11 +98,11 @@ impl CodexRuntime {
                     }
                 }
             }) {
-                if sole {
-                    return Err(error);
-                }
                 if std::env::var_os("PISOLINO_DEBUG").is_some() {
                     eprintln!("\r\npisolino debug: dropped Codex connection {id}: {error}");
+                }
+                if failure.is_none() {
+                    failure = Some(error);
                 }
                 failed.push(id);
             }
@@ -116,6 +121,9 @@ impl CodexRuntime {
             self.adapter.forget_connection(id);
         }
         if self.proxies.is_empty() {
+            if let Some(error) = failure {
+                return Err(error);
+            }
             if was_connected && self.disconnected_at.is_none() {
                 self.disconnected_at = Some(Instant::now());
             }
@@ -133,8 +141,13 @@ impl CodexRuntime {
         {
             let mut reset = self.proxies.is_empty();
             loop {
-                match self.endpoint.accept(&self.upstream) {
-                    Ok(Some(proxy)) => {
+                let timeout = if self.proxies.is_empty() {
+                    HANDSHAKE_TIMEOUT
+                } else {
+                    ADDITIONAL_HANDSHAKE_TIMEOUT
+                };
+                match self.endpoint.accept(&self.upstream, timeout)? {
+                    Some(proxy) => {
                         if reset {
                             self.adapter = self.adapter.reset_connection();
                             reset = false;
@@ -144,18 +157,7 @@ impl CodexRuntime {
                         self.proxies.push(Connection { id, proxy });
                         self.disconnected_at = None;
                     }
-                    Ok(None) => break,
-                    // A failed additional connection must not kill a healthy
-                    // supervised session.
-                    Err(error) if !self.proxies.is_empty() => {
-                        if std::env::var_os("PISOLINO_DEBUG").is_some() {
-                            eprintln!(
-                                "\r\npisolino debug: dropped additional Codex connection: {error}"
-                            );
-                        }
-                        break;
-                    }
-                    Err(error) => return Err(error),
+                    None => break,
                 }
             }
         }
@@ -515,6 +517,10 @@ mod tests {
         });
         drive(&mut runtime, |runtime| runtime.fds().len() == 5);
         drive(&mut runtime, |runtime| runtime.fds().len() == 3);
+        assert!(
+            !picker.is_finished(),
+            "picker should still be open when its proxy is dropped"
+        );
         assert!(!runtime.disconnected());
         assert_eq!(runtime.resume_target().unwrap().session_id, "one");
         assert_eq!(runtime.state(), AgentState::Idle);

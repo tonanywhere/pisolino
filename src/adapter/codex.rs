@@ -655,6 +655,9 @@ impl Codex {
         self.commands
             .retain(|(candidate, _)| *candidate != connection);
         if self.target_connection == Some(connection) {
+            if let Some(target) = &self.target {
+                self.states.remove(&target.session_id);
+            }
             self.target_lost = true;
         }
     }

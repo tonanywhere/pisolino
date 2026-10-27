@@ -38,9 +38,10 @@ Every other invocation is supervised rather than rejected for unknown options,
 missing values, custom profiles, `-c`, or worktrees. Codex still validates those
 arguments.
 
-Bare `resume` stays supervised through Codex's picker until a saved session is
-selected. The proxy accepts the new TUI connection after the picker closes its
-connection, rebuilding observed state before hibernation is allowed.
+Bare `resume` stays supervised through Codex's startup picker until a saved
+session is selected. For that picker, the proxy accepts the new TUI connection
+after the picker closes its connection, rebuilding observed state before
+hibernation is allowed.
 
 The in-TUI `/resume` picker opens a second connection while the main session
 stays connected. The proxy keeps listening while a session is connected and
@@ -48,6 +49,10 @@ observes both connections together; the picker's connection can close without
 resetting the main session's observed state. Losing the connection that
 confirmed the resume target marks the session unknown until another connection
 confirms a target.
+
+Observed state is rebuilt only when a new connection arrives with no other
+connection active. Only a failure on the sole connection ends the session;
+failures on additional connections are dropped.
 
 ## Codex transport and configuration
 
