@@ -1412,6 +1412,10 @@ mod tests {
         let (mut missing, _) = idle_runtime(None, true);
         assert_eq!(missing.request_shutdown().unwrap(), ShutdownAction::Noop);
 
+        let absent_path = directory.path().join("absent.jsonl");
+        let (mut absent, _) = idle_runtime(Some(&absent_path), true);
+        assert_eq!(absent.request_shutdown().unwrap(), ShutdownAction::Noop);
+
         let empty_path = directory.path().join("empty.jsonl");
         File::create(&empty_path).unwrap();
         let (mut empty, _) = idle_runtime(Some(&empty_path), true);
