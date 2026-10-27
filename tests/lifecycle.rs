@@ -417,7 +417,7 @@ fn lost_target_state_is_pruned_by_its_observer() {
 }
 
 #[test]
-fn stale_side_thread_state_is_pruned_with_its_owner() {
+fn observer_written_target_state_follows_the_target_connection() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(
         0,

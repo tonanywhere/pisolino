@@ -665,8 +665,7 @@ impl Codex {
         // The live target connection keeps the target's state even when an
         // observer wrote it last, so the entry stays prunable later. Once the
         // target is lost, prune it by owner like any other state.
-        let protect_target = !self.target_lost;
-        if protect_target {
+        if !self.target_lost {
             if let (Some(target), Some(owner)) = (self.target.as_ref(), self.target_connection) {
                 let id = target.session_id.clone();
                 if owner != connection && self.state_owners.get(&id) == Some(&connection) {
@@ -674,24 +673,9 @@ impl Codex {
                 }
             }
         }
-        self.states.retain(|id, _| {
-            (protect_target
-                && self
-                    .target
-                    .as_ref()
-                    .map(|target| target.session_id.as_str())
-                    == Some(id.as_str()))
-                || self.state_owners.get(id) != Some(&connection)
-        });
-        self.state_owners.retain(|id, owner| {
-            (protect_target
-                && self
-                    .target
-                    .as_ref()
-                    .map(|target| target.session_id.as_str())
-                    == Some(id.as_str()))
-                || *owner != connection
-        });
+        self.states
+            .retain(|id, _| self.state_owners.get(id) != Some(&connection));
+        self.state_owners.retain(|_, owner| *owner != connection);
     }
     pub fn diagnostics(&self) -> String {
         let target = self

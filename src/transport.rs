@@ -601,7 +601,17 @@ mod tests {
             Duration::from_millis(50),
             false,
         );
-        assert!(result.is_err());
+        let Err(error) = result else {
+            panic!("expected a handshake error")
+        };
+        let message = error.to_string().to_lowercase();
+        assert!(
+            message.contains("timed out")
+                || message.contains("resource temporarily unavailable")
+                || message.contains("wouldblock")
+                || message.contains("deadline"),
+            "{error}"
+        );
         assert!(start.elapsed() < Duration::from_secs(1));
         client.join().unwrap();
         server.join().unwrap();

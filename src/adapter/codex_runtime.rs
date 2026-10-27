@@ -114,11 +114,11 @@ impl CodexRuntime {
         let mut closed = Vec::new();
         let mut clean_close = false;
         self.proxies.retain(|connection| {
-            if connection.proxy.disconnected() {
-                clean_close = true;
+            if failed.contains(&connection.id) {
                 closed.push(connection.id);
                 false
-            } else if failed.contains(&connection.id) {
+            } else if connection.proxy.disconnected() {
+                clean_close = true;
                 closed.push(connection.id);
                 false
             } else {
