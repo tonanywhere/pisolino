@@ -73,8 +73,8 @@ scenes: `aquarium`, `logo`, `hermit`, `party`. See
 
 ## A new directory asks for folder trust
 
-Answer Codex's own trust prompt. Pisolino does not change trust settings and
-will not answer it for you.
+Answer the agent's own trust prompt. Pisolino does not change trust settings
+and will not answer it for you.
 
 ## The terminal is left in a bad state
 
