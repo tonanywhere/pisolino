@@ -79,6 +79,23 @@ impl Endpoint {
     }
 }
 
+fn connect_upstream(upstream: &Path, timeout: Duration) -> io::Result<UnixStream> {
+    // A stalled connect cannot be interrupted from this thread, so run it on a
+    // helper and bound the wait. The helper exits when connect returns.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let path = upstream.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = sender.send(retry(|| UnixStream::connect(&path)));
+    });
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(_) => Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "upstream connect timed out",
+        )),
+    }
+}
+
 fn bridge(
     downstream: UnixStream,
     upstream: &Path,
@@ -86,7 +103,7 @@ fn bridge(
     upstream_timeout: Duration,
 ) -> Result<Proxy> {
     let server = BoundedStream::new_with_peek(
-        InterruptSafe(retry(|| UnixStream::connect(upstream))?),
+        InterruptSafe(connect_upstream(upstream, upstream_timeout)?),
         peek_unix_stream,
     );
     let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);

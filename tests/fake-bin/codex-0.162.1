@@ -99,6 +99,13 @@ def send_thread_request(thread_id):
     ws.send(stream, request, masked=True)
 
 
+def receive_frame(source):
+    readable, _, _ = select.select([source], [], [], 5)
+    if not readable:
+        raise AssertionError('timed out waiting for fixture frame')
+    return ws.receive(source, max_frame=FRAME_LIMIT, mask_pong=True)
+
+
 if not picker:
     if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
         raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
@@ -231,7 +238,7 @@ try:
                 picker_stream = ws.connect(path)
                 ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
                 while True:
-                    opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    opcode, payload = receive_frame(picker_stream)
                     if opcode == 8:
                         raise AssertionError('picker closed during initialize')
                     if opcode in (9, 10):
@@ -243,7 +250,7 @@ try:
                 ws.send(picker_stream, {'method': 'initialized'}, masked=True)
                 ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
                 while True:
-                    opcode, payload = ws.receive(picker_stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    opcode, payload = receive_frame(picker_stream)
                     if opcode == 8:
                         raise AssertionError('picker closed during thread/list')
                     if opcode in (9, 10):
@@ -253,7 +260,7 @@ try:
                 target = 'fixture-concurrent'
                 ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
                 while True:
-                    opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+                    opcode, payload = receive_frame(stream)
                     if opcode == 8:
                         raise AssertionError('main connection closed during resume')
                     if opcode in (9, 10):

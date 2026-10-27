@@ -662,6 +662,14 @@ impl Codex {
             }
             self.target_lost = true;
         }
+        // The live target connection keeps the target's state even when an
+        // observer wrote it last, so the entry stays prunable later.
+        if let (Some(target), Some(owner)) = (self.target.as_ref(), self.target_connection) {
+            let id = target.session_id.clone();
+            if owner != connection && self.state_owners.get(&id) == Some(&connection) {
+                self.state_owners.insert(id, owner);
+            }
+        }
         self.states.retain(|id, _| {
             self.target
                 .as_ref()

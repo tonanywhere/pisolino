@@ -14,7 +14,7 @@ const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
-const ADDITIONAL_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(500);
+const ADDITIONAL_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub struct CodexRuntime {
     endpoint: Endpoint,
@@ -23,6 +23,7 @@ pub struct CodexRuntime {
     next_connection: u64,
     adapter: Codex,
     fds: Vec<PollFd>,
+    dropped: usize,
     disconnected_at: Option<Instant>,
     shutdown_started: Option<Instant>,
     next_shutdown: Instant,
@@ -48,6 +49,7 @@ impl CodexRuntime {
             next_connection: 0,
             adapter: Codex::with_config(persistent, permissions, workspace_count),
             fds: Vec::new(),
+            dropped: 0,
             disconnected_at: None,
             shutdown_started: None,
             next_shutdown: Instant::now(),
@@ -98,6 +100,7 @@ impl CodexRuntime {
                     }
                 }
             }) {
+                self.dropped = self.dropped.saturating_add(1);
                 if std::env::var_os("PISOLINO_DEBUG").is_some() {
                     eprintln!("\r\npisolino debug: dropped Codex connection {id}: {error}");
                 }
@@ -188,7 +191,7 @@ impl CodexRuntime {
     }
 
     pub fn diagnostics(&self) -> String {
-        self.adapter.diagnostics()
+        format!("{} dropped={}", self.adapter.diagnostics(), self.dropped)
     }
 
     pub fn request_shutdown(&mut self) -> Result<ShutdownAction> {
