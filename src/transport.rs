@@ -127,9 +127,6 @@ fn bridge(
     // sockets down at one total deadline; the clones keep the fds alive until
     // the watchdog exits.
     let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err("Codex handshake deadline exceeded".into());
-    }
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watchdog_flag = timed_out.clone();
@@ -557,10 +554,58 @@ mod tests {
         os::unix::net::{UnixListener, UnixStream},
         sync::mpsc,
         thread,
-        time::Duration,
+        time::{Duration, Instant},
     };
     use tempfile::tempdir;
     use tungstenite::Message;
+
+    #[test]
+    fn accept_reports_idle_without_a_pending_connection() {
+        let endpoint = Endpoint::new().unwrap();
+        match endpoint
+            .accept(
+                std::path::Path::new("/nonexistent"),
+                Duration::from_millis(50),
+                Duration::from_millis(50),
+                false,
+            )
+            .unwrap()
+        {
+            Accepted::Idle => {}
+            _ => panic!("expected idle"),
+        }
+    }
+
+    #[test]
+    fn handshake_times_out_without_a_peer_reply() {
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let server = thread::spawn(move || {
+            let (_stream, _) = listener.accept().unwrap();
+            thread::sleep(Duration::from_millis(500));
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let proxy_path = endpoint.path.clone();
+        let (connected_tx, connected_rx) = mpsc::channel();
+        let client = thread::spawn(move || {
+            let stream = UnixStream::connect(proxy_path).unwrap();
+            connected_tx.send(()).unwrap();
+            let _ = tungstenite::client("ws://localhost/rpc", stream);
+        });
+        connected_rx.recv().unwrap();
+        let start = Instant::now();
+        let result = endpoint.accept(
+            &upstream_path,
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            false,
+        );
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        client.join().unwrap();
+        server.join().unwrap();
+    }
 
     fn accepted(endpoint: &Endpoint, upstream: &std::path::Path) -> Proxy {
         match endpoint

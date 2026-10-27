@@ -112,8 +112,13 @@ impl CodexRuntime {
         }
         let was_connected = !self.proxies.is_empty();
         let mut closed = Vec::new();
+        let mut clean_close = false;
         self.proxies.retain(|connection| {
-            if connection.proxy.disconnected() || failed.contains(&connection.id) {
+            if connection.proxy.disconnected() {
+                clean_close = true;
+                closed.push(connection.id);
+                false
+            } else if failed.contains(&connection.id) {
                 closed.push(connection.id);
                 false
             } else {
@@ -125,7 +130,9 @@ impl CodexRuntime {
         }
         if self.proxies.is_empty() {
             if let Some(error) = failure {
-                return Err(error);
+                if !clean_close {
+                    return Err(error);
+                }
             }
             if was_connected && self.disconnected_at.is_none() {
                 self.disconnected_at = Some(Instant::now());
@@ -167,7 +174,14 @@ impl CodexRuntime {
                 Accepted::Dropped => {
                     self.dropped = self.dropped.saturating_add(1);
                 }
-                Accepted::Idle => {}
+                Accepted::Idle => {
+                    if revents
+                        .first()
+                        .is_some_and(|events| events & (libc::POLLERR | libc::POLLNVAL) != 0)
+                    {
+                        return Err("Codex listener reported an error".into());
+                    }
+                }
             }
         }
         self.refresh_fds();

@@ -64,10 +64,35 @@ def explicit_resume_target(arguments):
 
 resume_target = explicit_resume_target(args)
 picker = bool(args and args[0] == 'resume' and resume_target is None)
+
+
+def receive_frame(source):
+    source.settimeout(5)
+    try:
+        return ws.receive(source, max_frame=FRAME_LIMIT, mask_pong=True)
+    except TimeoutError:
+        raise AssertionError('timed out waiting for fixture frame')
+
+
+def receive_result(source, expected_id):
+    while True:
+        opcode, payload = receive_frame(source)
+        if opcode == 8:
+            raise AssertionError(f'connection closed waiting for {expected_id!r}')
+        if opcode in (9, 10):
+            continue
+        message = json.loads(payload)
+        if message.get('id') != expected_id:
+            continue
+        if 'result' not in message or 'error' in message:
+            raise AssertionError(f'unexpected response for {expected_id!r}')
+        return message
+
+
 path = args[args.index('--remote') + 1].removeprefix('unix://')
 stream = ws.connect(path)
 ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+receive_result(stream, 1)
 ws.send(stream, {'method': 'initialized'}, masked=True)
 target = None if picker else (resume_target or 'fixture-session')
 
@@ -99,13 +124,6 @@ def send_thread_request(thread_id):
     ws.send(stream, request, masked=True)
 
 
-def receive_frame(source):
-    readable, _, _ = select.select([source], [], [], 5)
-    if not readable:
-        raise AssertionError('timed out waiting for fixture frame')
-    return ws.receive(source, max_frame=FRAME_LIMIT, mask_pong=True)
-
-
 if not picker:
     if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
         raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
@@ -134,7 +152,7 @@ if picker:
             stream.close()
             stream = ws.connect(path)
             ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-            receive_frame(stream)
+            receive_result(stream, 1)
             ws.send(stream, {'method': 'initialized'}, masked=True)
             send_thread_request(target)
             break
@@ -237,39 +255,13 @@ try:
                 # main session stays connected.
                 picker_stream = ws.connect(path)
                 ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-                while True:
-                    opcode, payload = receive_frame(picker_stream)
-                    if opcode == 8:
-                        raise AssertionError('picker closed during initialize')
-                    if opcode in (9, 10):
-                        continue
-                    message = json.loads(payload)
-                    if message.get('id') != 1 or 'result' not in message or 'error' in message:
-                        raise AssertionError('unexpected picker initialize response')
-                    break
+                receive_result(picker_stream, 1)
                 ws.send(picker_stream, {'method': 'initialized'}, masked=True)
                 ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
-                while True:
-                    opcode, payload = receive_frame(picker_stream)
-                    if opcode == 8:
-                        raise AssertionError('picker closed during thread/list')
-                    if opcode in (9, 10):
-                        continue
-                    message = json.loads(payload)
-                    if message.get('id') == 'picker-list':
-                        if 'result' not in message or 'error' in message:
-                            raise AssertionError('unexpected picker thread/list response')
-                        break
+                receive_result(picker_stream, 'picker-list')
                 target = 'fixture-concurrent'
                 ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
-                while True:
-                    opcode, payload = receive_frame(stream)
-                    if opcode == 8:
-                        raise AssertionError('main connection closed during resume')
-                    if opcode in (9, 10):
-                        continue
-                    if json.loads(payload).get('id') == 6:
-                        break
+                receive_result(stream, 6)
                 ws.send(picker_stream, b'', masked=True, opcode=8)
                 picker_stream.close()
                 os.write(1, b'CONCURRENT_PICKER_READY\r\n')
