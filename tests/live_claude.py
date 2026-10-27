@@ -109,8 +109,10 @@ try:
         # Esc fires no hook event on 2.1.311, so the turn stays Busy/Unknown and
         # hibernation stays blocked. No assertion promises recovery.
         mark = len(diagnostics())
-        session.send(b'Count slowly from 1 to 100, one number per line. Do not use tools.\r')
-        time.sleep(4)
+        session.send(b'Count slowly from 1 to 1000, one number per line. Do not use tools.\r')
+        wait_for(lambda entry: entry[0] == 'Busy', 30,
+                 'turn never became busy before the interrupt', start=mark)
+        time.sleep(1)
         session.send(b'\x1b')
         hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 95,
                  'interrupt unexpectedly reached Idle; revisit the adapter', start=mark)
