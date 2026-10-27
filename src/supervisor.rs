@@ -455,7 +455,9 @@ fn run_client(
                 if accepted {
                     wake_input.extend(&buffer[..n]);
                 } else {
-                    user_interrupt |= buffer[..n].contains(&3);
+                    // Only the latest read counts: an old Ctrl-C must not excuse
+                    // a later spontaneous 130 in the same client generation.
+                    user_interrupt = buffer[..n].contains(&3);
                     input.push_user(&buffer[..n]);
                 }
             }
