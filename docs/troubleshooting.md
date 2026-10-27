@@ -12,11 +12,13 @@ Check, in order:
 Turn on diagnostics for one launch:
 
 ```zsh
-PISOLINO_DEBUG=1 codex
+PISOLINO_DEBUG=/tmp/pisolino.log codex
 ```
 
-Diagnostics print state transitions. They print whenever the variable is set,
-even to `0`; unset it to disable:
+Diagnostics append state transitions to that file. An interactive agent owns
+the terminal, so writing them there would corrupt its fullscreen TUI; `1` or `0`
+instead prints to stderr only when stderr is redirected away from the terminal.
+Unset the variable to disable:
 
 ```zsh
 unset PISOLINO_DEBUG

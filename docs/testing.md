@@ -187,7 +187,8 @@ Options:
 | `--shellsaver` | Exercise the real Shellsaver wake path. |
 | `--minutes .05` | Use a three-second idle timer for a saved-session test. |
 
-`PISOLINO_DEBUG=1` enables the same diagnostics for a manual helper run.
+`PISOLINO_DEBUG=<file>` enables the same diagnostics for a manual helper run;
+the file target keeps them out of an interactive client's fullscreen TUI.
 
 ## Live Claude test
 
