@@ -56,13 +56,23 @@ impl DebugLog {
         // The client's fullscreen TUI shares stderr, so diagnostics go to a file
         // unless stderr is redirected away from the terminal.
         if !value.is_empty() && value != "0" && value != "1" {
+            let path = std::path::PathBuf::from(value.as_os_str());
             return match std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(std::path::PathBuf::from(value))
+                .open(&path)
             {
                 Ok(file) => Self::File(file),
-                Err(_) => Self::Off,
+                Err(error) => {
+                    // The client owns a terminal stderr; only warn when redirected.
+                    if unsafe { libc::isatty(2) } != 1 {
+                        eprintln!(
+                            "pisolino: cannot open debug file {}: {error}",
+                            path.display()
+                        );
+                    }
+                    Self::Off
+                }
             };
         }
         if unsafe { libc::isatty(2) } == 1 {
