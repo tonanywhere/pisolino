@@ -14,7 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
+import tempfile
 import time
 
 from pty_harness import TerminalSession
@@ -24,12 +24,14 @@ parser.add_argument('--cwd', default=str(Path.cwd()),
                     help='an already trusted Claude working directory')
 parser.add_argument('--minutes', default='.4')
 parser.add_argument('--interrupt', action='store_true',
-                    help='verify interrupt recovery through the idle_prompt notification')
+                    help='verify that Esc leaves the session Unknown (hooks never report it)')
 parser.add_argument('--clear', action='store_true',
                     help='verify that /clear drops saved history')
 options = parser.parse_args()
 
-os.environ['PISOLINO_DEBUG'] = '1'
+# Diagnostics in the PTY corrupt the fullscreen TUI, so they go to a file.
+debug_log = Path(tempfile.mkstemp(prefix='pisolino-live-claude-', suffix='.log')[1])
+os.environ['PISOLINO_DEBUG'] = str(debug_log)
 os.chdir(options.cwd)
 # Interrupt mode sends its own long prompt; the default path needs a turn to verify.
 prompt = () if options.interrupt else ('Reply with exactly OK. Do not use tools.',)
@@ -47,7 +49,7 @@ DEBUG = re.compile(rb'pisolino debug: Claude state=(\w+) identity=([^ ]+) turn=(
 def diagnostics():
     return [((match[0].decode(), match[1].decode(), match[2].decode() == 'true',
               match[3].decode() == 'true', match[4].decode() == 'true'))
-            for match in DEBUG.findall(bytes(session.output))]
+            for match in DEBUG.findall(debug_log.read_bytes())]
 
 
 def respond():
@@ -75,6 +77,22 @@ def wait_for(predicate, seconds, description, start=0):
     raise AssertionError(description)
 
 
+def hold_for(predicate, seconds, description, start=0):
+    # A live assertion that must stay false for the whole window.
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        session.read()
+        respond()
+        if any(predicate(entry) for entry in diagnostics()[start:]):
+            print('DIAGNOSTICS', diagnostics()[start:], flush=True)
+            raise AssertionError(description)
+        if session.process.poll() is not None:
+            raise AssertionError(
+                f'{description}; client exited {session.process.returncode}')
+        if b'Claude client closed' in bytes(session.output[-3000:]):
+            raise AssertionError(f'{description}; client hibernated')
+
+
 def transcript_for(session_id):
     base = Path(os.environ.get('CLAUDE_CONFIG_DIR', Path.home() / '.claude')) / 'projects'
     matches = sorted(base.glob(f'*/{session_id}.jsonl'))
@@ -88,14 +106,44 @@ try:
     report['startup'] = start
 
     if options.interrupt:
+        # Esc fires no hook event on 2.1.311, so the turn stays Busy/Unknown and
+        # hibernation stays blocked. No assertion promises recovery.
         mark = len(diagnostics())
         session.send(b'Count slowly from 1 to 100, one number per line. Do not use tools.\r')
         time.sleep(4)
         session.send(b'\x1b')
-        recovered = wait_for(
-            lambda entry: entry[0] == 'Idle' and entry[3], 90,
-            'INTERRUPT-RECOVERY-UNAVAILABLE', start=mark)
-        report['interrupt_recovery'] = recovered
+        hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 95,
+                 'interrupt unexpectedly reached Idle; revisit the adapter', start=mark)
+        report['interrupt'] = 'Unknown and blocked after Esc'
+
+    if options.clear:
+        if options.interrupt:
+            # Interrupt mode started without an initial prompt; complete one turn
+            # before /clear so the clear has saved history to drop.
+            session.send(b'Reply with exactly OK. Do not use tools.\r')
+        completed = wait_for(lambda entry: entry[0] == 'Idle' and entry[3], 90,
+                             'no completed turn before /clear',
+                             start=len(diagnostics()) if options.interrupt else 0)
+        report['turn'] = completed
+        session_id = re.search(r'Some\("([^"]+)"\)', completed[1]).group(1)
+        report['session_id'] = session_id
+        transcript = transcript_for(session_id)
+        assert transcript is not None and transcript.stat().st_size > 0, 'transcript missing'
+        report['transcript_bytes'] = transcript.stat().st_size
+        mark = len(diagnostics())
+        session.send(b'/clear\r')
+        # 2.1.311 observed: SessionEnd clear clears identity and no Stop follows.
+        cleared = wait_for(
+            lambda entry: entry[0] == 'Unknown' and not entry[3] and entry[1] == 'None',
+            60, '/clear never reset saved history', start=mark)
+        report['cleared'] = cleared
+        hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 2,
+                 'a Stop restored saved history after /clear',
+                 start=len(diagnostics()))
+        print('PASS', json.dumps(report), flush=True)
+        raise SystemExit(0)
+
+    if options.interrupt:
         print('PASS', json.dumps(report), flush=True)
         raise SystemExit(0)
 
@@ -107,17 +155,6 @@ try:
     transcript = transcript_for(session_id)
     assert transcript is not None and transcript.stat().st_size > 0, 'transcript missing'
     report['transcript_bytes'] = transcript.stat().st_size
-
-    if options.clear:
-        mark = len(diagnostics())
-        session.send(b'/clear\r')
-        cleared = wait_for(
-            lambda entry: entry[0] == 'Unknown' and not entry[3]
-            and entry[1] != completed[1], 60,
-            '/clear never reset saved history', start=mark)
-        report['cleared'] = cleared
-        print('PASS', json.dumps(report), flush=True)
-        raise SystemExit(0)
 
     session.wait(b'Claude client closed', seconds=60)
     report['hibernated'] = True
@@ -138,3 +175,4 @@ try:
     print('PASS', json.dumps(report), flush=True)
 finally:
     session.close()
+    debug_log.unlink(missing_ok=True)

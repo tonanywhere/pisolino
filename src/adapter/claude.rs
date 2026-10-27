@@ -219,6 +219,9 @@ impl ClaudeState {
                 }
             }
             "Notification" => {
+                // Claude repeats idle_prompt 60 s after a completed turn; an
+                // interrupted turn fires no hook on 2.1.311, so this never
+                // recovers one and hibernation stays blocked until the next turn.
                 if object.get("notification_type").and_then(Value::as_str) == Some("idle_prompt")
                     && self.last_prompt_id.is_some()
                     && prompt_id == self.last_prompt_id.as_deref()
@@ -1081,7 +1084,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_prompt_recovers_an_interrupted_turn_only_for_the_matching_prompt() {
+    fn idle_prompt_ends_only_the_turn_it_names() {
         let mut state = started("s");
         state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p1"})));
         state.observe(&record(

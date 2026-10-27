@@ -1225,9 +1225,9 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
 
-    def claude_session(self, minutes='.01', agent_args=()):
+    def claude_session(self, minutes='.01', agent_args=(), extra=()):
         session = TerminalSession(self.env, minutes=minutes, agent='claude',
-                                  agent_args=agent_args)
+                                  extra=extra, agent_args=agent_args)
         self.sessions.append(session)
         session.wait(b'CLAUDE_READY fake-claude-session')
         return session
@@ -1294,7 +1294,7 @@ class LifecycleTests(unittest.TestCase):
         self.claude_quiet(session)
         self.claude_exit(session)
 
-    def test_claude_interrupted_turn_recovers_through_idle_prompt(self):
+    def test_claude_idle_prompt_notification_ends_the_turn_it_names(self):
         session = self.claude_session()
         session.send(b'I')
         session.wait(b'Claude client closed')
@@ -1390,6 +1390,49 @@ class LifecycleTests(unittest.TestCase):
             session.read(.05)
         self.assertNotIn(b'Claude client closed', session.output)
         self.claude_exit(session)
+
+    def test_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
+        debug = Path(self.directory.name) / 'pisolino-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_exit(session)
+        self.assertIn(b'pisolino debug: Claude state=', debug.read_bytes())
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_debug_flag_leaves_a_terminal_stderr_untouched(self):
+        self.env['PISOLINO_DEBUG'] = '1'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_exit(session)
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_claude_exit_130_after_double_ctrl_c_is_a_clean_user_exit(self):
+        # A real client can die with 130 when Ctrl-C reaches it before its TUI
+        # enables raw mode; that is a user exit, not a client failure.
+        self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertNotIn(b'client failed', session.output)
+        self.assertIn(b"claude '--resume' 'fake-claude-session'", session.output)
+
+    def test_claude_shellsaver_idle_screen_ctrl_c_exits(self):
+        session = self.claude_session(
+            minutes='.01',
+            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+        self.assert_screen(session, self._testMethodName)
 
     def test_claude_passthrough_preserves_argv_exit_code_and_streams(self):
         # C7/A6: once any bypass path is taken, pisolino must not touch the run.
