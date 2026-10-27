@@ -1,0 +1,8 @@
+# scenario: test_claude_hibernated_ctrl_c_prints_resume_hint
+# agent: claude
+# fixture shapes: 2.1.310
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+claude '--resume' '<SESSION>'
+cursor=(0, 2)
+modes=[]
