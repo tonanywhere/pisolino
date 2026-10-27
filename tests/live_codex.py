@@ -93,14 +93,15 @@ try:
     report['idle_cpu_ticks_over_2s'] = int(end[13]) + int(end[14]) - int(start[13]) - int(start[14])
     print('HIBERNATED', json.dumps(report), flush=True)
     session.offset = len(session.output)
+    mark = len(debug_bytes())
     session.send(b'x')
     target = re.escape(report['session_id'].encode())
     deadline = time.monotonic() + 30
-    while not re.search(rb'target=' + target, debug_bytes()):
+    while not re.search(rb'target=' + target, debug_bytes()[mark:]):
         if time.monotonic() >= deadline:
             raise AssertionError('wake did not resume the same session')
         session.read()
-    resumed = re.findall(rb'target=([a-zA-Z0-9-]+)', debug_bytes())[-1].decode()
+    resumed = re.findall(rb'target=([a-zA-Z0-9-]+)', debug_bytes()[mark:])[-1].decode()
     assert resumed == report['session_id'], (resumed, report['session_id'])
     print('RESUMED_EXACT_ID', resumed, flush=True)
     session.wait(marker, seconds=40)
