@@ -297,8 +297,11 @@ impl AgentDriver for Driver {
     }
     fn prepare(&mut self, args: &[OsString]) -> Result<()> {
         if !self.upstream.exists() {
+            // The daemon outlives this session: starting it in a worktree that
+            // is later deleted makes Codex panic resolving its own cwd.
             let status = std::process::Command::new("codex")
                 .args(["app-server", "daemon", "start"])
+                .current_dir("/")
                 .status()?;
             if !status.success() {
                 return Err("could not start the shared Codex server".into());
