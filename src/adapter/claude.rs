@@ -181,9 +181,13 @@ impl ClaudeState {
             .map(|identity| identity.session_id.as_str())
             != Some(session_id)
         {
-            // Only a session without an identity may adopt one; a confirmed
-            // target is replaced only after SessionEnd clears it.
-            if self.identity.is_some() {
+            // A confirmed target is replaced only by an explicit fork switch.
+            // Without an identity, only a session start or a new prompt may
+            // adopt one; late events from the old session are ignored.
+            let fork_switch = event == "SessionStart" && source == Some("fork");
+            let may_adopt =
+                self.identity.is_none() && matches!(event, "SessionStart" | "UserPromptSubmit");
+            if !fork_switch && !may_adopt {
                 return;
             }
             self.reset_flags();
@@ -206,6 +210,9 @@ impl ClaudeState {
             }
             "UserPromptSubmit" => {
                 self.turn_active = true;
+                // A new prompt invalidates the previous turn's proof.
+                self.completed_turn = false;
+                self.background_blocked = false;
                 self.last_prompt_id = prompt_id.map(str::to_owned);
             }
             "Stop" => {
@@ -499,6 +506,8 @@ const VARIADIC_OPTIONS: &[&str] = &[
     "--tools",
     "--betas",
     "--file",
+    "--channels",
+    "--dangerously-load-development-channels",
 ];
 
 // No value, replayed.
@@ -788,23 +797,26 @@ fn launch_auth() -> Result<String> {
 }
 
 fn quote_exe(exe: &str) -> String {
-    // Strip the suffix only when the original path still exists.
-    let stripped = exe
-        .strip_suffix(" (deleted)")
-        .filter(|path| std::path::Path::new(path).exists());
-    let exe = stripped.unwrap_or(exe).replace('\'', "'\\''");
-    format!("'{exe}' {RELAY_ARG}")
+    format!("'{}' {RELAY_ARG}", exe.replace('\'', "'\\''"))
 }
 
-fn hook_command() -> Result<String> {
+fn relay_path(exe: &str) -> (&str, bool) {
+    // Strip the suffix only when the original path still exists.
+    let path = exe
+        .strip_suffix(" (deleted)")
+        .filter(|path| std::path::Path::new(path).exists())
+        .unwrap_or(exe);
+    (path, std::path::Path::new(path).exists())
+}
+
+fn hook_command() -> Result<(String, bool)> {
     let exe = std::env::current_exe()?;
-    match exe.to_str() {
-        Some(exe) => Ok(quote_exe(exe)),
-        None => {
-            crate::debug::emit("pisolino executable path is not UTF-8; hooks may fail");
-            Ok(quote_exe(&exe.to_string_lossy()))
-        }
+    let text = exe.to_string_lossy();
+    let (path, exists) = relay_path(&text);
+    if !exists {
+        crate::debug::emit(&format!("hook relay path is not usable: {path}"));
     }
+    Ok((quote_exe(path), exists))
 }
 
 fn settings_json(command: &str) -> Result<String> {
@@ -843,12 +855,15 @@ pub struct Driver {
 
 impl Driver {
     pub fn new(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
-        let launch = Launch::parse(args, stdin_is_tty)?;
-        let relay_command = if launch.passthrough {
-            String::new()
+        let mut launch = Launch::parse(args, stdin_is_tty)?;
+        let (relay_command, relay_ready) = if launch.passthrough {
+            (String::new(), true)
         } else {
             hook_command()?
         };
+        if !relay_ready {
+            launch.replayable = false;
+        }
         Ok(Self {
             launch,
             raw: args.to_vec(),
@@ -1123,13 +1138,47 @@ mod tests {
     }
 
     #[test]
-    fn a_cleared_session_readopts_on_the_next_event() {
+    fn a_new_prompt_invalidates_previous_saved_history() {
         let mut state = completed("s");
-        state.observe(&record("SessionEnd", "s", json!({"reason": "clear"})));
-        assert_eq!(state.state(), AgentState::Unknown);
         state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p2"})));
-        assert_eq!(state.state(), AgentState::Busy);
+        state.observe(&record(
+            "Notification",
+            "s",
+            json!({"notification_type": "idle_prompt", "prompt_id": "p2"}),
+        ));
+        assert_eq!(state.state(), AgentState::Unknown);
+        assert_eq!(state.resume_target(), None);
+    }
+
+    #[test]
+    fn a_fork_session_start_switches_a_confirmed_target() {
+        let mut state = completed("s");
+        state.observe(&record("SessionStart", "forked", json!({"source": "fork"})));
+        assert_eq!(state.state(), AgentState::Idle);
+        assert_eq!(state.resume_identity(), Some("forked"));
+    }
+
+    #[test]
+    fn a_cleared_session_readopts_on_the_next_event() {
+        let mut state = completed("old");
+        state.observe(&record("SessionEnd", "old", json!({"reason": "clear"})));
+        assert_eq!(state.state(), AgentState::Unknown);
+        // A late event from the old session must not adopt an identity.
+        state.observe(&record("Stop", "old", json!({"prompt_id": "p1"})));
         assert_eq!(state.resume_identity(), None);
+        state.observe(&record(
+            "UserPromptSubmit",
+            "new",
+            json!({"prompt_id": "p2"}),
+        ));
+        assert_eq!(state.state(), AgentState::Busy);
+        state.observe(&record(
+            "Stop",
+            "new",
+            json!({"prompt_id": "p2", "background_tasks": 0, "session_crons": 0}),
+        ));
+        assert_eq!(state.state(), AgentState::Idle);
+        assert_eq!(state.resume_identity(), Some("new"));
     }
 
     #[test]
@@ -1361,6 +1410,21 @@ mod tests {
     }
 
     #[test]
+    fn channel_options_consume_every_server() {
+        let launch = Launch::parse(
+            &args(&["--channels", "server:a", "server:b", "agents"]),
+            true,
+        )
+        .unwrap();
+        assert!(!launch.passthrough);
+        assert!(!launch.replayable);
+        assert_eq!(
+            launch.persistent,
+            args(&["--channels", "server:a", "server:b", "agents"])
+        );
+    }
+
+    #[test]
     fn inline_variadic_options_never_swallow_the_prompt() {
         let inline = Launch::parse(&args(&["--allowed-tools=Bash", "fix the bug"]), true).unwrap();
         assert_eq!(inline.persistent, args(&["--allowed-tools=Bash"]));
@@ -1555,20 +1619,19 @@ mod tests {
         assert_eq!(quote_exe("/tmp/pisolino"), "'/tmp/pisolino' __claude-hook");
         assert_eq!(quote_exe("/tmp/it's"), "'/tmp/it'\\''s' __claude-hook");
 
+        assert_eq!(relay_path("/tmp/pisolino"), ("/tmp/pisolino", false));
+
         let directory = tempfile::tempdir().unwrap();
         let deleted_name = directory.path().join("pisolino (deleted)");
         std::fs::write(&deleted_name, b"").unwrap();
-        assert_eq!(
-            quote_exe(&deleted_name.to_string_lossy()),
-            format!("'{}' __claude-hook", deleted_name.display())
-        );
+        let deleted_text = deleted_name.to_string_lossy().into_owned();
+        assert_eq!(relay_path(&deleted_text), (deleted_text.as_str(), true));
 
         let replaced = directory.path().join("pisolino");
         std::fs::write(&replaced, b"").unwrap();
-        assert_eq!(
-            quote_exe(&format!("{} (deleted)", replaced.display())),
-            format!("'{}' __claude-hook", replaced.display())
-        );
+        let replaced_text = replaced.to_string_lossy().into_owned();
+        let with_suffix = format!("{replaced_text} (deleted)");
+        assert_eq!(relay_path(&with_suffix), (replaced_text.as_str(), true));
     }
 
     #[test]
