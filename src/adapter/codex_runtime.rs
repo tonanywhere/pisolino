@@ -1,12 +1,15 @@
 use super::{codex::Codex, AgentState, PollFd, ResumeTarget, ShutdownAction};
 use crate::{
-    transport::{Accepted, Endpoint, Proxy},
+    transport::{bridge, Endpoint, Proxy},
     Result,
 };
 use std::{
     ffi::OsString,
-    os::fd::AsRawFd,
+    io::Write,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     path::PathBuf,
+    sync::mpsc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -15,11 +18,15 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
 const ADDITIONAL_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(1);
+/// A stalled peer would otherwise queue connections forever while each
+/// handshake thread stays blocked for its timeout.
+const MAX_PENDING_HANDSHAKES: usize = 8;
 
 pub struct CodexRuntime {
     endpoint: Endpoint,
     upstream: PathBuf,
     proxies: Vec<Connection>,
+    handshakes: Vec<Handshake>,
     next_connection: u64,
     adapter: Codex,
     fds: Vec<PollFd>,
@@ -34,6 +41,14 @@ struct Connection {
     proxy: Proxy,
 }
 
+struct Handshake {
+    /// Read end of the pair the handshake thread writes to when it finishes.
+    notify: UnixStream,
+    result: mpsc::Receiver<std::result::Result<Proxy, String>>,
+    /// Accepted while no connection was active: its failure ends the session.
+    initial: bool,
+}
+
 impl CodexRuntime {
     pub fn new(
         endpoint: Endpoint,
@@ -46,6 +61,7 @@ impl CodexRuntime {
             endpoint,
             upstream,
             proxies: Vec::new(),
+            handshakes: Vec::new(),
             next_connection: 0,
             adapter: Codex::with_config(persistent, permissions, workspace_count),
             fds: Vec::new(),
@@ -62,8 +78,18 @@ impl CodexRuntime {
         self.fds.clear();
         self.fds.push(PollFd {
             fd: self.endpoint.listener.as_raw_fd(),
-            events: libc::POLLIN,
+            events: if self.handshakes.len() < MAX_PENDING_HANDSHAKES {
+                libc::POLLIN
+            } else {
+                0
+            },
         });
+        for handshake in &self.handshakes {
+            self.fds.push(PollFd {
+                fd: handshake.notify.as_raw_fd(),
+                events: libc::POLLIN,
+            });
+        }
         for connection in &self.proxies {
             self.fds.extend(
                 connection
@@ -79,8 +105,9 @@ impl CodexRuntime {
         &self.fds
     }
 
-    /// `revents` mirrors `fds()`: the listener first, then two entries per
-    /// connection. An empty slice is allowed when the client already exited.
+    /// `revents` mirrors `fds()`: the listener first, then one entry per
+    /// pending handshake, then two per connection. An empty slice is allowed
+    /// when the client already exited.
     pub fn pump(&mut self, revents: &[i16]) -> Result<()> {
         debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
         let mut failure: Option<Box<dyn std::error::Error>> = None;
@@ -143,49 +170,107 @@ impl CodexRuntime {
         } else {
             self.disconnected_at = None;
         }
+        // A handshake finishes on its own thread; install or drop it here so
+        // the event loop never waits on a stalled peer.
+        let mut completed = Vec::new();
+        let mut initial_failure = None;
+        let mut retained = Vec::new();
+        for handshake in std::mem::take(&mut self.handshakes) {
+            match handshake.result.try_recv() {
+                Ok(Ok(proxy)) => completed.push(proxy),
+                Ok(Err(error)) => {
+                    if handshake.initial {
+                        initial_failure = Some(error);
+                    } else {
+                        self.dropped = self.dropped.saturating_add(1);
+                        if std::env::var_os("PISOLINO_DEBUG").is_some() {
+                            eprintln!(
+                                "\r\npisolino debug: dropped Codex connection handshake: {error}"
+                            );
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => retained.push(handshake),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let error = "Codex connection handshake stopped".to_string();
+                    if handshake.initial {
+                        initial_failure = Some(error);
+                    } else {
+                        self.dropped = self.dropped.saturating_add(1);
+                    }
+                }
+            }
+        }
+        self.handshakes = retained;
+        for proxy in completed {
+            if self.proxies.is_empty() {
+                self.adapter = self.adapter.reset_connection();
+            }
+            let id = self.next_connection;
+            self.next_connection += 1;
+            self.proxies.push(Connection { id, proxy });
+            self.disconnected_at = None;
+        }
+        if let Some(error) = initial_failure {
+            if self.proxies.is_empty() {
+                return Err(error.into());
+            }
+            self.dropped = self.dropped.saturating_add(1);
+        }
         // Codex opens a second connection for the in-TUI resume picker while
         // the main session stays connected.
         if revents.first().is_some_and(|events| {
             events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         }) {
-            let reset = self.proxies.is_empty();
-            let (downstream_timeout, upstream_timeout) = if reset {
-                (HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
-            } else {
-                (ADDITIONAL_HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
-            };
-            // Accept one connection per pump so a stalled handshake cannot
-            // delay every queued connection; the listener stays readable.
-            match self.endpoint.accept(
-                &self.upstream,
-                downstream_timeout,
-                upstream_timeout,
-                !reset,
-            )? {
-                Accepted::Proxy(proxy) => {
-                    if reset {
-                        self.adapter = self.adapter.reset_connection();
-                    }
-                    let id = self.next_connection;
-                    self.next_connection += 1;
-                    self.proxies.push(Connection { id, proxy });
-                    self.disconnected_at = None;
-                }
-                Accepted::Dropped => {
-                    self.dropped = self.dropped.saturating_add(1);
-                }
-                Accepted::Idle => {
-                    if revents
-                        .first()
-                        .is_some_and(|events| events & (libc::POLLERR | libc::POLLNVAL) != 0)
-                    {
-                        return Err("Codex listener reported an error".into());
-                    }
-                }
+            if let Some(downstream) = self.endpoint.accept()? {
+                // Accept one connection per pump so queued connections cannot
+                // starve the event loop.
+                let initial = self.proxies.is_empty();
+                let (downstream_timeout, upstream_timeout) = if initial {
+                    (HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
+                } else {
+                    (ADDITIONAL_HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
+                };
+                self.spawn_handshake(downstream, downstream_timeout, upstream_timeout, initial);
+            } else if revents
+                .first()
+                .is_some_and(|events| events & (libc::POLLERR | libc::POLLNVAL) != 0)
+            {
+                return Err("Codex listener reported an error".into());
             }
         }
         self.refresh_fds();
         Ok(())
+    }
+
+    fn spawn_handshake(
+        &mut self,
+        downstream: UnixStream,
+        downstream_timeout: Duration,
+        upstream_timeout: Duration,
+        initial: bool,
+    ) {
+        let Ok((notify, signal)) = UnixStream::pair() else {
+            return;
+        };
+        if notify.set_nonblocking(true).is_err() {
+            return;
+        }
+        let upstream = self.upstream.clone();
+        let (sender, result) = mpsc::channel();
+        thread::spawn(move || {
+            let bridged = bridge(downstream, &upstream, downstream_timeout, upstream_timeout)
+                .map_err(|error| error.to_string());
+            let _ = sender.send(bridged);
+            // Wakes the event loop; the payload is irrelevant.
+            let mut signal = signal;
+            let _ = signal.write_all(&[0]);
+        });
+        self.handshakes.push(Handshake {
+            notify,
+            result,
+            initial,
+        });
     }
 
     pub fn disconnect_timed_out(&self) -> bool {
@@ -488,9 +573,10 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(picker.join().unwrap(), "picker handshake should fail");
-        assert_eq!(runtime.fds().len(), 3);
+        drive(&mut runtime, |runtime| {
+            runtime.fds().len() == 3 && runtime.diagnostics().contains("dropped=1")
+        });
         assert_eq!(runtime.resume_target().unwrap().session_id, "one");
-        assert!(runtime.diagnostics().contains("dropped=1"));
 
         close_main_tx.send(()).unwrap();
         drive(&mut runtime, |runtime| runtime.disconnected());
@@ -651,16 +737,86 @@ mod tests {
         let mut revents = vec![0; runtime.fds().len()];
         revents[0] = libc::POLLIN;
         runtime.pump(&revents).unwrap();
-        assert_eq!(runtime.fds().len(), 3);
-        let mut revents = vec![0; runtime.fds().len()];
-        revents[0] = libc::POLLIN;
-        runtime.pump(&revents).unwrap();
-        assert_eq!(runtime.fds().len(), 5);
+        // One queued connection starts its handshake per pump; the second stays
+        // queued instead of delaying the first.
+        assert_eq!(runtime.fds().len(), 2);
+        drive(&mut runtime, |runtime| runtime.fds().len() == 5);
         a_release_tx.send(()).unwrap();
         b_release_tx.send(()).unwrap();
         a.join().unwrap();
         b.join().unwrap();
         drive(&mut runtime, |runtime| runtime.disconnected());
+        upstream.join().unwrap();
+    }
+
+    #[test]
+    fn stalled_handshake_does_not_block_the_event_loop() {
+        let directory = tempdir().unwrap();
+        let upstream_path = directory.path().join("upstream.sock");
+        let listener = UnixListener::bind(&upstream_path).unwrap();
+        let upstream = thread::spawn(move || {
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().unwrap();
+                thread::spawn(move || serve_socket(stream));
+            }
+        });
+        let endpoint = Endpoint::new().unwrap();
+        let path = endpoint.path.clone();
+        let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, 1);
+
+        let (close_main_tx, close_main_rx) = mpsc::channel();
+        let main = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let mut socket = connect(path);
+                request(
+                    &mut socket,
+                    json!({"id": 1, "method": "thread/resume", "params": {"threadId": "one"}}),
+                );
+                close_main_rx.recv().unwrap();
+                close(&mut socket);
+            })
+        };
+        drive(&mut runtime, |runtime| runtime.resume_target().is_some());
+
+        // The picker connects but never sends its WebSocket handshake.
+        let (picker_connected_tx, picker_connected_rx) = mpsc::channel();
+        let (release_picker_tx, release_picker_rx) = mpsc::channel();
+        let picker = {
+            let path = path.clone();
+            thread::spawn(move || {
+                let stream = UnixStream::connect(path).unwrap();
+                picker_connected_tx.send(()).unwrap();
+                release_picker_rx.recv().unwrap();
+                drop(stream);
+            })
+        };
+        picker_connected_rx.recv().unwrap();
+        let started = Instant::now();
+        let mut revents = vec![0; runtime.fds().len()];
+        revents[0] = libc::POLLIN;
+        runtime.pump(&revents).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_millis(250),
+            "pump waited for the handshake: {:?}",
+            started.elapsed()
+        );
+        // Listener, the pending handshake, and the main connection's pair.
+        assert_eq!(runtime.fds().len(), 4);
+
+        // The stalled handshake is dropped on its own bound while the session
+        // stays connected.
+        drive(&mut runtime, |runtime| {
+            runtime.diagnostics().contains("dropped=1")
+        });
+        assert_eq!(runtime.fds().len(), 3);
+        assert_eq!(runtime.state(), AgentState::Idle);
+
+        release_picker_tx.send(()).unwrap();
+        close_main_tx.send(()).unwrap();
+        drive(&mut runtime, |runtime| runtime.disconnected());
+        main.join().unwrap();
+        picker.join().unwrap();
         upstream.join().unwrap();
     }
 

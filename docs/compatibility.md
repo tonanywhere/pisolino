@@ -53,9 +53,10 @@ confirms a target.
 Observed state is rebuilt only when a new connection arrives with no other
 connection active. Only a failure to establish or service the sole connection
 ends the session; failures on additional connections are dropped. Additional
-connections are accepted one per pump. A stalled additional handshake is
-time-bounded (1 s downstream plus 2 s upstream) and dropped, and can delay
-terminal I/O for that bound; the sole connection gets 2 s plus 2 s. If every
+connections are accepted one per pump, and each handshake runs off the
+supervisor's event loop so terminal input and output keep flowing while it
+completes. A stalled handshake is time-bounded (1 s downstream plus 2 s
+upstream) and dropped; the sole connection gets 2 s plus 2 s. If every
 connection fails in the same pump, the session also ends, unless another
 connection closed cleanly in that pump. Listener-level errors end the session
 even when other connections are active.
