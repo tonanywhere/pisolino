@@ -72,10 +72,11 @@ consumed.
   shutdown's queued interrupt. Input after OMP accepts shutdown is kept as the
   wake key.
 
-## Read the OMP resume hint
+## Read the resume hint
 
-After a normal exit with a confirmed saved session, OMP prints one shell-quoted
-`omp --resume ...` command after terminal restoration. Empty or unconfirmed
+After a normal exit with a confirmed saved session, Codex prints one
+shell-quoted `codex resume ...` command and OMP prints one shell-quoted
+`omp --resume ...` command, after terminal restoration. Empty or unconfirmed
 sessions print no hint.
 
 Ctrl-C from the idle screen replaces the wake message with that same final

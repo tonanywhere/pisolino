@@ -1057,7 +1057,8 @@ impl Codex {
         let target = self
             .target
             .as_ref()
-            .ok_or("no exact resume target is available")?;
+            .filter(|_| self.persisted)
+            .ok_or("no saved Codex conversation is available for resume")?;
         let mut args = vec!["resume".into(), target.session_id.clone().into()];
         args.extend(self.persistent.clone());
         args.extend(["-C".into(), target.cwd.clone().into_os_string()]);
@@ -1066,6 +1067,13 @@ impl Codex {
     pub fn shutdown_input(&self) -> &'static [u8] {
         b"\x03"
     }
+}
+
+pub(crate) fn final_exit_hint(args: &[OsString]) -> String {
+    format!(
+        "Resume this session with\n{}",
+        crate::supervisor::manual_command("codex", args)
+    )
 }
 
 #[cfg(test)]

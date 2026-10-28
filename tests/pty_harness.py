@@ -74,6 +74,8 @@ class Daemon:
         self.methods = []
         self.thread_ids = []
         self.runtime_environments = None
+        self.cwd = str(ROOT)
+        self.saved = True
         self.config_delay = 0
         self.config = {}
         threading.Thread(target=self.accept, daemon=True).start()
@@ -115,7 +117,10 @@ class Daemon:
                 elif method in ('thread/start', 'thread/resume'):
                     self.selected_permissions.append((message['params'].get('permissions'), message['params'].get('sandbox')))
                     target = message['params'].get('threadId', 'fixture-session')
-                    result = {'cwd': str(ROOT), 'thread': {'id': target, 'path': str(ROOT / 'Cargo.toml'), 'status': {'type': 'idle'}, 'turns': [1]}}
+                    thread = {'id': target, 'status': {'type': 'idle'}}
+                    if self.saved:
+                        thread.update(path=str(ROOT / 'Cargo.toml'), turns=[1])
+                    result = {'cwd': self.cwd, 'thread': thread}
                     if self.runtime_environments is not None:
                         result['thread']['environments'] = self.runtime_environments
                     send({'id': message['id'], 'result': result})
@@ -599,6 +604,39 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(session.process.returncode, 1)
         self.assertIn(b'fixture-session', session.output)
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+
+    def test_codex_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
+        self.daemon.cwd = "/tmp/codex cwd/it's"
+        session = self.session(minutes='0')
+        session.send(b'Q')
+        session.finish()
+        output = bytes(session.output)
+        reset = b'\x1b[?1049l'
+        final_surface = output[output.rfind(reset) + len(reset):]
+        self.assertEqual(final_surface.count(b'Resume this session with'), 1)
+        self.assertIn(
+            br"codex 'resume' 'fixture-session' '-C' '/tmp/codex cwd/it'\''s'",
+            final_surface,
+        )
+        self.assert_screen(session, self._testMethodName)
+
+    def test_codex_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+        self.daemon.cwd = "/tmp/codex cwd/it's"
+        session = TerminalSession(self.env, minutes='.01')
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_codex_empty_session_does_not_print_resume_hint(self):
+        self.daemon.saved = False
+        session = self.session(minutes='0')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
 
     def test_terminal_disconnect_reaps_owned_client(self):
         session = self.session(minutes='0')

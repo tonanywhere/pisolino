@@ -2,6 +2,7 @@
 # agent: codex
 # fixture shapes: 0.162.1
 # grid: 120x40 TERM=xterm-256color
-
-cursor=(0, 0)
+Resume this session with
+codex 'resume' '<SESSION>' '-C' '<ROOT>'
+cursor=(0, 2)
 modes=[]

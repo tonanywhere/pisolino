@@ -167,6 +167,19 @@ fn unsaved_paginated_session_waits_for_a_completed_turn() {
 }
 
 #[test]
+fn unsaved_codex_conversation_has_no_resume_arguments_for_a_hint() {
+    let mut adapter = Codex::new(Vec::new());
+    adapter.observe_client(&json!({"id": 1, "method": "thread/start"}));
+    adapter.observe_server(&json!({"id": 1, "result": {"cwd": "/tmp", "thread": {"id": "new", "historyMode": "paginated", "status": {"type": "idle"}}}}));
+    assert!(adapter.resume_args().is_err());
+    adapter.observe_server(&json!({"method": "turn/completed", "params": {"threadId": "new"}}));
+    assert_eq!(
+        adapter.resume_args().unwrap(),
+        ["resume", "new", "-C", "/tmp"].map(std::ffi::OsString::from)
+    );
+}
+
+#[test]
 fn active_collaboration_blocks_until_completion_is_observed() {
     let mut adapter = selected();
     adapter.observe_server(&json!({"method": "item/completed", "params": {"threadId": "exact", "item": {"type": "collabAgentToolCall", "receiverThreadIds": ["child"], "agentsStates": {"child": {"status": "running"}}}}}));

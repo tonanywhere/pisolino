@@ -1,0 +1,8 @@
+# scenario: test_codex_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint
+# agent: codex
+# fixture shapes: 0.162.1
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+codex 'resume' '<SESSION>' '-C' '/tmp/codex cwd/it'\''s'
+cursor=(0, 2)
+modes=[]

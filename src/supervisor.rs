@@ -178,12 +178,10 @@ pub fn run(mut config: Config) -> Result<()> {
         if next_args.is_some() {
             target_hint = next_args.clone();
         }
-        let final_hint = match &runtime {
-            adapter::AgentRuntime::Omp(_) => {
-                next_args.as_deref().map(adapter::omp::final_exit_hint)
-            }
-            adapter::AgentRuntime::Codex(_) => None,
-        };
+        let final_hint = next_args.as_deref().map(|args| match &runtime {
+            adapter::AgentRuntime::Codex(_) => adapter::codex::final_exit_hint(args),
+            adapter::AgentRuntime::Omp(_) => adapter::omp::final_exit_hint(args),
+        });
         drop(client);
         drop(runtime);
         terminal.restore();
@@ -232,8 +230,8 @@ fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
         return Ok(());
     };
     let mut stdout = io::stdout();
-    // Native OMP output can restore the alternate screen before its footer,
-    // leaving that footer above the supervisor's cursor. The confirmed OMP
+    // Native agent output can restore the alternate screen before its footer,
+    // leaving that footer above the supervisor's cursor. The confirmed
     // final-hint path owns this viewport; preserve scrollback with no CSI 3J.
     writeln!(stdout, "\x1b[?6l\x1b[H\x1b[J{hint}")?;
     stdout.flush()?;
@@ -563,11 +561,7 @@ fn wake(
     static_wake(signals, terminal, label)
 }
 
-fn clear_static_wake(label: &str) -> Result<()> {
-    // Keep Codex's existing idle-screen output unchanged.
-    if label != "OMP" {
-        return Ok(());
-    }
+fn clear_static_wake() -> Result<()> {
     let mut stdout = io::stdout();
     stdout.write_all(b"\x1b[1A\r\x1b[2K")?;
     stdout.flush()?;
@@ -591,14 +585,14 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
                 .iter()
                 .any(|signal| !matches!(*signal as i32, libc::SIGWINCH | libc::SIGCHLD))
         {
-            clear_static_wake(label)?;
+            clear_static_wake()?;
             terminal.restore();
             return Ok(false);
         }
         if fds[0].revents != 0 {
             if let Some(n) = terminal::read(0, &mut bytes)? {
                 if n == 0 || bytes[..n].contains(&3) {
-                    clear_static_wake(label)?;
+                    clear_static_wake()?;
                     terminal.restore();
                     return Ok(false);
                 }
@@ -609,7 +603,7 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
                         break;
                     }
                     if terminal::read(0, &mut bytes)? == Some(0) {
-                        clear_static_wake(label)?;
+                        clear_static_wake()?;
                         terminal.restore();
                         return Ok(false);
                     }
