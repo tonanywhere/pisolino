@@ -276,6 +276,9 @@ try:
                                  'params': {}}, masked=True)
                 if os.environ.get('FAKE_STALL_READER'):
                     time.sleep(1)
+            elif data == b'X':
+                # Invalid WebSocket opcode: the proxy pump reports an error.
+                stream.sendall(b'\x83\x00')
             elif data == b'D':
                 ws.send(stream, b'', masked=True, opcode=8)
                 stream.close()

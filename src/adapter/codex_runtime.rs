@@ -128,9 +128,7 @@ impl CodexRuntime {
                 }
             }) {
                 self.dropped = self.dropped.saturating_add(1);
-                if std::env::var_os("PISOLINO_DEBUG").is_some() {
-                    eprintln!("\r\npisolino debug: dropped Codex connection {id}: {error}");
-                }
+                crate::debug::emit(&format!("dropped Codex connection {id}: {error}"));
                 if failure.is_none() {
                     failure = Some(error);
                 }
@@ -183,11 +181,7 @@ impl CodexRuntime {
                         initial_failure = Some(error);
                     } else {
                         self.dropped = self.dropped.saturating_add(1);
-                        if std::env::var_os("PISOLINO_DEBUG").is_some() {
-                            eprintln!(
-                                "\r\npisolino debug: dropped Codex connection handshake: {error}"
-                            );
-                        }
+                        crate::debug::emit(&format!("dropped Codex connection handshake: {error}"));
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => retained.push(handshake),

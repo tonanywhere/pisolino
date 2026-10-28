@@ -1,6 +1,7 @@
 use crate::{
     adapter::{self, AgentRuntime, ShutdownAction},
     config::Config,
+    debug::DebugTarget,
     lifecycle::IdleTimer,
     terminal::{self, Client, Signals, Terminal},
     Result,
@@ -41,62 +42,6 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
         queue.drain(..n);
     }
     Ok(())
-}
-
-enum DebugLog {
-    Off,
-    Stderr,
-    File(std::fs::File),
-}
-
-impl DebugLog {
-    fn from_env() -> Self {
-        let Some(value) = std::env::var_os("PISOLINO_DEBUG") else {
-            return Self::Off;
-        };
-        // The client's fullscreen TUI shares stderr, so diagnostics go to a file
-        // unless stderr is redirected away from the terminal.
-        if !value.is_empty() && value != "0" && value != "1" {
-            let path = std::path::PathBuf::from(value.as_os_str());
-            return match std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-            {
-                Ok(file) => Self::File(file),
-                Err(error) => {
-                    // The client owns a terminal stderr; only warn when redirected.
-                    if unsafe { libc::isatty(2) } != 1 {
-                        eprintln!(
-                            "pisolino: cannot open debug file {}: {error}",
-                            path.display()
-                        );
-                    }
-                    Self::Off
-                }
-            };
-        }
-        if unsafe { libc::isatty(2) } == 1 {
-            Self::Off
-        } else {
-            Self::Stderr
-        }
-    }
-
-    fn is_off(&self) -> bool {
-        matches!(self, Self::Off)
-    }
-
-    fn write(&mut self, diagnostics: &str) {
-        match self {
-            Self::Off => {}
-            Self::Stderr => eprintln!("\r\npisolino debug: {diagnostics}\r"),
-            Self::File(file) => {
-                let _ = writeln!(file, "pisolino debug: {diagnostics}");
-                let _ = file.flush();
-            }
-        }
-    }
 }
 
 #[derive(Default)]
@@ -337,7 +282,7 @@ fn run_client(
     let mut shutdown_pending = false;
     let mut user_interrupt: Option<Instant> = None;
     let mut last_diagnostics = String::new();
-    let mut debug = DebugLog::from_env();
+    let mut debug = DebugTarget::from_env();
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
     let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
     loop {

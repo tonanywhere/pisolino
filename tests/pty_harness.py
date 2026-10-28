@@ -1422,6 +1422,19 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Claude client closed', session.output)
         self.claude_exit(session)
 
+    def test_codex_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
+        debug = Path(self.directory.name) / 'codex-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
+        session = self.session(minutes='0')
+        session.send(b'X')
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            session.read(.05)
+            if b'dropped Codex connection ' in debug.read_bytes():
+                break
+        self.assertIn(b'dropped Codex connection ', debug.read_bytes())
+        self.assertNotIn(b'pisolino debug:', session.output)
+
     def test_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
         debug = Path(self.directory.name) / 'pisolino-debug.log'
         self.env['PISOLINO_DEBUG'] = str(debug)
