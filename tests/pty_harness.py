@@ -534,7 +534,7 @@ class ClaudeRelayTests(unittest.TestCase):
             self.assert_inert(self.relay(env, b'\x00not json\xff'))
             self.assert_inert(self.relay(env, json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop'}).encode()))
-            # The relay caps its read at 1 MiB; a larger payload must not hang.
+            # The relay reads the whole payload; size alone must not drop it.
             oversized = json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop',
                 'prompt': 'x' * (2 << 20)}).encode()
@@ -1327,10 +1327,15 @@ class LifecycleTests(unittest.TestCase):
         self.claude_exit(session)
 
     def test_claude_idle_prompt_never_proves_saved_history(self):
+        debug = Path(self.directory.name) / 'idle-prompt-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
         session = self.claude_session()
         session.send(b'I')
         session.wait(b'CLAUDE_DONE')
         self.claude_quiet(session)
+        diagnostics = debug.read_bytes()
+        self.assertIn(b'turn=false completed=false', diagnostics)
+        self.assertNotIn(b'completed=true', diagnostics)
         self.claude_exit(session)
 
     def test_claude_recent_transcript_write_blocks_hibernation(self):
@@ -1433,6 +1438,9 @@ class LifecycleTests(unittest.TestCase):
             if b'dropped Codex connection ' in debug.read_bytes():
                 break
         self.assertIn(b'dropped Codex connection ', debug.read_bytes())
+        time.sleep(.3)
+        while session.read():
+            pass
         self.assertNotIn(b'pisolino debug:', session.output)
 
     def test_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
