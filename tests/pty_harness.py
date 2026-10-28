@@ -534,7 +534,7 @@ class ClaudeRelayTests(unittest.TestCase):
             self.assert_inert(self.relay(env, b'\x00not json\xff'))
             self.assert_inert(self.relay(env, json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop'}).encode()))
-            # The relay reads the whole payload; size alone must not drop it.
+            # A dead socket must not make the oversized relay input hang.
             oversized = json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop',
                 'prompt': 'x' * (2 << 20)}).encode()
@@ -1334,7 +1334,9 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'CLAUDE_DONE')
         self.claude_quiet(session)
         diagnostics = debug.read_bytes()
-        self.assertIn(b'turn=false completed=false', diagnostics)
+        self.assertRegex(
+            diagnostics,
+            rb'turn=true completed=false[\s\S]*turn=false completed=false')
         self.assertNotIn(b'completed=true', diagnostics)
         self.claude_exit(session)
 
