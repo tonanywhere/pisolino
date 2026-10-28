@@ -18,6 +18,7 @@ function {
   source "$worktree/pisolino.plugin.zsh" || return
   export PISOLINO_BIN="$binary"
   export PISOLINO_MINUTES=0.2
+  typeset -gU path
   path=("$worktree/target/release" $path)
 
   print -r -- "pisolino: prepared this shell"
