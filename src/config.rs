@@ -31,9 +31,9 @@ impl Config {
                 config.args = args.collect();
                 return Ok(config);
             }
-            let value = args.next().ok_or("missing option value")?;
             match key.to_str() {
                 Some("--minutes") => {
+                    let value = option_value(&mut args)?;
                     let minutes: f64 = value.to_str().ok_or("invalid minutes")?.parse()?;
                     if !minutes.is_finite() || minutes < 0.0 {
                         return Err("minutes must be finite and nonnegative".into());
@@ -48,21 +48,36 @@ impl Config {
                     }
                 }
                 Some("--shellsaver") => {
+                    let value = option_value(&mut args)?;
                     config.shellsaver =
                         !matches!(value.to_str(), Some("no" | "No" | "false" | "FALSE" | "0"))
                 }
-                Some("--scene") => match value.to_str() {
+                Some("--scene") => match option_value(&mut args)?.to_str() {
                     Some(scene @ ("aquarium" | "logo" | "hermit" | "party")) => {
                         config.scene = scene.into()
                     }
                     _ => return Err("unknown Shellsaver scene".into()),
                 },
-                Some("--zsh-root") => config.zsh_root = Some(value.into()),
-                _ => return Err(format!("unknown option: {}", key.to_string_lossy()).into()),
+                Some("--zsh-root") => config.zsh_root = Some(option_value(&mut args)?.into()),
+                _ => return Err(unknown(&key).into()),
             }
         }
         Err("expected -- codex [OPTIONS]".into())
     }
+}
+
+fn option_value(args: &mut std::vec::IntoIter<OsString>) -> Result<OsString> {
+    args.next().ok_or_else(|| "missing option value".into())
+}
+
+fn unknown(key: &OsString) -> String {
+    let name = key.to_string_lossy();
+    let kind = if name.starts_with('-') {
+        "unknown option"
+    } else {
+        "unknown command"
+    };
+    format!("{kind}: {name}")
 }
 
 #[cfg(test)]
@@ -84,6 +99,18 @@ mod tests {
         .unwrap()
         .shellsaver
     }
+    #[test]
+    fn unrecognized_supervisor_words_report_command_or_option() {
+        fn error(args: &[&str]) -> String {
+            Config::parse(args.iter().map(Into::into).collect())
+                .unwrap_err()
+                .to_string()
+        }
+        assert_eq!(error(&["frobnicate"]), "unknown command: frobnicate");
+        assert_eq!(error(&["--bogus", "value"]), "unknown option: --bogus");
+        assert_eq!(error(&["--minutes"]), "missing option value");
+    }
+
     #[test]
     fn timers_are_finite_nonnegative_durations() {
         assert_eq!(parse("0").unwrap().timeout, Duration::ZERO);

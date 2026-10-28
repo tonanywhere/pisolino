@@ -1118,10 +1118,11 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertRegex(result.stdout, rb'^pisolino@\d+\.\d+\.\d+\n$')
 
-        for args in [
-            ['--bogus', '--', 'codex'],
-            ['-Vx'],
-            ['--minutes'],
+        for args, message in [
+            (['frobnicate'], b'pisolino: unknown command: frobnicate'),
+            (['--bogus', '--', 'codex'], b'pisolino: unknown option: --bogus'),
+            (['-Vx'], b'pisolino: unknown option: -Vx'),
+            (['--minutes'], b'pisolino: missing option value'),
         ]:
             result = subprocess.run(
                 [str(BINARY), *args],
@@ -1132,7 +1133,7 @@ class LifecycleTests(unittest.TestCase):
                 timeout=8,
             )
             self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn(b'pisolino: ', result.stderr)
+            self.assertIn(message, result.stderr)
             self.assertIn(b'Usage: pisolino', result.stderr)
         self.assertFalse(record.exists())
 
