@@ -4,7 +4,7 @@ import re
 import shutil
 from pathlib import Path
 
-AGENTS = ('codex', 'omp')
+AGENTS = ('codex', 'omp', 'claude')
 FIXTURE_DIR = Path(__file__).resolve().parent / 'fake-bin'
 NAME = re.compile(r'(' + '|'.join(AGENTS) + r')-(.+)\Z')
 

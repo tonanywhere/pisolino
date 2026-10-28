@@ -8,6 +8,8 @@ Run every command from the repository root.
   runs offline; missing dependencies fail instead of downloading.
 - Zsh.
 - Python 3.11+.
+- Bun, for the OMP TypeScript runtime checks (`tests/omp_extension_runtime.ts`).
+  The gate fails when Bun is missing.
 - An Oh My Zsh checkout containing `tools/shellsaver.zsh`. It is not vendored
   here; see [testing.md](testing.md#shellsaver-discovery).
 
@@ -22,8 +24,9 @@ the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
 not require a version increase against any other branch.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
-release build, Zsh checks, and the fake Codex PTY tests. It stops at the first
-failure and never runs live Codex tests.
+release build, the OMP TypeScript runtime checks through Bun, Zsh checks, and
+the fake agent PTY tests. It stops at the first failure and never runs live
+Codex or Claude tests.
 
 ## Test a worktree in this shell
 
@@ -33,7 +36,8 @@ source scripts/prepare-shell.zsh
 ```
 
 The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
-`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex` and `omp` wrappers.
+`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, and
+`claude` wrappers.
 It launches no agent and changes no global configuration.
 
 Launch an agent yourself when ready. An eligible saved session must be idle
@@ -115,6 +119,8 @@ cargo build --release && test -x target/release/pisolino
 ```
 
 No re-link is needed when `pisolino` on `PATH` and `PISOLINO_BIN` both point at
-this checkout's `target/release/pisolino`. New sessions use the rebuilt binary;
-running sessions keep the binary they started with. If `PISOLINO_BIN` points at
-a copied binary, rebuild that copy instead.
+this checkout's `target/release/pisolino`. New sessions use the rebuilt binary.
+A running Codex session keeps the binary it started with; a Claude session
+does not, because each hook re-execs the on-disk path captured at launch.
+Restart a Claude session after rebuilding. If `PISOLINO_BIN` points at a
+copied binary, rebuild that copy instead.

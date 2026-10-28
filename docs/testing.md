@@ -34,8 +34,8 @@ lifecycle tests fail if the checkout is missing; they do not silently skip.
 python3 tests/pty_harness.py
 ```
 
-Covers terminal restoration and owned-process cleanup with a fake Codex
-fixture. These tests require Linux `/proc`; they skip elsewhere. The harness
+Covers terminal restoration and owned-process cleanup with the fake agent
+fixtures. These tests require Linux `/proc`; they skip elsewhere. The harness
 runs the binary under `setsid --ctty` so each session has a controlling
 terminal; `setsid` comes from util-linux. It also fails if
 `target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
@@ -89,7 +89,8 @@ an entry in `TRACKED_MODES`.
 ## Fake agent fixtures
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
-emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol.
+emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol,
+and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
@@ -98,7 +99,8 @@ entry is a suite error before any test runs.
 
 The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
-under the bare names `codex` and `omp`, then prepends that directory to `PATH`.
+under the bare names `codex`, `omp`, and `claude`, then prepends that directory
+to `PATH`.
 `latest` is derived, never checked in, so it cannot go stale. Staged copies
 still import the shared helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.
@@ -185,6 +187,32 @@ Options:
 | `--shellsaver` | Exercise the real Shellsaver wake path. |
 | `--minutes .05` | Use a three-second idle timer for a saved-session test. |
 
-`PISOLINO_DEBUG=1` enables the same diagnostics for a manual helper run.
+`PISOLINO_DEBUG=<file>` enables the same diagnostics for a manual helper run;
+the file target keeps them out of an interactive client's fullscreen TUI.
+
+## Live Claude test
+
+**STOP: this creates a real Claude Code conversation and sends model requests.**
+It is never part of `scripts/verify.sh` and does not answer Claude's own trust
+prompt.
+
+```zsh
+python3 tests/live_claude.py --cwd /already/trusted/directory
+```
+
+It sends one minimal turn with `--model haiku`, asserts that a non-empty
+transcript exists at the first idle state, waits for hibernation, then wakes the
+exact session and checks the resume hint. `--minutes` (default `.4`) sets the
+idle timer.
+
+`--interrupt` sends a long prompt, presses Esc, and asserts that the turn stays
+`Busy` with hibernation blocked for 95 seconds: Claude Code 2.1.311 fires no
+hook on an interrupt. `--clear` asserts `Unknown` with
+`completed=false` and no identity after `/clear`, then that no later event
+restores saved history. The flags are independent: with both, the test checks
+the interrupt first, completes a fresh turn, and then runs `/clear`. Every
+post-action assertion only accepts diagnostics printed after the action;
+`tests/live_claude.py` writes diagnostics to a temporary file through
+`PISOLINO_DEBUG` and deletes it afterwards.
 
 Observed memory and CPU numbers: [verification/pisolino.md](verification/pisolino.md).

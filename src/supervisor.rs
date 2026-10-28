@@ -1,6 +1,7 @@
 use crate::{
     adapter::{self, AgentRuntime, ShutdownAction},
     config::Config,
+    debug::DebugTarget,
     lifecycle::IdleTimer,
     terminal::{self, Client, Signals, Terminal},
     Result,
@@ -16,6 +17,7 @@ use std::{
 };
 
 const QUEUE_LIMIT: usize = 1024 * 1024;
+const INTERRUPT_EXIT_WINDOW: Duration = Duration::from_secs(2);
 
 fn descriptor(fd: i32, events: i16) -> libc::pollfd {
     libc::pollfd {
@@ -179,6 +181,7 @@ pub fn run(mut config: Config) -> Result<()> {
             target_hint = next_args.clone();
         }
         let final_hint = next_args.as_deref().map(|args| match &runtime {
+            adapter::AgentRuntime::Claude(_) => adapter::claude::final_exit_hint(args),
             adapter::AgentRuntime::Codex(_) => adapter::codex::final_exit_hint(args),
             adapter::AgentRuntime::Omp(_) => adapter::omp::final_exit_hint(args),
         });
@@ -277,16 +280,17 @@ fn run_client(
     let mut buffer = [0u8; 16384];
     let mut shutdown_requested = false;
     let mut shutdown_pending = false;
+    let mut user_interrupt: Option<Instant> = None;
     let mut last_diagnostics = String::new();
-    let debug = std::env::var_os("PISOLINO_DEBUG").is_some();
+    let mut debug = DebugTarget::from_env();
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
     let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
     loop {
         timer.update(runtime.state(), runtime.resume_identity(), Instant::now());
-        if debug {
+        if !debug.is_off() {
             let diagnostics = runtime.diagnostics();
             if diagnostics != last_diagnostics {
-                eprintln!("\r\npisolino debug: {diagnostics}\r");
+                debug.write(&diagnostics);
                 last_diagnostics = diagnostics;
             }
         }
@@ -313,10 +317,14 @@ fn run_client(
                     terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
                 }
             }
-            if shutdown_requested && !status.success() {
+            let recent_interrupt =
+                user_interrupt.is_some_and(|pressed| pressed.elapsed() <= INTERRUPT_EXIT_WINDOW);
+            let user_exit =
+                (recent_interrupt || shutdown_requested) && runtime.accepts_interrupt_exit(&status);
+            if shutdown_requested && !status.success() && !user_exit {
                 return Err(format!("{label} exit failed: {status}").into());
             }
-            if !status.success() {
+            if !status.success() && !user_exit {
                 return Err(format!("{label} client failed: {status}").into());
             }
             return Ok((shutdown_requested, wake_input));
@@ -405,6 +413,11 @@ fn run_client(
                 if accepted {
                     wake_input.extend(&buffer[..n]);
                 } else {
+                    // Only a recent Ctrl-C excuses the interrupt exit code; an
+                    // old one must not mask a later spontaneous failure.
+                    if buffer[..n].contains(&3) {
+                        user_interrupt = Some(Instant::now());
+                    }
                     input.push_user(&buffer[..n]);
                 }
             }

@@ -12,11 +12,13 @@ Check, in order:
 Turn on diagnostics for one launch:
 
 ```zsh
-PISOLINO_DEBUG=1 codex
+PISOLINO_DEBUG=/tmp/pisolino.log codex
 ```
 
-Diagnostics print state transitions. They print whenever the variable is set,
-even to `0`; unset it to disable:
+Diagnostics append state transitions to that file. An interactive agent owns
+the terminal, so writing them there would corrupt its fullscreen TUI; `1` or `0`
+instead prints to stderr only when stderr is redirected away from the terminal.
+Unset the variable to disable:
 
 ```zsh
 unset PISOLINO_DEBUG
@@ -71,8 +73,8 @@ scenes: `aquarium`, `logo`, `hermit`, `party`. See
 
 ## A new directory asks for folder trust
 
-Answer Codex's own trust prompt. Pisolino does not change trust settings and
-will not answer it for you.
+Answer the agent's own trust prompt. Pisolino does not change trust settings
+and will not answer it for you.
 
 ## The terminal is left in a bad state
 
@@ -86,8 +88,8 @@ reset
 ## Ctrl-C ended the session instead of waking it
 
 Ctrl-C on the idle screen exits the supervisor by design. To wake, press any
-other key. For OMP, Ctrl-C on the idle screen also replaces the wake message
-with the final `omp --resume ...` command.
+other key. For OMP and Claude, Ctrl-C on the idle screen also replaces the wake
+message with the final `omp --resume ...` or `claude --resume ...` command.
 
 ## Text typed just before hibernation disappeared
 

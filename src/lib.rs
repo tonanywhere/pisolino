@@ -1,5 +1,6 @@
 pub mod adapter;
 pub mod config;
+mod debug;
 mod interrupt;
 pub mod lifecycle;
 pub mod supervisor;

@@ -148,7 +148,8 @@ class Daemon:
 
 
 class TerminalSession:
-    def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex'):
+    def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex',
+                 stderr=None):
         self.agent = agent
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ,
@@ -162,7 +163,9 @@ class TerminalSession:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
         self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
                                          '--shellsaver', 'false', *extra, '--', agent, *agent_args],
-                                        stdin=slave, stdout=slave, stderr=slave, env=env)
+                                        stdin=slave, stdout=slave,
+                                        stderr=slave if stderr is None else stderr,
+                                        env=env)
         self.output = bytearray()
         self.offset = 0
 
@@ -223,6 +226,8 @@ class TerminalSession:
                 self.process.wait(timeout=8)
         os.close(self.master)
         os.close(self.slave)
+        if self.process.stderr is not None:
+            self.process.stderr.close()
 
 
 def cpu_ticks(process):
@@ -235,7 +240,22 @@ SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
 TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
 MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
 TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
-FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session')
+FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session')
+CLAUDE_SOCKET_PREFIX = 'pisolino-claude-'
+
+
+def claude_socket_dirs(root):
+    """Return the live Claude relay temp dirs; each launch generation owns one."""
+    return set(Path(root).glob(CLAUDE_SOCKET_PREFIX + '*'))
+
+
+def tree_snapshot(root):
+    """Map every entry below root to its bytes, so a foreign writer is visible."""
+    root = Path(root)
+    return {
+        str(path.relative_to(root)): path.read_bytes() if path.is_file() else None
+        for path in sorted(root.rglob('*'))
+    }
 
 GOLDEN_DIR = Path(__file__).resolve().parent / 'golden'
 UPDATE_GOLDEN = os.environ.get('UPDATE_GOLDEN') == '1'
@@ -408,9 +428,11 @@ class FixtureTests(unittest.TestCase):
         return directory
 
     def test_discover_orders_shapes_numerically(self):
-        directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
+        directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
+                                     'claude-2.1.311'])
         self.assertEqual(fixtures.discover(directory),
-                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1']})
+                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1'],
+                          'claude': ['2.1.311']})
 
     def test_discover_rejects_bare_names_and_missing_agents(self):
         bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
@@ -427,12 +449,14 @@ class FixtureTests(unittest.TestCase):
             fixtures.discover(directory)
 
     def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
-        source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'])
-        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1'):
+        source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
+                                  'claude-2.1.311'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.311'):
             (source / name).chmod(0o755)
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
-            for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1')):
+            for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1'),
+                                 ('claude', '2.1.311')):
                 staged = bin_dir / agent
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
@@ -452,6 +476,71 @@ class FixtureTests(unittest.TestCase):
             case.tearDown()
 
 
+class ClaudeRelayTests(unittest.TestCase):
+    """A13: the hook relay must never disturb Claude's UI or exit status."""
+
+    @classmethod
+    def setUpClass(cls):
+        require_fresh_binary()
+
+    def base_env(self):
+        return {key: value for key, value in os.environ.items()
+                if key not in ('PISOLINO_CLAUDE_SOCKET', 'PISOLINO_CLAUDE_AUTH')}
+
+    def relay(self, env, stdin=b''):
+        return subprocess.run([str(BINARY), '__claude-hook'], input=stdin,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, timeout=8)
+
+    def assert_inert(self, result):
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b'')
+        self.assertEqual(result.stderr, b'')
+
+    def test_missing_environment_is_silent(self):
+        payload = json.dumps({'session_id': 's', 'hook_event_name': 'Stop'}).encode()
+        self.assert_inert(self.relay(self.base_env(), payload))
+
+    def test_oversized_payload_reaches_the_socket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'hook.sock'
+            receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            receiver.bind(str(path))
+            receiver.settimeout(3)
+            env = self.base_env() | {
+                'PISOLINO_CLAUDE_SOCKET': str(path),
+                'PISOLINO_CLAUDE_AUTH': 'secret',
+            }
+            payload = json.dumps({
+                'session_id': 's',
+                'hook_event_name': 'Stop',
+                'prompt': 'x' * (2 << 20),
+            }).encode()
+            try:
+                self.assert_inert(self.relay(env, payload))
+                reduced = receiver.recv(65536)
+            finally:
+                receiver.close()
+            self.assertIn(b'"event":"Stop"', reduced)
+            self.assertIn(b'"auth":"secret"', reduced)
+
+    def test_garbage_oversized_and_dead_socket_input_is_silent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = self.base_env() | {
+                'PISOLINO_CLAUDE_SOCKET': str(Path(directory) / 'missing.sock'),
+                'PISOLINO_CLAUDE_AUTH': 'secret',
+            }
+            self.assert_inert(self.relay(env, b''))
+            self.assert_inert(self.relay(env, b'\x00not json\xff'))
+            self.assert_inert(self.relay(env, json.dumps({
+                'session_id': 's', 'hook_event_name': 'Stop'}).encode()))
+            # A dead socket must not make the oversized relay input hang.
+            oversized = json.dumps({
+                'session_id': 's', 'hook_event_name': 'Stop',
+                'prompt': 'x' * (2 << 20)}).encode()
+            self.assert_inert(self.relay(env, oversized))
+
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -459,8 +548,15 @@ class LifecycleTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
         root = Path(self.directory.name)
         self.daemon = Daemon(root)
+        (root / 'claude').mkdir()
         self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
+                    'FAKE_CLAUDE_DIR': str(root / 'claude'),
+                    'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
+        for key in [key for key in self.env
+                    if (key.startswith('FAKE_CLAUDE_') and key != 'FAKE_CLAUDE_DIR')
+                    or key == 'PISOLINO_DEBUG']:
+            self.env.pop(key)
         self.sessions = []
 
     def session(self, **kwargs):
@@ -1160,6 +1256,412 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Codex client closed', session.output)
         session.send(b'Q')
         session.finish()
+
+
+    def claude_session(self, minutes='.01', agent_args=(), extra=()):
+        session = TerminalSession(self.env, minutes=minutes, agent='claude',
+                                  extra=extra, agent_args=agent_args)
+        self.sessions.append(session)
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        return session
+
+    def claude_quiet(self, session, seconds=1.5):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            session.read(.05)
+        self.assertNotIn(b'Claude client closed', session.output)
+        self.assertIsNone(session.process.poll())
+
+    def claude_exit(self, session):
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+
+    def wait_until(self, predicate, seconds=5):
+        deadline = time.monotonic() + seconds
+        while not predicate() and time.monotonic() < deadline:
+            time.sleep(.01)
+        return predicate()
+
+    def test_claude_hibernates_after_completed_turn_and_resumes_exact_session_without_prompt(self):
+        record = Path(self.directory.name) / 'claude-argv.json'
+        self.env['FAKE_CLAUDE_RECORD_ARGS'] = str(record)
+        session = self.claude_session(
+            agent_args=('--model', 'sonnet', 'PROMPT MUST NOT REPLAY'))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'x')
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        argv = json.loads(record.read_text())
+        self.assertEqual(argv[:4], ['--resume', 'fake-claude-session', '--model', 'sonnet'])
+        self.assertNotIn('PROMPT MUST NOT REPLAY', argv)
+        self.assertEqual(argv[-2], '--settings')
+        hooks = json.loads(argv[-1])['hooks']
+        self.assertEqual(set(hooks), {'SessionStart', 'UserPromptSubmit', 'Stop',
+                                      'StopFailure', 'SessionEnd', 'Notification'})
+        self.assertEqual(hooks['Notification'][0]['matcher'], 'idle_prompt')
+        self.claude_exit(session)
+
+    def test_claude_fresh_session_without_a_turn_never_hibernates(self):
+        session = self.claude_session()
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_active_turn_blocks_hibernation(self):
+        session = self.claude_session()
+        session.send(b'B')
+        self.claude_quiet(session)
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'x')
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        self.claude_exit(session)
+
+    def test_claude_background_tasks_at_stop_block_hibernation(self):
+        self.env['FAKE_CLAUDE_BG'] = '1'
+        session = self.claude_session()
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_idle_prompt_after_a_completed_turn_does_not_hibernate(self):
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'I')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session, 2.5)
+        self.claude_exit(session)
+
+    def test_claude_idle_prompt_never_proves_saved_history(self):
+        debug = Path(self.directory.name) / 'idle-prompt-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
+        session = self.claude_session()
+        session.send(b'I')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        diagnostics = debug.read_bytes()
+        self.assertRegex(
+            diagnostics,
+            rb'turn=true completed=false[\s\S]*turn=false completed=false')
+        self.assertNotIn(b'completed=true', diagnostics)
+        self.claude_exit(session)
+
+    def test_claude_recent_transcript_write_blocks_hibernation(self):
+        self.env['FAKE_CLAUDE_FRESH_TRANSCRIPT'] = '1'
+        session = self.claude_session()
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_draft_does_not_block_hibernation(self):
+        session = self.claude_session()
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'unsent draft')
+        session.wait(b'Claude client closed')
+        session.send(b'x')
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        self.claude_exit(session)
+
+    def test_claude_worktree_launch_is_supervised_without_hibernation(self):
+        session = self.claude_session(agent_args=('-w', 'x'))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_user_settings_flag_is_preserved(self):
+        record = Path(self.directory.name) / 'claude-settings-argv.json'
+        self.env['FAKE_CLAUDE_RECORD_ARGS'] = str(record)
+        session = self.claude_session(agent_args=('--settings', '{}'))
+        argv = json.loads(record.read_text())
+        self.assertEqual(argv.count('--settings'), 1)
+        self.assertEqual(argv[:2], ['--settings', '{}'])
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_clean_exit_prints_one_exact_resume_hint(self):
+        session = self.claude_session(minutes='0', agent_args=('--model', 'sonnet'))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assertIn(
+            b"claude '--resume' 'fake-claude-session' '--model' 'sonnet'",
+            session.output)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_claude_exit_without_a_completed_turn_prints_no_resume_hint(self):
+        session = self.claude_session(minutes='0')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_claude_hibernated_ctrl_c_prints_resume_hint(self):
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'\x03')
+        session.finish()
+        self.assertIn(b"claude '--resume' 'fake-claude-session'", session.output)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_claude_bare_mode_is_supervised_without_hibernation(self):
+        session = self.claude_session(agent_args=('--bare',))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
+        self.claude_exit(session)
+
+    def test_claude_clear_resets_saved_history_even_if_stop_follows(self):
+        self.env['FAKE_CLAUDE_CLEAR_TRANSCRIPT'] = '1'
+        session = self.claude_session(minutes='.02')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'C')
+        session.wait(b'CLAUDE_CLEARED')
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            session.read(.05)
+        self.assertNotIn(b'Claude client closed', session.output)
+        self.claude_exit(session)
+
+    def test_codex_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
+        debug = Path(self.directory.name) / 'codex-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
+        session = self.session(minutes='0')
+        session.send(b'X')
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            session.read(.05)
+            if b'dropped Codex connection ' in debug.read_bytes():
+                break
+        self.assertIn(b'dropped Codex connection ', debug.read_bytes())
+        time.sleep(.3)
+        while session.read():
+            pass
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_debug_file_target_keeps_diagnostics_out_of_the_tui(self):
+        debug = Path(self.directory.name) / 'pisolino-debug.log'
+        self.env['PISOLINO_DEBUG'] = str(debug)
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_exit(session)
+        self.assertIn(b'pisolino debug: Claude state=', debug.read_bytes())
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_debug_flag_leaves_a_terminal_stderr_untouched(self):
+        self.env['PISOLINO_DEBUG'] = '1'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_exit(session)
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_debug_flag_prints_to_a_redirected_stderr(self):
+        session = TerminalSession({**self.env, 'PISOLINO_DEBUG': '1'}, minutes='0',
+                                  agent='claude', stderr=subprocess.PIPE)
+        self.sessions.append(session)
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertIn(b'pisolino debug: Claude state=', session.process.stderr.read())
+        self.assertNotIn(b'pisolino debug:', session.output)
+
+    def test_claude_exit_130_after_double_ctrl_c_is_a_clean_user_exit(self):
+        # A real client can die with 130 when Ctrl-C reaches it before its TUI
+        # enables raw mode; that is a user exit, not a client failure.
+        self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        time.sleep(.1)
+        session.send(b'\x03')
+        session.finish()
+        self.assertNotIn(b'client failed', session.output)
+        self.assertIn(b"claude '--resume' 'fake-claude-session'", session.output)
+
+    def test_claude_shutdown_with_exit_130_still_hibernates(self):
+        # pisolino's own Ctrl-C cadence can also produce 130; that is a successful
+        # automatic shutdown, not a failure.
+        self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_claude_exit_130_long_after_ctrl_c_is_a_client_failure(self):
+        # A single Ctrl-C stops being an excuse once the window passes.
+        self.env['FAKE_CLAUDE_EXIT_AFTER'] = '2.5'
+        session = self.claude_session(minutes='0')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'\x03')
+        session.wait(b'Press Ctrl-C again to exit')
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'Claude client failed: exit status: 130', session.output)
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_claude_unexplained_exit_130_is_a_client_failure(self):
+        # No Ctrl-C was forwarded and no shutdown was requested.
+        self.env['FAKE_CLAUDE_CRASH_130'] = '1'
+        session = self.claude_session(minutes='0')
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'Claude client failed: exit status: 130', session.output)
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_claude_shellsaver_idle_screen_ctrl_c_exits(self):
+        session = self.claude_session(
+            minutes='.01',
+            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+        self.assert_screen(session, self._testMethodName)
+
+    def test_claude_passthrough_preserves_argv_exit_code_and_streams(self):
+        # C7/A6: once any bypass path is taken, pisolino must not touch the run.
+        cases = [
+            (('--version',), 0, b'2.1.311 (Claude Code)\n'),
+            (('-p', 'hello'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
+            (('mcp', 'list'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
+            (('--model', 'sonnet'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
+            (('--resume', 'missing-session'), 1,
+             b'No conversation found with session ID: missing-session\n'),
+        ]
+        for index, (args, status, output) in enumerate(cases):
+            with self.subTest(args=args):
+                record = Path(self.directory.name) / f'claude-passthrough-{index}.json'
+                env = {**self.env, 'FAKE_CLAUDE_RECORD_ARGS': str(record)}
+                result = subprocess.run(
+                    [str(BINARY), '--minutes', '0', '--shellsaver', 'false',
+                     '--', 'claude', *args],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=env,
+                    timeout=8,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(json.loads(record.read_text()), list(args))
+                self.assertEqual(result.stdout, output)
+                self.assertEqual(result.stderr, b'')
+                self.assertNotIn(b'pisolino', result.stdout + result.stderr)
+
+    def test_claude_multi_cycle_wake_uses_a_fresh_socket_and_leaves_no_temp_dirs(self):
+        baseline = claude_socket_dirs(self.directory.name)
+        session = self.claude_session(minutes='.01')
+        seen = []
+        for cycle in range(4):
+            if cycle:
+                session.send(b'x')
+                session.wait(b'CLAUDE_READY fake-claude-session')
+            current = claude_socket_dirs(self.directory.name) - baseline
+            self.assertEqual(len(current), 1, current)
+            directory = current.pop()
+            self.assertTrue((directory / 'hook.sock').is_socket(), directory)
+            seen.append(directory)
+            session.send(b'P')
+            session.wait(b'CLAUDE_DONE')
+            session.wait(b'Claude client closed')
+            self.assertTrue(
+                self.wait_until(lambda: not (claude_socket_dirs(self.directory.name) - baseline)),
+                claude_socket_dirs(self.directory.name) - baseline)
+        self.assertEqual(len(set(seen)), 4)
+        self.claude_exit(session)
+        self.assertTrue(self.wait_until(lambda: not (claude_socket_dirs(self.directory.name) - baseline)),
+                        claude_socket_dirs(self.directory.name) - baseline)
+
+    def test_claude_unanswered_exit_cancels_automatic_resume_and_reaps_client(self):
+        # B17: a client that ignores Ctrl-C must not be resumed by force.
+        self.env['FAKE_CLAUDE_IGNORE_EXIT'] = '1'
+        baseline = claude_socket_dirs(self.directory.name)
+        session = self.claude_session(minutes='.01')
+        children = Path(
+            f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split()
+        self.assertEqual(len(children), 1)
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        started = time.monotonic()
+        session.wait(b'automatic resume cancelled', seconds=15)
+        self.assertGreaterEqual(time.monotonic() - started, 5)
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertNotIn(b'Claude client closed', session.output)
+        self.assertIn(b'Resume manually:', session.output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+        self.assertEqual(claude_socket_dirs(self.directory.name) - baseline, set())
+
+    def test_claude_sigterm_reaps_client_and_removes_socket_directory(self):
+        # D4: an external SIGTERM is an orderly supervisor shutdown.
+        baseline = claude_socket_dirs(self.directory.name)
+        session = self.claude_session(minutes='0')
+        children = Path(
+            f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split()
+        self.assertEqual(len(children), 1)
+        self.assertEqual(len(claude_socket_dirs(self.directory.name) - baseline), 1)
+        session.process.send_signal(signal.SIGTERM)
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'supervisor interrupted', session.output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+        self.assertTrue(self.wait_until(lambda: not (claude_socket_dirs(self.directory.name) - baseline)),
+                        claude_socket_dirs(self.directory.name) - baseline)
+
+    def test_claude_never_modifies_the_claude_config_directory(self):
+        # A12: pisolino injects hooks through --settings only, never through files.
+        config_dir = Path(self.directory.name) / 'claude-config'
+        (config_dir / 'nested').mkdir(parents=True)
+        (config_dir / 'settings.json').write_text('{"theme": "dark"}\n')
+        (config_dir / 'nested' / 'state.bin').write_bytes(b'\x00\x01state')
+        self.env['CLAUDE_CONFIG_DIR'] = str(config_dir)
+        before = tree_snapshot(config_dir)
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.wait(b'Claude client closed')
+        session.send(b'x')
+        session.wait(b'CLAUDE_READY fake-claude-session')
+        self.claude_exit(session)
+        self.assertEqual(tree_snapshot(config_dir), before)
 
 
 if __name__ == '__main__':
