@@ -181,10 +181,12 @@ impl ClaudeState {
             .map(|identity| identity.session_id.as_str())
             != Some(session_id)
         {
-            // A confirmed target is replaced only by an explicit fork switch.
-            // Without an identity, only a session start or a new prompt may
-            // adopt one; late events from the old session are ignored.
-            let fork_switch = event == "SessionStart" && source == Some("fork");
+            // A confirmed target is replaced only by an explicit fork switch
+            // while no turn is running. Without an identity, only a session
+            // start or a new prompt may adopt one; late events from the old
+            // session are ignored.
+            let fork_switch =
+                event == "SessionStart" && source == Some("fork") && !self.turn_active;
             let may_adopt =
                 self.identity.is_none() && matches!(event, "SessionStart" | "UserPromptSubmit");
             if !fork_switch && !may_adopt {
@@ -203,7 +205,8 @@ impl ClaudeState {
         let mut ended_without_session_start = false;
         match event {
             "SessionStart" => {
-                if source != Some("compact") {
+                // A late start must not mark a running turn idle.
+                if source != Some("compact") && !self.turn_active {
                     self.reset_flags();
                     self.completed_turn = matches!(source, Some("resume") | Some("fork"));
                 }
@@ -1135,6 +1138,15 @@ mod tests {
                 cwd: PathBuf::from("/work"),
             })
         );
+    }
+
+    #[test]
+    fn a_fork_during_a_live_turn_is_ignored() {
+        let mut state = completed("s");
+        state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p2"})));
+        state.observe(&record("SessionStart", "forked", json!({"source": "fork"})));
+        assert_eq!(state.state(), AgentState::Busy);
+        assert_eq!(state.resume_identity(), None);
     }
 
     #[test]
