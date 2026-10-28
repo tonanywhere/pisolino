@@ -118,4 +118,21 @@ if (( result_status != 127 )) || ! command grep -q 'set PISOLINO_BIN or put piso
   exit 1
 fi
 
+# Sourcing the worktree helper must keep the caller's shell options intact and
+# must make `pisolino` mean the worktree build.
+(
+  cd -- "${test_dir:h}"
+  emulate -L zsh
+  set +eu
+  source scripts/prepare-shell.zsh > /dev/null
+  if [[ "$options[errexit]" != off ]] || [[ "$options[nounset]" != off ]]; then
+    print -u2 -- 'pisolino test failed: prepare-shell changed caller shell options'
+    exit 1
+  fi
+  if [[ "${commands[pisolino]:-}" != "${test_dir:h}/target/release/pisolino" ]]; then
+    print -u2 -- 'pisolino test failed: prepare-shell did not prioritize the worktree binary'
+    exit 1
+  fi
+) || exit 1
+
 print -- 'pisolino plugin tests passed'
