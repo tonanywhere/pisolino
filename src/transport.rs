@@ -33,13 +33,6 @@ pub struct Endpoint {
     pub listener: UnixListener,
 }
 
-#[allow(clippy::large_enum_variant)]
-pub enum Accepted {
-    Proxy(Proxy),
-    Idle,
-    Dropped,
-}
-
 impl Endpoint {
     pub fn new() -> Result<Self> {
         let directory = tempfile::Builder::new().prefix("pisolino-").tempdir()?;
@@ -52,34 +45,19 @@ impl Endpoint {
             listener,
         })
     }
-    pub fn accept(
-        &self,
-        upstream: &Path,
-        downstream_timeout: Duration,
-        upstream_timeout: Duration,
-        tolerate_failure: bool,
-    ) -> Result<Accepted> {
-        let downstream = match self.listener.accept() {
-            Ok((stream, _)) => stream,
+    /// Hands back the queued connection without completing its WebSocket
+    /// handshake. Handshakes run off the event loop because a stalled peer can
+    /// hold both sockets for seconds.
+    pub fn accept(&self) -> io::Result<Option<UnixStream>> {
+        match self.listener.accept() {
+            Ok((stream, _)) => Ok(Some(stream)),
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                return Ok(Accepted::Idle)
-            }
-            Err(error) => return Err(error.into()),
-        };
-        // The queued connection is consumed even when the handshake fails, so
-        // dropping it cannot leave the listener readable.
-        match bridge(downstream, upstream, downstream_timeout, upstream_timeout) {
-            Ok(proxy) => Ok(Accepted::Proxy(proxy)),
-            Err(error) if tolerate_failure => {
-                if std::env::var_os("PISOLINO_DEBUG").is_some() {
-                    eprintln!("\r\npisolino debug: dropped Codex connection handshake: {error}");
-                }
-                Ok(Accepted::Dropped)
+                Ok(None)
             }
             Err(error) => Err(error),
         }
@@ -104,7 +82,7 @@ fn connect_upstream(upstream: &Path, timeout: Duration) -> io::Result<UnixStream
     }
 }
 
-fn bridge(
+pub(crate) fn bridge(
     downstream: UnixStream,
     upstream: &Path,
     downstream_timeout: Duration,
@@ -548,7 +526,7 @@ fn disconnected(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Accepted, Endpoint, Proxy};
+    use super::{bridge, Endpoint, Proxy};
     use std::{
         io::Write,
         os::unix::net::{UnixListener, UnixStream},
@@ -562,18 +540,7 @@ mod tests {
     #[test]
     fn accept_reports_idle_without_a_pending_connection() {
         let endpoint = Endpoint::new().unwrap();
-        match endpoint
-            .accept(
-                std::path::Path::new("/nonexistent"),
-                Duration::from_millis(50),
-                Duration::from_millis(50),
-                false,
-            )
-            .unwrap()
-        {
-            Accepted::Idle => {}
-            _ => panic!("expected idle"),
-        }
+        assert!(endpoint.accept().unwrap().is_none());
     }
 
     #[test]
@@ -594,12 +561,13 @@ mod tests {
             let _ = tungstenite::client("ws://localhost/rpc", stream);
         });
         connected_rx.recv().unwrap();
+        let downstream = endpoint.accept().unwrap().unwrap();
         let start = Instant::now();
-        let result = endpoint.accept(
+        let result = bridge(
+            downstream,
             &upstream_path,
             Duration::from_millis(50),
             Duration::from_millis(50),
-            false,
         );
         let Err(error) = result else {
             panic!("expected a handshake error")
@@ -618,18 +586,14 @@ mod tests {
     }
 
     fn accepted(endpoint: &Endpoint, upstream: &std::path::Path) -> Proxy {
-        match endpoint
-            .accept(
-                upstream,
-                Duration::from_secs(2),
-                Duration::from_secs(2),
-                false,
-            )
-            .unwrap()
-        {
-            Accepted::Proxy(proxy) => proxy,
-            _ => panic!("expected a proxy"),
-        }
+        let downstream = endpoint.accept().unwrap().expect("a queued connection");
+        bridge(
+            downstream,
+            upstream,
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        )
+        .unwrap()
     }
 
     fn frame(fin: bool, opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
