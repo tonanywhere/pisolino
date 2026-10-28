@@ -171,8 +171,9 @@ Supervised versus direct commands:
 - A subcommand name that appears as an option value, for example
   `--model agents`, is not mistaken for a command.
 - The original options are replayed on wake. `--worktree/-w`, `--environment`,
-  `--remote-control/--rc`, `--channels`, unknown short flags, and unknown long
-  options with a separate value mark the launch unreplayable: it stays
+  `--remote-control/--rc`, `--channels`,
+  `--dangerously-load-development-channels`, unknown short flags, and unknown
+  long options with a separate value mark the launch unreplayable: it stays
   supervised but never hibernates.
 
 Hibernation requires a confirmed idle session with saved history. Two extra
