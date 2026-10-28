@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Fake Claude Code 2.1.310 TUI: real hooks, argv rules, and Ctrl-C handling."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+
+CONFLICT = (
+    '--session-id can only be used with --continue or --resume if '
+    '--fork-session is also specified.'
+)
+
+args = sys.argv[1:]
+record = os.environ.get('FAKE_CLAUDE_RECORD_ARGS')
+if record:
+    Path(record).write_text(json.dumps(args))
+if '--version' in args or '-v' in args:
+    print('2.1.310 (Claude Code)')
+    sys.exit(0)
+if '--help' in args or '-h' in args:
+    print('Usage: claude [options]')
+    sys.exit(0)
+
+root = Path(os.environ['FAKE_CLAUDE_DIR'])
+
+resume = None
+session_opt = None
+settings_arg = None
+i = 0
+while i < len(args):
+    arg = args[i]
+    if arg.startswith('--') and '=' in arg:
+        name, value = arg.split('=', 1)
+        i += 1
+    elif arg in ('--resume', '--session-id', '--settings') and i + 1 < len(args):
+        name, value = arg, args[i + 1]
+        i += 2
+    else:
+        name, value = arg, None
+        i += 1
+    if name == '--resume' and value is not None:
+        resume = value
+    elif name == '--session-id' and value is not None:
+        session_opt = value
+    elif name == '--settings' and value is not None:
+        # Probed on 2.1.310: repeated --settings replace each other; the last wins.
+        settings_arg = value
+
+if session_opt is not None and resume is not None and '--fork-session' not in args:
+    print(CONFLICT)
+    sys.exit(1)
+if resume is not None:
+    path = root / (resume + '.jsonl')
+    if not path.is_file() or path.stat().st_size == 0:
+        print(f'No conversation found with session ID: {resume}')
+        sys.exit(1)
+
+hooks = {}
+if settings_arg:
+    try:
+        parsed = json.loads(settings_arg)
+    except json.JSONDecodeError:
+        parsed = {}
+    if isinstance(parsed, dict) and isinstance(parsed.get('hooks'), dict):
+        hooks = parsed['hooks']
+hooks_enabled = '--bare' not in args and '--safe-mode' not in args
+
+state = {'session_id': resume or 'fake-claude-session', 'prompt_id': None}
+prompts = 0
+fresh = os.environ.get('FAKE_CLAUDE_FRESH_TRANSCRIPT') == '1'
+turn_seconds = float(os.environ.get('FAKE_CLAUDE_TURN_SECONDS', '0.3'))
+
+
+def transcript():
+    return root / (state['session_id'] + '.jsonl')
+
+
+def say(text):
+    sys.stdout.write(text + '\r\n')
+    sys.stdout.flush()
+
+
+def fire(event, **fields):
+    if not hooks_enabled:
+        return
+    payload = {
+        'session_id': state['session_id'],
+        'transcript_path': str(transcript()),
+        'cwd': os.getcwd(),
+        'hook_event_name': event,
+        'prompt_id': state['prompt_id'],
+        **fields,
+    }
+    data = json.dumps(payload)
+    for group in hooks.get(event, []):
+        matcher = group.get('matcher')
+        if event == 'Notification' and matcher and matcher != fields.get('notification_type'):
+            continue
+        for hook in group.get('hooks', []):
+            command = hook.get('command')
+            if command:
+                subprocess.run(command, shell=True, input=data, text=True, env=os.environ)
+
+
+def touch_forever(path):
+    while True:
+        Path(path).touch()
+        time.sleep(0.2)
+
+
+def write_prompt():
+    global prompts
+    prompts += 1
+    state['prompt_id'] = f'fake-prompt-{prompts}'
+    fire('UserPromptSubmit')
+    path = transcript()
+    with open(path, 'a') as fh:
+        fh.write(json.dumps({
+            'type': 'user',
+            'session_id': state['session_id'],
+            'prompt_id': state['prompt_id'],
+        }) + '\n')
+    if fresh:
+        threading.Thread(target=touch_forever, args=(path,), daemon=True).start()
+    else:
+        stamp = time.time() - 60
+        os.utime(path, (stamp, stamp))
+
+
+def turn(seconds):
+    write_prompt()
+    say('CLAUDE_WORKING')
+    time.sleep(seconds)
+    background = [{'type': 'shell', 'id': 'fake-bg'}] if os.environ.get('FAKE_CLAUDE_BG') == '1' else []
+    fire('Stop', background_tasks=background, session_crons=[])
+    say('CLAUDE_DONE')
+
+
+def idle_turn():
+    write_prompt()
+    say('CLAUDE_WORKING')
+    time.sleep(0.3)
+    fire('Notification', notification_type='idle_prompt')
+    say('CLAUDE_DONE')
+
+
+def clear_turn():
+    fire('SessionEnd', reason='clear')
+    state['session_id'] = 'fake-claude-cleared'
+    state['prompt_id'] = None
+    # Opt-in saved history for the cleared id, so tests prove the state machine
+    # (not a missing transcript) blocks hibernation after /clear.
+    if os.environ.get('FAKE_CLAUDE_CLEAR_TRANSCRIPT') == '1':
+        path = transcript()
+        path.write_text(json.dumps({
+            'type': 'user',
+            'session_id': state['session_id'],
+        }) + '\n')
+        stamp = time.time() - 60
+        os.utime(path, (stamp, stamp))
+    fire('SessionStart', source='clear')
+    fire('Stop', background_tasks=[], session_crons=[])
+    say('CLAUDE_CLEARED')
+
+
+saved = None
+if sys.stdin.isatty():
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+
+try:
+    say('CLAUDE_READY ' + state['session_id'])
+    fire('SessionStart', source='resume' if resume is not None else 'startup')
+    c_press = None
+    while True:
+        chunk = os.read(0, 1024)
+        if not chunk:
+            break
+        for byte in chunk:
+            if byte == 0x03:
+                now = time.monotonic()
+                if c_press is not None and now - c_press <= 0.8:
+                    fire('SessionEnd', reason='prompt_input_exit')
+                    sys.exit(0)
+                c_press = now
+                say('Press Ctrl-C again to exit')
+            elif byte == ord('P'):
+                turn(turn_seconds)
+            elif byte == ord('B'):
+                turn(2.0)
+            elif byte == ord('I'):
+                idle_turn()
+            elif byte == ord('C'):
+                clear_turn()
+            elif byte >= 0x20 and byte != 0x7f:
+                say('CLAUDE_INPUT')
+finally:
+    if saved is not None:
+        termios.tcsetattr(0, termios.TCSANOW, saved)
+sys.exit(0)
