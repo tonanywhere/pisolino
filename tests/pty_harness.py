@@ -501,6 +501,29 @@ class ClaudeRelayTests(unittest.TestCase):
         payload = json.dumps({'session_id': 's', 'hook_event_name': 'Stop'}).encode()
         self.assert_inert(self.relay(self.base_env(), payload))
 
+    def test_oversized_payload_reaches_the_socket(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'hook.sock'
+            receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            receiver.bind(str(path))
+            receiver.settimeout(3)
+            env = self.base_env() | {
+                'PISOLINO_CLAUDE_SOCKET': str(path),
+                'PISOLINO_CLAUDE_AUTH': 'secret',
+            }
+            payload = json.dumps({
+                'session_id': 's',
+                'hook_event_name': 'Stop',
+                'prompt': 'x' * (2 << 20),
+            }).encode()
+            try:
+                self.assert_inert(self.relay(env, payload))
+                reduced = receiver.recv(65536)
+            finally:
+                receiver.close()
+            self.assertIn(b'"event":"Stop"', reduced)
+            self.assertIn(b'"auth":"secret"', reduced)
+
     def test_garbage_oversized_and_dead_socket_input_is_silent(self):
         with tempfile.TemporaryDirectory() as directory:
             env = self.base_env() | {

@@ -84,7 +84,7 @@ pub fn relay_main() -> Result<()> {
         return Ok(());
     };
     let mut input = Vec::new();
-    let _ = std::io::stdin().take(1 << 20).read_to_end(&mut input);
+    let _ = std::io::stdin().read_to_end(&mut input);
     let Some(bytes) = reduce(&input, &auth) else {
         return Ok(());
     };
