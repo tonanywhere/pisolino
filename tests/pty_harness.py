@@ -1326,6 +1326,15 @@ class LifecycleTests(unittest.TestCase):
         self.claude_quiet(session)
         self.claude_exit(session)
 
+    def test_claude_idle_prompt_after_a_completed_turn_does_not_hibernate(self):
+        session = self.claude_session(minutes='.01')
+        session.send(b'P')
+        session.wait(b'CLAUDE_DONE')
+        session.send(b'I')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session, 2.5)
+        self.claude_exit(session)
+
     def test_claude_idle_prompt_never_proves_saved_history(self):
         debug = Path(self.directory.name) / 'idle-prompt-debug.log'
         self.env['PISOLINO_DEBUG'] = str(debug)
