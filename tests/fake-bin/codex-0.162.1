@@ -64,10 +64,35 @@ def explicit_resume_target(arguments):
 
 resume_target = explicit_resume_target(args)
 picker = bool(args and args[0] == 'resume' and resume_target is None)
+
+
+def receive_frame(source):
+    source.settimeout(5)
+    try:
+        return ws.receive(source, max_frame=FRAME_LIMIT, mask_pong=True)
+    except TimeoutError:
+        raise AssertionError('timed out waiting for fixture frame')
+
+
+def receive_result(source, expected_id):
+    while True:
+        opcode, payload = receive_frame(source)
+        if opcode == 8:
+            raise AssertionError(f'connection closed waiting for {expected_id!r}')
+        if opcode in (9, 10):
+            continue
+        message = json.loads(payload)
+        if message.get('id') != expected_id:
+            continue
+        if 'result' not in message or 'error' in message:
+            raise AssertionError(f'unexpected response for {expected_id!r}')
+        return message
+
+
 path = args[args.index('--remote') + 1].removeprefix('unix://')
 stream = ws.connect(path)
 ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+receive_result(stream, 1)
 ws.send(stream, {'method': 'initialized'}, masked=True)
 target = None if picker else (resume_target or 'fixture-session')
 
@@ -111,7 +136,7 @@ if picker:
     while True:
         readable, _, _ = select.select([0, stream], [], [])
         if stream in readable:
-            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            opcode, payload = receive_frame(stream)
             if opcode == 8:
                 sys.exit(1)
             continue
@@ -127,7 +152,7 @@ if picker:
             stream.close()
             stream = ws.connect(path)
             ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
-            ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            receive_result(stream, 1)
             ws.send(stream, {'method': 'initialized'}, masked=True)
             send_thread_request(target)
             break
@@ -136,7 +161,7 @@ catalog_count = 0
 command_seen = not EXPECT_COMMAND
 response_seen = False
 while True:
-    opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+    opcode, payload = receive_frame(stream)
     if opcode in (9, 10):
         continue
     message = json.loads(payload)
@@ -193,7 +218,7 @@ try:
     while True:
         readable, _, _ = select.select([0, stream], [], [])
         if stream in readable:
-            opcode, payload = ws.receive(stream, max_frame=FRAME_LIMIT, mask_pong=True)
+            opcode, payload = receive_frame(stream)
             if opcode == 8:
                 break
             if opcode in (9, 10):
@@ -225,6 +250,21 @@ try:
                 target = 'fixture-second'
                 ws.send(stream, {'id': 4, 'method': 'thread/start', 'params': {'threadId': target}}, masked=True)
                 os.write(1, b'CHANGED fixture-second\r\n')
+            elif data == b'C':
+                # The in-TUI resume picker opens a second connection while the
+                # main session stays connected.
+                picker_stream = ws.connect(path)
+                ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+                receive_result(picker_stream, 1)
+                ws.send(picker_stream, {'method': 'initialized'}, masked=True)
+                ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
+                receive_result(picker_stream, 'picker-list')
+                target = 'fixture-concurrent'
+                ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
+                receive_result(stream, 6)
+                ws.send(picker_stream, b'', masked=True, opcode=8)
+                picker_stream.close()
+                os.write(1, b'CONCURRENT_PICKER_READY\r\n')
             elif data == b'L':
                 os.write(1, b'large-output-' * 150000)
                 os.write(1, b'END-LARGE\r\n')
