@@ -1103,6 +1103,40 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn(b'Usage: pisolino', result.stdout)
         self.assertFalse(record.exists())
 
+    def test_supervisor_flag_errors_print_usage_without_launching_the_agent(self):
+        record = Path(self.directory.name) / 'argv-flags'
+        env = {**self.env, 'FAKE_RECORD_ARGS': str(record)}
+        for flag in ['-v', '-V', '-version', '--version']:
+            result = subprocess.run(
+                [str(BINARY), flag],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                timeout=8,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, rb'^pisolino@\d+\.\d+\.\d+\n$')
+
+        for args, message in [
+            (['frobnicate'], b'pisolino: unknown command: frobnicate'),
+            (['--bogus', '--', 'codex'], b'pisolino: unknown option: --bogus'),
+            (['-Vx'], b'pisolino: unknown option: -Vx'),
+            (['--minutes'], b'pisolino: missing option value'),
+        ]:
+            result = subprocess.run(
+                [str(BINARY), *args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                timeout=8,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(message, result.stderr)
+            self.assertIn(b'Usage: pisolino', result.stderr)
+        self.assertFalse(record.exists())
+
     def test_runtime_workspace_roots_are_supervised_without_hibernation(self):
         self.daemon.runtime_environments = [{
             'cwd': str(ROOT),
