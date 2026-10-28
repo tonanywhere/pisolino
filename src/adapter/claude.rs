@@ -221,18 +221,18 @@ impl ClaudeState {
             "StopFailure" => {
                 if self.prompt_matches(prompt_id) {
                     self.turn_active = false;
+                    // A failed turn is not saved history; block until a later Stop.
+                    self.completed_turn = false;
                 }
             }
             "Notification" => {
-                // Claude repeats idle_prompt 60 s after a completed turn; an
-                // interrupted turn fires no hook on 2.1.311, so this never
-                // recovers one and hibernation stays blocked until the next turn.
+                // idle_prompt repeats after a completed turn but never proves one.
+                // It may only clear the active flag for the prompt it names.
                 if object.get("notification_type").and_then(Value::as_str) == Some("idle_prompt")
                     && self.last_prompt_id.is_some()
                     && prompt_id == self.last_prompt_id.as_deref()
                 {
                     self.turn_active = false;
-                    self.completed_turn = true;
                 }
             }
             "SessionEnd" => {
@@ -1041,6 +1041,15 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_turn_never_keeps_saved_history() {
+        let mut state = completed("s");
+        state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p2"})));
+        state.observe(&record("StopFailure", "s", json!({"prompt_id": "p2"})));
+        assert_eq!(state.state(), AgentState::Unknown);
+        assert_eq!(state.resume_target(), None);
+    }
+
+    #[test]
     fn a_payload_without_prompt_ids_never_ends_a_turn() {
         let mut state = started("s");
         state.observe(&record("UserPromptSubmit", "s", json!({})));
@@ -1116,6 +1125,17 @@ mod tests {
             json!({"notification_type": "idle_prompt", "prompt_id": "stale"}),
         ));
         assert_eq!(state.state(), AgentState::Busy);
+        state.observe(&record(
+            "Notification",
+            "s",
+            json!({"notification_type": "idle_prompt", "prompt_id": "p1"}),
+        ));
+        // The notification ends the turn but never proves saved history.
+        assert_eq!(state.state(), AgentState::Unknown);
+        assert_eq!(state.resume_target(), None);
+
+        // After a real Stop it changes nothing: the turn is already saved.
+        let mut state = completed("s");
         state.observe(&record(
             "Notification",
             "s",

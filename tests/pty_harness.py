@@ -1303,12 +1303,11 @@ class LifecycleTests(unittest.TestCase):
         self.claude_quiet(session)
         self.claude_exit(session)
 
-    def test_claude_idle_prompt_notification_ends_the_turn_it_names(self):
+    def test_claude_idle_prompt_never_proves_saved_history(self):
         session = self.claude_session()
         session.send(b'I')
-        session.wait(b'Claude client closed')
-        session.send(b'x')
-        session.wait(b'CLAUDE_READY fake-claude-session')
+        session.wait(b'CLAUDE_DONE')
+        self.claude_quiet(session)
         self.claude_exit(session)
 
     def test_claude_recent_transcript_write_blocks_hibernation(self):
