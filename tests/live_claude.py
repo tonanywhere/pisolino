@@ -140,9 +140,11 @@ try:
         report['transcript_bytes'] = transcript.stat().st_size
         mark = len(diagnostics())
         session.send(b'/clear\r')
-        # 2.1.311 observed: SessionEnd clear clears identity and no Stop follows.
+        # A clear may log only the new identity when SessionEnd and SessionStart
+        # land in one loop pass, so require any identity other than the old one.
         cleared = wait_for(
-            lambda entry: entry[0] == 'Unknown' and not entry[3] and entry[1] == 'None',
+            lambda entry: entry[0] == 'Unknown' and not entry[3]
+            and entry[1] != completed[1],
             60, '/clear never reset saved history', start=mark)
         report['cleared'] = cleared
         hold_for(lambda entry: entry[0] == 'Idle' or entry[3], 2,
