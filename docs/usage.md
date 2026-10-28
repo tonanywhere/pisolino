@@ -88,8 +88,11 @@ command.
 pisolino -v
 ```
 
-Prints `pisolino@VERSION` from the build. Supervisor flags end at `--`, so the
-wrappers still forward theirs: `codex -V` and `omp -v` print the agent's version.
+Prints `pisolino@VERSION` from the build. `-V`, `-version`, and `--version` do
+the same. Supervisor flags end at `--`, so the wrappers still forward theirs:
+`codex -V` and `omp -v` print the agent's version. An unknown supervisor flag
+prints the error and the usage text, then exits with status 2 without starting
+a client.
 
 ## Change settings for one session
 
