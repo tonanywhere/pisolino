@@ -62,7 +62,7 @@ impl Config {
                 _ => return Err(unknown(&key).into()),
             }
         }
-        Err("expected -- codex [OPTIONS]".into())
+        Err("expected -- AGENT [OPTIONS]".into())
     }
 }
 
