@@ -181,9 +181,9 @@ impl ClaudeState {
             .map(|identity| identity.session_id.as_str())
             != Some(session_id)
         {
-            // Only SessionStart may switch identity; a side conversation's events
-            // must never replace the confirmed resume target.
-            if event != "SessionStart" {
+            // Only a session without an identity may adopt one; a confirmed
+            // target is replaced only after SessionEnd clears it.
+            if self.identity.is_some() {
                 return;
             }
             self.reset_flags();
@@ -787,13 +787,24 @@ fn launch_auth() -> Result<String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+fn quote_exe(exe: &str) -> String {
+    // Strip the suffix only when the original path still exists.
+    let stripped = exe
+        .strip_suffix(" (deleted)")
+        .filter(|path| std::path::Path::new(path).exists());
+    let exe = stripped.unwrap_or(exe).replace('\'', "'\\''");
+    format!("'{exe}' {RELAY_ARG}")
+}
+
 fn hook_command() -> Result<String> {
     let exe = std::env::current_exe()?;
-    let exe = exe.to_string_lossy();
-    // A rebuilt binary whose inode was replaced reports " (deleted)".
-    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
-    let exe = exe.replace('\'', "'\\''");
-    Ok(format!("'{exe}' {RELAY_ARG}"))
+    match exe.to_str() {
+        Some(exe) => Ok(quote_exe(exe)),
+        None => {
+            crate::debug::emit("pisolino executable path is not UTF-8; hooks may fail");
+            Ok(quote_exe(&exe.to_string_lossy()))
+        }
+    }
 }
 
 fn settings_json(command: &str) -> Result<String> {
@@ -832,11 +843,17 @@ pub struct Driver {
 
 impl Driver {
     pub fn new(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
+        let launch = Launch::parse(args, stdin_is_tty)?;
+        let relay_command = if launch.passthrough {
+            String::new()
+        } else {
+            hook_command()?
+        };
         Ok(Self {
-            launch: Launch::parse(args, stdin_is_tty)?,
+            launch,
             raw: args.to_vec(),
             cwd: std::env::current_dir()?,
-            relay_command: hook_command()?,
+            relay_command,
         })
     }
 }
@@ -1085,7 +1102,13 @@ mod tests {
     #[test]
     fn foreign_session_events_never_replace_the_target() {
         let mut state = completed("s");
-        for event in ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"] {
+        for event in [
+            "SessionStart",
+            "UserPromptSubmit",
+            "Stop",
+            "StopFailure",
+            "SessionEnd",
+        ] {
             state.observe(&record(event, "other", json!({"prompt_id": "p9"})));
         }
         assert_eq!(state.state(), AgentState::Idle);
@@ -1097,6 +1120,16 @@ mod tests {
                 cwd: PathBuf::from("/work"),
             })
         );
+    }
+
+    #[test]
+    fn a_cleared_session_readopts_on_the_next_event() {
+        let mut state = completed("s");
+        state.observe(&record("SessionEnd", "s", json!({"reason": "clear"})));
+        assert_eq!(state.state(), AgentState::Unknown);
+        state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p2"})));
+        assert_eq!(state.state(), AgentState::Busy);
+        assert_eq!(state.resume_identity(), None);
     }
 
     #[test]
@@ -1515,6 +1548,27 @@ mod tests {
         assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
         assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
         assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
+    }
+
+    #[test]
+    fn hook_command_quotes_and_strips_only_a_replaced_path() {
+        assert_eq!(quote_exe("/tmp/pisolino"), "'/tmp/pisolino' __claude-hook");
+        assert_eq!(quote_exe("/tmp/it's"), "'/tmp/it'\\''s' __claude-hook");
+
+        let directory = tempfile::tempdir().unwrap();
+        let deleted_name = directory.path().join("pisolino (deleted)");
+        std::fs::write(&deleted_name, b"").unwrap();
+        assert_eq!(
+            quote_exe(&deleted_name.to_string_lossy()),
+            format!("'{}' __claude-hook", deleted_name.display())
+        );
+
+        let replaced = directory.path().join("pisolino");
+        std::fs::write(&replaced, b"").unwrap();
+        assert_eq!(
+            quote_exe(&format!("{} (deleted)", replaced.display())),
+            format!("'{}' __claude-hook", replaced.display())
+        );
     }
 
     #[test]
