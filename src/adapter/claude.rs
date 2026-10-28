@@ -411,15 +411,21 @@ impl ClaudeRuntime {
             return Ok(ShutdownAction::Noop);
         }
         // Hook payloads are not proof the transcript is flushed; a still transcript is.
-        let Some(transcript) = self
-            .state
-            .identity
-            .as_ref()
-            .and_then(|identity| identity.transcript_path.as_deref())
-        else {
+        // A `/resume` into a session from another worktree reports a path under the
+        // current project directory, where the file does not exist.
+        let Some(identity) = self.state.identity.as_ref() else {
             return Ok(ShutdownAction::Noop);
         };
-        let Ok(metadata) = std::fs::metadata(transcript) else {
+        let transcript = match identity.transcript_path.as_deref() {
+            Some(path) if path.is_file() => path.to_path_buf(),
+            _ => match transcript_root()
+                .and_then(|root| locate_transcript(&root, &identity.session_id))
+            {
+                Some(path) => path,
+                None => return Ok(ShutdownAction::Noop),
+            },
+        };
+        let Ok(metadata) = std::fs::metadata(&transcript) else {
             return Ok(ShutdownAction::Noop);
         };
         if metadata.len() == 0 {
@@ -801,6 +807,26 @@ fn launch_auth() -> Result<String> {
 
 fn quote_exe(exe: &str) -> String {
     format!("'{}' {RELAY_ARG}", exe.replace('\'', "'\\''"))
+}
+
+// Claude keeps each conversation under the project directory it started in, so a
+// `/resume` from another worktree reports a path that does not exist.
+fn transcript_root() -> Option<std::path::PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".claude"))
+        })
+}
+
+fn locate_transcript(root: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
+    let name = format!("{session_id}.jsonl");
+    let projects = root.join("projects");
+    std::fs::read_dir(projects)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join(&name))
+        .find(|candidate| candidate.is_file())
 }
 
 fn relay_path(exe: &str) -> (&str, bool) {
@@ -1549,6 +1575,22 @@ mod tests {
     fn pump_folds_datagrams_into_idle_state() {
         let (runtime, _peer) = idle_runtime(None, true);
         assert_eq!(runtime.resume_identity(), Some("s"));
+    }
+
+    #[test]
+    fn a_cross_worktree_resume_finds_the_transcript_by_session() {
+        let config = tempfile::tempdir().unwrap();
+        let projects = config.path().join("projects");
+        let original = projects.join("-media-elsewhere-worktree");
+        std::fs::create_dir_all(&original).unwrap();
+        let transcript = original.join("s.jsonl");
+        std::fs::write(&transcript, b"{}\n").unwrap();
+
+        assert_eq!(
+            locate_transcript(config.path(), "s").as_deref(),
+            Some(transcript.as_path())
+        );
+        assert_eq!(locate_transcript(config.path(), "unknown"), None);
     }
 
     #[test]
