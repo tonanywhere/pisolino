@@ -82,6 +82,15 @@ sessions print no hint.
 Ctrl-C from the idle screen replaces the wake message with that same final
 command.
 
+## Check the version
+
+```zsh
+pisolino -v
+```
+
+Prints `pisolino@VERSION` from the build. Supervisor flags end at `--`, so the
+wrappers still forward theirs: `codex -V` and `omp -v` print the agent's version.
+
 ## Change settings for one session
 
 Settings are read when the session starts. Set them before launching; see
