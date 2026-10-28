@@ -179,6 +179,7 @@ pub fn run(mut config: Config) -> Result<()> {
             target_hint = next_args.clone();
         }
         let final_hint = next_args.as_deref().map(|args| match &runtime {
+            adapter::AgentRuntime::Claude(_) => adapter::claude::final_exit_hint(args),
             adapter::AgentRuntime::Codex(_) => adapter::codex::final_exit_hint(args),
             adapter::AgentRuntime::Omp(_) => adapter::omp::final_exit_hint(args),
         });
