@@ -55,6 +55,25 @@ if [[ "$agent_hint" != omp ]]; then
   exit 1
 fi
 
+export PISOLINO_TEST_RECORD="$temporary_dir/claude-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/claude-agent"
+claude --model 'value with spaces' 'quoted "value"'
+printf '%s\0' \
+  --minutes '7 minutes' \
+  --shellsaver false \
+  --scene 'quiet room' \
+  --zsh-root "$ZSH" \
+  -- claude --model 'value with spaces' 'quoted "value"' > "$temporary_dir/claude-expected"
+if ! command cmp -s "$temporary_dir/claude-expected" "$PISOLINO_TEST_RECORD"; then
+  print -u2 -- 'pisolino test failed: Claude helper arguments did not match'
+  exit 1
+fi
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != claude ]]; then
+  print -u2 -- "pisolino test failed: Claude Herdr agent hint was $agent_hint"
+  exit 1
+fi
+
 export HERDR_ENV=1
 omp --version
 agent_hint="$(<"$PISOLINO_TEST_AGENT")"
