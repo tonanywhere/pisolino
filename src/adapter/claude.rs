@@ -181,6 +181,11 @@ impl ClaudeState {
             .map(|identity| identity.session_id.as_str())
             != Some(session_id)
         {
+            // Only SessionStart may switch identity; a side conversation's events
+            // must never replace the confirmed resume target.
+            if event != "SessionStart" {
+                return;
+            }
             self.reset_flags();
             self.identity = Some(Identity {
                 session_id: session_id.to_owned(),
@@ -1064,6 +1069,23 @@ mod tests {
         state.observe(&record("SessionStart", "s", json!({"source": "compact"})));
         assert_eq!(state.state(), AgentState::Busy);
         assert_eq!(state.resume_target(), None);
+    }
+
+    #[test]
+    fn foreign_session_events_never_replace_the_target() {
+        let mut state = completed("s");
+        for event in ["UserPromptSubmit", "Stop", "StopFailure", "SessionEnd"] {
+            state.observe(&record(event, "other", json!({"prompt_id": "p9"})));
+        }
+        assert_eq!(state.state(), AgentState::Idle);
+        assert_eq!(state.resume_identity(), Some("s"));
+        assert_eq!(
+            state.resume_target(),
+            Some(&ResumeTarget {
+                session_id: "s".into(),
+                cwd: PathBuf::from("/work"),
+            })
+        );
     }
 
     #[test]
