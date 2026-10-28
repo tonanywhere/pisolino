@@ -517,7 +517,6 @@ const VALUELESS_OPTIONS: &[&str] = &[
     "--safe-mode",
     "--strict-mcp-config",
     "--verbose",
-    "--dangerously-load-development-channels",
 ];
 
 // A following token is a value only when it is non-empty and not dash-led.
@@ -543,6 +542,7 @@ const NON_REPLAYABLE: &[&str] = &[
     "--remote-control",
     "--rc",
     "--channels",
+    "--dangerously-load-development-channels",
 ];
 
 const DIRECT_OPTIONS: &[&str] = &[
@@ -1348,6 +1348,7 @@ mod tests {
             vec!["--environment=ccpool_x"],
             vec!["--rc"],
             vec!["--remote-control"],
+            vec!["--dangerously-load-development-channels", "server:x"],
             vec!["--flag", "value"],
             vec!["-z"],
         ] {
