@@ -789,10 +789,10 @@ fn launch_auth() -> Result<String> {
 
 fn hook_command() -> Result<String> {
     let exe = std::env::current_exe()?;
-    let exe = exe
-        .to_str()
-        .ok_or("pisolino executable path is not UTF-8")?
-        .replace('\'', "'\\''");
+    let exe = exe.to_string_lossy();
+    // A rebuilt binary whose inode was replaced reports " (deleted)".
+    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+    let exe = exe.replace('\'', "'\\''");
     Ok(format!("'{exe}' {RELAY_ARG}"))
 }
 
@@ -827,6 +827,7 @@ pub struct Driver {
     launch: Launch,
     raw: Vec<OsString>,
     cwd: PathBuf,
+    relay_command: String,
 }
 
 impl Driver {
@@ -835,6 +836,7 @@ impl Driver {
             launch: Launch::parse(args, stdin_is_tty)?,
             raw: args.to_vec(),
             cwd: std::env::current_dir()?,
+            relay_command: hook_command()?,
         })
     }
 }
@@ -864,7 +866,7 @@ impl AgentDriver for Driver {
         // A user --settings value replaces ours, so injecting would silently drop
         // every event; such a launch stays supervised and never hibernates.
         if !self.launch.has_settings {
-            let settings = settings_json(&hook_command()?)?;
+            let settings = settings_json(&self.relay_command)?;
             let values: [OsString; 2] = ["--settings".into(), settings.into()];
             if let Some(index) = connected.iter().position(|arg| arg == "--") {
                 connected.splice(index..index, values);

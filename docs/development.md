@@ -119,6 +119,8 @@ cargo build --release && test -x target/release/pisolino
 ```
 
 No re-link is needed when `pisolino` on `PATH` and `PISOLINO_BIN` both point at
-this checkout's `target/release/pisolino`. New sessions use the rebuilt binary;
-running sessions keep the binary they started with. If `PISOLINO_BIN` points at
-a copied binary, rebuild that copy instead.
+this checkout's `target/release/pisolino`. New sessions use the rebuilt binary.
+A running Codex session keeps the binary it started with; a Claude session
+does not, because each hook re-execs the on-disk path captured at launch.
+Restart a Claude session after rebuilding. If `PISOLINO_BIN` points at a
+copied binary, rebuild that copy instead.
