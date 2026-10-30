@@ -171,7 +171,7 @@ impl AgentRuntime {
     pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
         match self {
             Self::Claude(runtime) => runtime.accepts_interrupt_exit(status),
-            Self::Codex(_) => false,
+            Self::Codex(runtime) => runtime.accepts_interrupt_exit(status),
             Self::Omp(_) => false,
         }
     }

@@ -83,9 +83,10 @@ consumed.
 - Unsent text may be discarded.
 - Ctrl-C on the idle screen exits the supervisor instead of waking. This holds
   on both the static screen and the Shellsaver scene.
-- For OMP, input typed while shutdown is still being prepared cancels only that
-  shutdown's queued interrupt. Input after OMP accepts shutdown is kept as the
-  wake key.
+- Input typed before the shutdown request reaches the client cancels only that
+  client's queued interrupt. Input after the request is delivered cannot revoke
+  it: the client is already exiting. For OMP, input after it accepts shutdown is
+  kept as the wake key.
 
 ## Read the resume hint
 

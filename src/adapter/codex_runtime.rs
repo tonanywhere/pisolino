@@ -306,6 +306,13 @@ impl CodexRuntime {
         self.shutdown_started = None;
         Ok(())
     }
+    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+        // A shutdown request that lands after the TUI restores cooked mode
+        // becomes a real interrupt; the supervisor only accepts it after a
+        // recent user Ctrl-C or a requested shutdown.
+        use std::os::unix::process::ExitStatusExt;
+        status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
+    }
 
     pub fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {

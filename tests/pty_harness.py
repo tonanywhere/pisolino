@@ -617,6 +617,25 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Codex client closed', session.output)
         session.wait(b'Codex client closed')
 
+    def test_terminal_reply_during_shutdown_still_hibernates(self):
+        # Codex 0.166 answers its own device-attribute query while detaching.
+        self.env['FAKE_QUERY_ON_EXIT'] = '1'
+        session = self.session(minutes='.01')
+        session.wait(b'\x1b[c')
+        session.send(b'\x1b[?1;2c')
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        session.send(b'\x03\x03')
+        session.finish()
+
+    def test_interrupt_exit_after_shutdown_request_still_hibernates(self):
+        self.env['FAKE_INTERRUPT_EXIT'] = '1'
+        session = self.session(minutes='.01')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
     def test_selection_change_resumes_new_target(self):
         session = self.session()
         session.send(b'N')

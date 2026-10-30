@@ -48,6 +48,9 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
 struct InputQueue {
     bytes: VecDeque<u8>,
     shutdown_ranges: VecDeque<Range<usize>>,
+    /// The hibernate request reached the client, so the client is already
+    /// acting on it and later input cannot revoke the request.
+    shutdown_delivered: bool,
 }
 
 impl InputQueue {
@@ -57,6 +60,10 @@ impl InputQueue {
 
     fn is_empty(&self) -> bool {
         self.bytes.is_empty()
+    }
+
+    fn shutdown_delivered(&self) -> bool {
+        self.shutdown_delivered
     }
 
     fn push_user(&mut self, bytes: &[u8]) {
@@ -83,6 +90,13 @@ impl InputQueue {
         if count == 0 {
             return;
         }
+        if self
+            .shutdown_ranges
+            .iter()
+            .any(|range| range.end != 0 && range.start < count)
+        {
+            self.shutdown_delivered = true;
+        }
         for range in &mut self.shutdown_ranges {
             if range.end == 0 {
                 continue;
@@ -108,6 +122,7 @@ impl InputQueue {
     }
 
     fn cancel_shutdown(&mut self) {
+        self.shutdown_delivered = false;
         if self.shutdown_ranges.is_empty() {
             return;
         }
@@ -403,7 +418,12 @@ fn run_client(
                     return Ok((false, Vec::new()));
                 }
                 let accepted = runtime.shutdown_accepted();
-                if (shutdown_requested || shutdown_pending) && !accepted {
+                // Terminal replies to the client's own queries arrive alongside
+                // its shutdown. They cannot revoke a request already delivered.
+                if (shutdown_requested || shutdown_pending)
+                    && !accepted
+                    && !input.shutdown_delivered()
+                {
                     shutdown_requested = false;
                     shutdown_pending = false;
                     input.cancel_shutdown();
@@ -650,6 +670,18 @@ mod tests {
         assert_eq!(milliseconds(Some(now)), 1);
         assert_eq!(milliseconds(Some(now + Duration::from_micros(500))), 1);
         assert_eq!(milliseconds(None), -1);
+    }
+
+    #[test]
+    fn delivered_shutdown_request_is_recorded_and_cancelling_resets_it() {
+        let mut queue = InputQueue::default();
+        queue.push_shutdown(&[3]);
+        assert!(!queue.shutdown_delivered());
+        queue.bytes.drain(..1);
+        queue.consume(1);
+        assert!(queue.shutdown_delivered());
+        queue.cancel_shutdown();
+        assert!(!queue.shutdown_delivered());
     }
 
     #[test]
