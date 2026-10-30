@@ -82,6 +82,17 @@ them with a cwd default. Named permission profiles are preserved through their
 profile IDs, so the server applies their filesystem and network settings. No
 configuration file is edited.
 
+A launch that selects a config profile (`-p/--profile`) is served by its own app
+server instead of the shared daemon. Codex layers a profile on the client, but a
+remote session is served with the daemon's provider, and resuming a chat whose
+provider differs fails with `modelProviderMismatch` — so a DeepSeek profile
+could start a chat but never resume it. Pisolino starts
+`codex app-server --listen unix://<private socket>` with the profile's
+top-level scalar keys as `-c` overrides, reuses that server across hibernation
+and wake cycles, and stops it when the supervisor exits. Tables, arrays, and
+inline tables in a profile are not forwarded; such launches keep the shared
+daemon and Codex's own behavior.
+
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
 Codex 0.166 detaches from the task, closes its transport, and asks the terminal
 for its device attributes while doing so. Input that arrives after the shutdown

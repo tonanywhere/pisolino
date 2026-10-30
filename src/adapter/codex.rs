@@ -88,6 +88,17 @@ fn attached_cwd(value: &str) -> Option<&str> {
         .or_else(|| value.strip_prefix("-C").filter(|path| !path.is_empty()))
 }
 
+fn attached_profile(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("--profile=")
+        .or_else(|| value.strip_prefix("-p="))
+        .or_else(|| {
+            value
+                .strip_prefix("-p")
+                .filter(|name| !name.is_empty() && !name.starts_with('-'))
+        })
+}
+
 fn inline_option_value(value: &str, option: &str) -> bool {
     value
         .strip_prefix(option)
@@ -233,6 +244,8 @@ fn permission_config_override(value: &str) -> bool {
 pub struct Launch {
     pub initial: Vec<OsString>,
     pub persistent: Vec<OsString>,
+    /// `-p/--profile`: Codex's own config layer, served by the app server.
+    pub profile: Option<String>,
     pub cwd: PathBuf,
     pub raw: Vec<OsString>,
     pub passthrough: bool,
@@ -240,12 +253,107 @@ pub struct Launch {
 
 pub struct Driver {
     launch: Launch,
+    home: PathBuf,
     upstream: PathBuf,
+    profile_server: Option<ProfileServer>,
     permissions: Option<String>,
     workspace_count: usize,
 }
 
+/// An app server started for one Codex profile. Codex applies `-p` on the
+/// client only, and a remote session is served with the daemon's provider, so
+/// a profile launch gets its own server carrying the profile's values.
+struct ProfileServer {
+    name: String,
+    socket: PathBuf,
+    child: std::process::Child,
+    _directory: tempfile::TempDir,
+}
+
 impl Driver {
+    /// A profile launch is served by its own app server; everything else keeps
+    /// using the shared daemon.
+    fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
+        if let Some(name) = launch.profile.as_deref() {
+            if self.home.join(format!("{name}.config.toml")).is_file() {
+                return self.profile_server(name);
+            }
+        }
+        let shared = self.home.join("app-server-control/app-server-control.sock");
+        if !shared.exists() {
+            let status = std::process::Command::new("codex")
+                .args(["app-server", "daemon", "start"])
+                .status()?;
+            if !status.success() {
+                return Err("could not start the shared Codex server".into());
+            }
+        }
+        Ok(shared)
+    }
+
+    fn profile_server(&mut self, name: &str) -> Result<PathBuf> {
+        if let Some(server) = &mut self.profile_server {
+            if server.name == name && server.child.try_wait()?.is_none() {
+                return Ok(server.socket.clone());
+            }
+            self.stop_profile_server();
+        }
+        let text = std::fs::read_to_string(self.home.join(format!("{name}.config.toml")))?;
+        let directory = tempfile::Builder::new()
+            .prefix("pisolino-codex-")
+            .tempdir()?;
+        // Codex refuses a socket whose parent other users could write to.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
+        let socket = directory.path().join("rpc.sock");
+        let mut command = std::process::Command::new("codex");
+        command
+            .args([
+                "app-server",
+                "--listen",
+                &format!("unix://{}", socket.display()),
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let overrides = profile_overrides(&text);
+        for value in &overrides {
+            command.args(["-c", value]);
+        }
+        crate::debug::emit(&format!(
+            "profile server {name}: {} overrides at {}",
+            overrides.len(),
+            socket.display()
+        ));
+        let mut child = command.spawn()?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !socket.exists() {
+            if let Some(status) = child.try_wait()? {
+                return Err(format!("Codex profile server {name} exited: {status}").into());
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Codex profile server {name} did not start").into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        self.profile_server = Some(ProfileServer {
+            name: name.to_owned(),
+            socket: socket.clone(),
+            child,
+            _directory: directory,
+        });
+        Ok(socket)
+    }
+
+    fn stop_profile_server(&mut self) {
+        if let Some(mut server) = self.profile_server.take() {
+            let _ = server.child.kill();
+            let _ = server.child.wait();
+        }
+    }
+
     pub fn new(args: &[OsString]) -> Result<Self> {
         let home = std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
@@ -254,6 +362,8 @@ impl Driver {
         Ok(Self {
             launch: Launch::parse(args)?,
             upstream: home.join("app-server-control/app-server-control.sock"),
+            home,
+            profile_server: None,
             permissions: None,
             workspace_count: 0,
         })
@@ -296,16 +406,9 @@ impl AgentDriver for Driver {
         })
     }
     fn prepare(&mut self, args: &[OsString]) -> Result<()> {
-        if !self.upstream.exists() {
-            let status = std::process::Command::new("codex")
-                .args(["app-server", "daemon", "start"])
-                .status()?;
-            if !status.success() {
-                return Err("could not start the shared Codex server".into());
-            }
-        }
-        let cwd = Launch::parse(args)?.cwd;
-        let configuration = check_configuration(&self.upstream, &cwd)?;
+        let launch = Launch::parse(args)?;
+        self.upstream = self.upstream_for(&launch)?;
+        let configuration = check_configuration(&self.upstream, &launch.cwd)?;
         self.permissions = configuration.default_permissions;
         self.workspace_count = configuration.workspace_root_count;
         if self.launch.explicit_permissions() {
@@ -317,6 +420,12 @@ impl AgentDriver for Driver {
         self.launch
             .passthrough
             .then_some(self.launch.raw.as_slice())
+    }
+}
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        self.stop_profile_server();
     }
 }
 
@@ -385,12 +494,14 @@ impl Launch {
             return Ok(Self {
                 initial: Vec::new(),
                 persistent: Vec::new(),
+                profile: None,
                 cwd: std::env::current_dir()?,
                 raw: args.to_vec(),
                 passthrough: true,
             });
         }
         let mut persistent = Vec::new();
+        let mut profile = None;
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;
         while index < args.len() {
@@ -443,6 +554,9 @@ impl Launch {
                 continue;
             }
             if compact_option_value(value) {
+                if let Some(name) = attached_profile(value) {
+                    profile = Some(name.to_owned());
+                }
                 persistent.push(arg.clone());
                 index += 1;
                 continue;
@@ -450,6 +564,9 @@ impl Launch {
             if PERSISTENT_VALUE_OPTIONS.contains(&value) {
                 persistent.push(arg.clone());
                 if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
+                    if matches!(value, "-p" | "--profile") {
+                        profile = next.to_str().map(str::to_owned);
+                    }
                     persistent.push(next.clone());
                     index += 2;
                 } else {
@@ -463,6 +580,9 @@ impl Launch {
                 continue;
             }
             if value.starts_with('-') && value.contains('=') {
+                if let Some(name) = attached_profile(value) {
+                    profile = Some(name.to_owned());
+                }
                 persistent.push(arg.clone());
             }
             index += 1;
@@ -507,11 +627,56 @@ impl Launch {
         Ok(Self {
             initial,
             persistent,
+            profile,
             cwd,
             raw: args.to_vec(),
             passthrough: false,
         })
     }
+}
+
+/// Codex layers `$CODEX_HOME/<profile>.config.toml` on the client, so an owned
+/// server gets the profile's top-level scalars as `-c` overrides. Tables,
+/// arrays, and inline tables stay unsupported: those launches keep the shared
+/// daemon.
+fn profile_overrides(text: &str) -> Vec<String> {
+    let mut overrides = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            break;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = strip_comment(value).trim();
+        if key.is_empty() || value.is_empty() || value.starts_with(['[', '{']) {
+            continue;
+        }
+        if key.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
+        }) {
+            overrides.push(format!("{key}={value}"));
+        }
+    }
+    overrides
+}
+
+fn strip_comment(value: &str) -> &str {
+    let mut quote = None;
+    for (index, character) in value.char_indices() {
+        match (quote, character) {
+            (None, '"' | '\'') => quote = Some(character),
+            (Some(open), found) if open == found => quote = None,
+            (None, '#') => return &value[..index],
+            _ => {}
+        }
+    }
+    value
 }
 
 struct Configuration {
@@ -1091,6 +1256,57 @@ mod tests {
         assert!(!adapter.prepare_client(&mut request));
         assert_eq!(request["params"]["sandbox"], "read-only");
         assert!(request["params"]["permissions"].is_null());
+    }
+
+    #[test]
+    fn profile_flag_is_captured_in_every_accepted_shape() {
+        for args in [
+            vec!["-p", "deepseek"],
+            vec!["--profile", "deepseek"],
+            vec!["-p=deepseek"],
+            vec!["--profile=deepseek"],
+            vec!["-pdeepseek"],
+        ] {
+            let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+            let launch = Launch::parse(&args).unwrap();
+            assert_eq!(launch.profile.as_deref(), Some("deepseek"), "{args:?}");
+            assert!(
+                launch.persistent.contains(&"-p".into())
+                    || launch.persistent.iter().any(|arg| {
+                        let value = arg.to_string_lossy();
+                        value.starts_with("-p") || value.starts_with("--profile")
+                    })
+            );
+        }
+        assert_eq!(Launch::parse(&[]).unwrap().profile, None);
+    }
+
+    #[test]
+    fn profile_overrides_forward_top_level_scalars_only() {
+        let text = concat!(
+            "# Codex profile for DeepSeek\n",
+            "model_provider = \"deepseek\"\n",
+            "model = \"deepseek-flash\"\n",
+            "model_context_window = 1048576\n",
+            "model_catalog_json = \"~/.codex/models.json\"\n",
+            "web_search = \"disabled\" # trailing comment\n",
+            "show_raw_agent_reasoning = true\n",
+            "sandbox_permissions = [\"disk\"]\n",
+            "\n",
+            "[permissions.workspace_write]\n",
+            "extends = \":workspace\"\n",
+        );
+        assert_eq!(
+            profile_overrides(text),
+            vec![
+                "model_provider=\"deepseek\"",
+                "model=\"deepseek-flash\"",
+                "model_context_window=1048576",
+                "model_catalog_json=\"~/.codex/models.json\"",
+                "web_search=\"disabled\"",
+                "show_raw_agent_reasoning=true",
+            ]
+        );
     }
 
     #[test]
