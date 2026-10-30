@@ -430,15 +430,21 @@ fn run_client(
                     runtime.cancel_shutdown()?;
                 }
                 timer.input(Instant::now());
+                let bytes = &buffer[..n];
+                let ctrl_c = bytes.contains(&3); // ETX
                 if accepted {
-                    wake_input.extend(&buffer[..n]);
+                    if ctrl_c {
+                        wake_input.extend(bytes);
+                    } else {
+                        input.push_user(bytes);
+                    }
                 } else {
                     // Only a recent Ctrl-C excuses the interrupt exit code; an
                     // old one must not mask a later spontaneous failure.
-                    if buffer[..n].contains(&3) {
+                    if ctrl_c {
                         user_interrupt = Some(Instant::now());
                     }
-                    input.push_user(&buffer[..n]);
+                    input.push_user(bytes);
                 }
             }
         }
