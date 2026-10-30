@@ -275,13 +275,14 @@ impl Driver {
     /// using the shared daemon.
     fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
         if let Some(name) = launch.profile.as_deref() {
-            if let Some(text) = self.profile_text(name) {
-                if let Some(overrides) = profile_overrides(&text) {
-                    return self.profile_server(name, &overrides);
-                }
-                crate::debug::emit(&format!(
+            match self.profile_text(name).as_deref().map(profile_overrides) {
+                Some(Some(overrides)) => return self.profile_server(name, &overrides),
+                Some(None) => crate::debug::emit(&format!(
                     "profile {name}: needs Codex's own layering; using the shared server"
-                ));
+                )),
+                None => crate::debug::emit(&format!(
+                    "profile {name}: no {name}.config.toml; using the shared server"
+                )),
             }
         }
         let shared = self.home.join("app-server-control/app-server-control.sock");
@@ -336,26 +337,32 @@ impl Driver {
             overrides.len(),
             socket.display()
         ));
-        let mut child = command.spawn()?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !socket.exists() {
-            if let Some(status) = child.try_wait()? {
-                return Err(format!("Codex profile server {name} exited: {status}").into());
-            }
-            if std::time::Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("Codex profile server {name} did not start").into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
+        let child = command.spawn()?;
         self.profile_server = Some(ProfileServer {
             name: name.to_owned(),
             socket: socket.clone(),
             child,
             _directory: directory,
         });
-        Ok(socket)
+        // A server that never accepts would stall the launch, and a plain
+        // bind() is not readiness: poll with a real connection. The budget is
+        // short because installed signal handlers queue a Ctrl-C meanwhile.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+                return Ok(socket);
+            }
+            let exited = match self.profile_server.as_mut() {
+                Some(server) => server.child.try_wait()?,
+                None => break,
+            };
+            if exited.is_some() || std::time::Instant::now() >= deadline {
+                self.stop_profile_server();
+                return Err(format!("Codex profile server {name} did not start").into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        Err(format!("Codex profile server {name} did not start").into())
     }
 
     fn stop_profile_server(&mut self) {
@@ -587,7 +594,9 @@ impl Launch {
                 persistent.push(arg.clone());
                 if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
                     if matches!(value, "-p" | "--profile") {
-                        profile = next.to_str().map(str::to_owned);
+                        if let Some(name) = next.to_str() {
+                            profile = Some(name.to_owned());
+                        }
                     }
                     persistent.push(next.clone());
                     index += 2;

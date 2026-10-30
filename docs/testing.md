@@ -107,9 +107,10 @@ Every name must parse as `<agent>-<shape>`; a malformed, missing, or non-file
 entry is a suite error before any test runs.
 
 `tests/fake-app-server/codex` is not a protocol shape: it stands in for
-`codex app-server --listen …` so `tests/profile_server.rs` can pin the owned
-per-profile server — one start per driver, reused across prepare cycles, and
-its process and socket directory gone on drop.
+`codex app-server --listen …`. `tests/profile_server.rs` pins the owned
+per-profile server — one start per driver, reused across prepare cycles for the
+same profile, and its process group and socket directory gone on drop — and the
+`-p` PTY scenario proves the client reaches its session through that server.
 
 The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory

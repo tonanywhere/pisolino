@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -697,8 +698,8 @@ class LifecycleTests(unittest.TestCase):
         shim.write_text(
             '#!/bin/sh\n'
             'if [ "$1" = "app-server" ]; then exec '
-            f'{ROOT}/tests/fake-app-server/codex "$@"; fi\n'
-            f'exec {staged} "$@"\n')
+            + shlex.quote(str(ROOT / 'tests/fake-app-server/codex')) + ' "$@"; fi\n'
+            + 'exec ' + shlex.quote(str(staged)) + ' "$@"\n')
         shim.chmod(0o755)
         spawns = root / 'app-server-spawns.log'
         self.env['PATH'] = f'{dispatch}:{self.env["PATH"]}'

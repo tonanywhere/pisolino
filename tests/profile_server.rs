@@ -66,6 +66,28 @@ fn launch(profile: &str) -> Vec<OsString> {
         .collect()
 }
 
+/// Kills the shared fake even when an assertion panics mid-test.
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Wait for a killed process or zombie to leave /proc.
+fn wait_gone(pid: u32) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "process {pid} outlived the driver"
+    );
+}
+
 fn wait_for(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !path.exists() && Instant::now() < deadline {
@@ -119,10 +141,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         !socket.parent().expect("socket parent").exists(),
         "the private socket directory outlived the driver"
     );
-    assert!(
-        !Path::new(&format!("/proc/{pid}")).exists(),
-        "the owned app server outlived the driver"
-    );
+    wait_gone(pid);
 
     // A profile with a table keeps the shared daemon: no owned server starts.
     fs::remove_file(&paths.args).unwrap();
@@ -130,16 +149,20 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     let shared_dir = paths.home.join("app-server-control");
     fs::create_dir_all(&shared_dir).unwrap();
     let shared_socket = shared_dir.join("app-server-control.sock");
-    let mut shared = std::process::Command::new(format!(
-        "{}/tests/fake-app-server/codex",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .args(["--listen", &format!("unix://{}", shared_socket.display())])
-    .env_remove("FAKE_APP_SERVER_ARGS")
-    .env_remove("FAKE_APP_SERVER_SPAWNS")
-    .env_remove("FAKE_APP_SERVER_PID")
-    .spawn()
-    .unwrap();
+    let mut shared = KillOnDrop(
+        std::process::Command::new(format!(
+            "{}/tests/fake-app-server/codex",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .args(["--listen", &format!("unix://{}", shared_socket.display())])
+        .env_remove("FAKE_APP_SERVER_ARGS")
+        .env_remove("FAKE_APP_SERVER_SPAWNS")
+        .env_remove("FAKE_APP_SERVER_PID")
+        .env_remove("FAKE_APP_SERVER_IGNORE_TERM")
+        .env_remove("FAKE_APP_SERVER_GRANDCHILD")
+        .spawn()
+        .unwrap(),
+    );
     wait_for(&shared_socket);
     let layered = launch("layered");
     let mut driver = Driver::new(&layered).unwrap();
@@ -149,6 +172,39 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         "a layered profile must not start an owned server"
     );
     drop(driver);
-    shared.kill().unwrap();
-    shared.wait().unwrap();
+    assert!(
+        shared.0.try_wait().unwrap().is_none(),
+        "dropping the driver killed the shared server"
+    );
+    assert!(shared_socket.exists(), "the shared socket disappeared");
+    drop(shared);
+
+    // A server that ignores SIGTERM and owns a child still goes down: the
+    // driver escalates to SIGKILL for the whole group.
+    fs::write(
+        paths.home.join("stubborn.config.toml"),
+        "model_provider = \"deepseek\"\nmodel = \"deepseek-flash\"\n",
+    )
+    .unwrap();
+    let grandchild_pid = paths.home.join("grandchild.pid");
+    std::env::set_var("FAKE_APP_SERVER_IGNORE_TERM", "1");
+    std::env::set_var("FAKE_APP_SERVER_GRANDCHILD", "1");
+    std::env::set_var("FAKE_APP_SERVER_GRANDCHILD_PID", &grandchild_pid);
+    let stubborn = launch("stubborn");
+    let mut driver = Driver::new(&stubborn).unwrap();
+    driver.prepare(&stubborn).unwrap();
+    let server_pid: u32 = fs::read_to_string(&paths.pid)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let child_pid: u32 = fs::read_to_string(&grandchild_pid)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(Path::new(&format!("/proc/{child_pid}")).exists());
+    drop(driver);
+    wait_gone(server_pid);
+    wait_gone(child_pid);
 }

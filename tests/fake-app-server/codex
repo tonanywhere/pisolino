@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Fake `codex app-server --listen unix://PATH`: binds the socket, answers config RPCs.
+"""Fake `codex app-server --listen unix://PATH`: binds the socket, answers RPCs.
 
-Used by tests/profile_server.rs to pin the owned per-profile app server: the
-socket it created must disappear, and the process must be gone, when the
-supervisor driver is dropped.
+`tests/profile_server.rs` pins the owned per-profile app server with it (start,
+reuse, and group cleanup), and `tests/pty_harness.py` runs a `-p` scenario whose
+client reaches its session through that server.
 """
 import json
 import os
+import signal
 import socket
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -31,6 +33,12 @@ if spawns := os.environ.get('FAKE_APP_SERVER_SPAWNS'):
 if pidfile := os.environ.get('FAKE_APP_SERVER_PID'):
     with open(pidfile, 'w', encoding='utf-8') as handle:
         handle.write(f'{os.getpid()}\n')
+if os.environ.get('FAKE_APP_SERVER_IGNORE_TERM'):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if os.environ.get('FAKE_APP_SERVER_GRANDCHILD'):
+    grandchild = subprocess.Popen(['sleep', '600'])
+    with open(os.environ['FAKE_APP_SERVER_GRANDCHILD_PID'], 'w', encoding='utf-8') as handle:
+        handle.write(f'{grandchild.pid}\n')
 
 listener = socket.socket(socket.AF_UNIX)
 listener.bind(socket_path)

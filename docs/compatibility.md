@@ -90,10 +90,11 @@ could start a chat but never resume it. Pisolino starts
 `codex app-server --listen unix://<private socket>` with the profile's
 top-level scalar keys as `-c` overrides, reuses that server across hibernation
 and wake cycles, and stops its process group when the supervisor exits. A
-profile that needs Codex's own layering — tables, arrays, inline tables, or
-multi-line strings — keeps the shared daemon instead of starting a server with
-part of the profile missing. SIGKILL of the supervisor cannot clean up: that
-server and its temporary socket directory stay behind.
+profile that needs Codex's own layering — tables, arrays, inline tables,
+multi-line strings, a missing profile file, or any line Pisolino cannot forward
+exactly — keeps the shared daemon instead of starting a server with part of the
+profile missing, and the debug log records why. SIGKILL of the supervisor
+cannot clean up: that server and its temporary socket directory stay behind.
 
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
 Codex 0.166 detaches from the task, closes its transport, and asks the terminal
