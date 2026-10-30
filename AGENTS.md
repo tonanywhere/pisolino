@@ -20,10 +20,11 @@
 
 - Shell: Zsh wrapper in `pisolino.plugin.zsh`. Shellsaver comes from an Oh My
   Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
-- Adapter: Codex only, in `src/adapter/codex.rs`; upstream:
-  <https://github.com/openai/codex>. Supported protocol shapes are the fixtures
-  under `tests/fake-bin/`; that directory is the policy. Check upstream docs
-  for current protocol/resume behavior when adding a shape.
+- Adapters: Codex (`src/adapter/codex.rs`, upstream
+  <https://github.com/openai/codex>), Claude, and OMP under `src/adapter/`.
+  Supported protocol shapes are the fixtures under `tests/fake-bin/`; that
+  directory is the policy. Check upstream docs for current protocol/resume
+  behavior when adding a shape.
 
 ## Build, Test, and Development Commands
 

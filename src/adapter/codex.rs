@@ -88,7 +88,9 @@ fn attached_cwd(value: &str) -> Option<&str> {
         .or_else(|| value.strip_prefix("-C").filter(|path| !path.is_empty()))
 }
 
-fn attached_profile(value: &str) -> Option<&str> {
+/// `Some(name)` for an attached profile flag, `None` for any other token.
+/// The inner `None` means the flag carries a name this driver cannot use.
+fn attached_profile(value: &str) -> Option<Option<&str>> {
     let name = value
         .strip_prefix("--profile=")
         .or_else(|| value.strip_prefix("-p="))
@@ -97,7 +99,7 @@ fn attached_profile(value: &str) -> Option<&str> {
                 .strip_prefix("-p")
                 .filter(|name| !name.is_empty() && !name.starts_with('-'))
         })?;
-    profile_file_name(name).then_some(name)
+    Some(profile_file_name(name).then_some(name))
 }
 
 /// A profile name is one file under CODEX_HOME: no separators, traversal, or
@@ -614,7 +616,7 @@ impl Launch {
             }
             if compact_option_value(value) {
                 if let Some(name) = attached_profile(value) {
-                    profile = Some(name.to_owned());
+                    profile = name.map(str::to_owned);
                 }
                 persistent.push(arg.clone());
                 index += 1;
@@ -634,6 +636,9 @@ impl Launch {
                     persistent.push(next.clone());
                     index += 2;
                 } else {
+                    if matches!(value, "-p" | "--profile") {
+                        profile = None;
+                    }
                     index += 1;
                 }
                 continue;
@@ -645,7 +650,7 @@ impl Launch {
             }
             if value.starts_with('-') && value.contains('=') {
                 if let Some(name) = attached_profile(value) {
-                    profile = Some(name.to_owned());
+                    profile = name.map(str::to_owned);
                 }
                 persistent.push(arg.clone());
             }
@@ -1377,6 +1382,16 @@ mod tests {
             );
         }
         assert_eq!(Launch::parse(&[]).unwrap().profile, None);
+        // A later unusable flag must not leave an earlier name in effect.
+        for args in [
+            vec!["-p", "good", "-p=../x"],
+            vec!["-p", "good", "--profile="],
+            vec!["-p", "good", "-p"],
+            vec!["-p", "good", "--profile", ""],
+        ] {
+            let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+            assert_eq!(Launch::parse(&args).unwrap().profile, None, "{args:?}");
+        }
     }
 
     #[test]

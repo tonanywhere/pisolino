@@ -92,6 +92,7 @@ an entry in `TRACKED_MODES`.
 `codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
 snapshot protocol, and `claude-2.1.311` the Claude Code hook payloads and
 Ctrl-C behavior.
+
 Codex fixtures also model the TUI's terminal behavior. `codex-0.162.1` closes
 on a second Ctrl-C and never queries the terminal. `codex-0.166.0` detaches on
 the first Ctrl-C, asks the terminal for its device attributes, and closes even

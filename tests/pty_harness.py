@@ -691,7 +691,7 @@ class LifecycleTests(unittest.TestCase):
         root = Path(self.directory.name)
         (root / 'deepseek.config.toml').write_text(
             'model_provider = "deepseek"\nmodel = "deepseek-flash"\n')
-        staged = Path(self.env['PATH'].split(':')[0]) / 'codex'
+        staged = Path(shutil.which('codex', path=self.env['PATH']))
         dispatch = root / 'dispatch'
         dispatch.mkdir()
         shim = dispatch / 'codex'
