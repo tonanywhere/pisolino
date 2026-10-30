@@ -49,6 +49,8 @@ fn run() -> Result<()> {
     supervisor::run(config)
 }
 
+// A directory, not `tests/suite/main.rs`, because Cargo treats
+// `tests/*/main.rs` as an integration test target of its own.
 #[cfg(test)]
-#[path = "main/tests.rs"]
+#[path = "../tests/suite/main/mod.rs"]
 mod tests;
