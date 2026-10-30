@@ -1,5 +1,6 @@
 use super::{
-    AgentDriver, AgentRuntime, AgentState, ManagedLaunch, PollFd, ResumeTarget, ShutdownAction,
+    AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
+    ShutdownAction,
 };
 use crate::Result;
 use serde_json::{Map, Value};
@@ -21,6 +22,12 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 const QUIESCENCE: Duration = Duration::from_secs(10);
 const MAX_DATAGRAM: usize = 16 * 1024;
+
+const NAME: &str = "claude";
+pub const SPEC: AgentSpec = AgentSpec {
+    name: NAME,
+    build: |args, stdin_is_tty| Ok(Box::new(Driver::new(args, stdin_is_tty)?)),
+};
 
 // Only a turn boundary is needed, so per-tool and compaction events stay out.
 const HOOK_EVENTS: &[&str] = &[
@@ -331,12 +338,14 @@ impl ClaudeRuntime {
             next_shutdown: Instant::now(),
         }
     }
+}
 
-    pub fn fds(&self) -> &[PollFd] {
+impl AgentRuntime for ClaudeRuntime {
+    fn fds(&self) -> &[PollFd] {
         &self.fds
     }
 
-    pub fn pump(&mut self, _revents: &[i16]) -> Result<()> {
+    fn pump(&mut self, _revents: &[i16]) -> Result<()> {
         let mut buffer = [0u8; MAX_DATAGRAM];
         loop {
             match self.socket.recv(&mut buffer) {
@@ -348,27 +357,19 @@ impl ClaudeRuntime {
         Ok(())
     }
 
-    pub fn disconnected(&self) -> bool {
-        false
-    }
-
-    pub fn disconnect_timed_out(&self) -> bool {
-        false
-    }
-
-    pub fn state(&self) -> AgentState {
+    fn state(&self) -> AgentState {
         self.state.state()
     }
 
-    pub fn resume_target(&self) -> Option<&ResumeTarget> {
+    fn resume_target(&self) -> Option<&ResumeTarget> {
         self.state.resume_target()
     }
 
-    pub fn resume_identity(&self) -> Option<&str> {
+    fn resume_identity(&self) -> Option<&str> {
         self.state.resume_identity()
     }
 
-    pub fn resume_args(&self) -> Result<Vec<OsString>> {
+    fn resume_args(&self) -> Result<Vec<OsString>> {
         let Some(target) = self.state.resume_target() else {
             return Err("no exact Claude resume target is available".into());
         };
@@ -385,7 +386,7 @@ impl ClaudeRuntime {
         Ok(args)
     }
 
-    pub fn diagnostics(&self) -> String {
+    fn diagnostics(&self) -> String {
         format!(
             "Claude state={:?} identity={:?} turn={} completed={} background={} ended={}",
             self.state.state(),
@@ -400,7 +401,7 @@ impl ClaudeRuntime {
         )
     }
 
-    pub fn request_shutdown(&mut self) -> Result<ShutdownAction> {
+    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
         if self.shutdown_started.is_some() {
             return Ok(ShutdownAction::WaitForChild);
         }
@@ -445,23 +446,23 @@ impl ClaudeRuntime {
         Ok(ShutdownAction::SendPty(SHUTDOWN_INPUT))
     }
 
-    pub fn cancel_shutdown(&mut self) -> Result<()> {
+    fn cancel_shutdown(&mut self) -> Result<()> {
         self.shutdown_started = None;
         Ok(())
     }
 
-    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+    fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
         // Claude reports the conventional interrupt code when Ctrl-C reaches it
         // before its TUI enables raw mode. The supervisor accepts it only after
         // a recent user Ctrl-C or a requested shutdown.
         status.code() == Some(130)
     }
 
-    pub fn shutdown_started(&self) -> bool {
+    fn shutdown_pending(&self) -> bool {
         self.shutdown_started.is_some()
     }
 
-    pub fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {
             return Ok(None);
         };
@@ -868,13 +869,6 @@ fn settings_json(command: &str) -> Result<String> {
     Ok(serde_json::to_string(&serde_json::json!({"hooks": hooks}))?)
 }
 
-pub(crate) fn final_exit_hint(args: &[OsString]) -> String {
-    format!(
-        "Resume this session with\n{}",
-        crate::supervisor::manual_command("claude", args)
-    )
-}
-
 pub struct Driver {
     launch: Launch,
     raw: Vec<OsString>,
@@ -904,7 +898,7 @@ impl Driver {
 
 impl AgentDriver for Driver {
     fn program(&self) -> &'static str {
-        "claude"
+        NAME
     }
 
     fn label(&self) -> &'static str {
@@ -913,6 +907,13 @@ impl AgentDriver for Driver {
 
     fn initial_args(&mut self) -> Vec<OsString> {
         std::mem::take(&mut self.launch.initial)
+    }
+
+    fn final_exit_hint(&self, args: &[OsString]) -> String {
+        format!(
+            "Resume this session with\n{}",
+            crate::supervisor::manual_command(NAME, args)
+        )
     }
 
     fn launch(&mut self, args: &[OsString]) -> Result<ManagedLaunch> {
@@ -950,7 +951,7 @@ impl AgentDriver for Driver {
         Ok(ManagedLaunch {
             args: connected,
             env,
-            runtime: AgentRuntime::Claude(runtime),
+            runtime: Box::new(runtime),
         })
     }
 
@@ -1638,7 +1639,7 @@ mod tests {
             ShutdownAction::WaitForChild
         );
         ready.cancel_shutdown().unwrap();
-        assert!(!ready.shutdown_started());
+        assert!(!ready.shutdown_pending());
 
         let (mut disabled, _) = idle_runtime(Some(&path), false);
         assert_eq!(disabled.request_shutdown().unwrap(), ShutdownAction::Noop);

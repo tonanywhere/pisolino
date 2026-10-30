@@ -1,6 +1,6 @@
 use pisolino::{
     adapter,
-    adapter::{codex::Launch, omp::Driver as OmpDriver},
+    adapter::{codex::Launch, omp::Driver as OmpDriver, AgentDriver},
     config::Config,
 };
 

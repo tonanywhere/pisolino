@@ -1,7 +1,7 @@
 mod protocol;
 
 use super::{
-    codex_runtime::CodexRuntime, AgentDriver, AgentRuntime, AgentState, ManagedLaunch, ResumeTarget,
+    codex_runtime::CodexRuntime, AgentDriver, AgentSpec, AgentState, ManagedLaunch, ResumeTarget,
 };
 use crate::{transport::Endpoint, Result};
 use serde_json::Value;
@@ -9,6 +9,12 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
     path::PathBuf,
+};
+
+const NAME: &str = "codex";
+pub const SPEC: AgentSpec = AgentSpec {
+    name: NAME,
+    build: |args, _stdin_is_tty| Ok(Box::new(Driver::new(args)?)),
 };
 
 const NON_INTERACTIVE: &[&str] = &[
@@ -262,13 +268,19 @@ impl Driver {
 
 impl AgentDriver for Driver {
     fn program(&self) -> &'static str {
-        "codex"
+        NAME
     }
     fn label(&self) -> &'static str {
         "Codex"
     }
     fn initial_args(&mut self) -> Vec<OsString> {
         std::mem::take(&mut self.launch.initial)
+    }
+    fn final_exit_hint(&self, args: &[OsString]) -> String {
+        format!(
+            "Resume this session with\n{}",
+            crate::supervisor::manual_command(NAME, args)
+        )
     }
     fn launch(&mut self, args: &[OsString]) -> Result<ManagedLaunch> {
         let endpoint = Endpoint::new()?;
@@ -292,12 +304,12 @@ impl AgentDriver for Driver {
         Ok(ManagedLaunch {
             args: connected,
             env: Vec::new(),
-            runtime: AgentRuntime::Codex(runtime),
+            runtime: Box::new(runtime),
         })
     }
     fn prepare(&mut self, args: &[OsString]) -> Result<()> {
         if !self.upstream.exists() {
-            let status = std::process::Command::new("codex")
+            let status = std::process::Command::new(NAME)
                 .args(["app-server", "daemon", "start"])
                 .status()?;
             if !status.success() {
@@ -1067,13 +1079,6 @@ impl Codex {
     pub fn shutdown_input(&self) -> &'static [u8] {
         b"\x03"
     }
-}
-
-pub(crate) fn final_exit_hint(args: &[OsString]) -> String {
-    format!(
-        "Resume this session with\n{}",
-        crate::supervisor::manual_command("codex", args)
-    )
 }
 
 #[cfg(test)]

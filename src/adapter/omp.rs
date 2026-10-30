@@ -1,5 +1,6 @@
 use super::{
-    AgentDriver, AgentRuntime, AgentState, ManagedLaunch, PollFd, ResumeTarget, ShutdownAction,
+    AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
+    ShutdownAction,
 };
 use crate::{terminal, Result};
 use serde_json::Value;
@@ -18,6 +19,12 @@ use tempfile::TempDir;
 
 const MAX_RECORD_BYTES: usize = 64 * 1024;
 const OMP_PROTOCOL_VERSION: u64 = 1;
+
+const NAME: &str = "omp";
+pub const SPEC: AgentSpec = AgentSpec {
+    name: NAME,
+    build: |args, stdin_is_tty| Ok(Box::new(Driver::new(args, stdin_is_tty)?)),
+};
 
 #[derive(Debug)]
 pub(crate) struct OmpRecord {
@@ -671,7 +678,22 @@ impl OmpRuntime {
         }
     }
 
-    pub(crate) fn pump(&mut self, _revents: &[i16]) -> Result<()> {
+    fn cancel_shutdown_inner(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            self.drop_unsent_commit(&pending.request_id);
+            if self.stream.is_some() {
+                let _ = self.queue("cancel_shutdown", &pending);
+            }
+        }
+        self.accepted_request = None;
+        self.accepted = false;
+        self.accepted_at = None;
+        self.revoked = false;
+    }
+}
+
+impl AgentRuntime for OmpRuntime {
+    fn pump(&mut self, _revents: &[i16]) -> Result<()> {
         if self.stream.is_none() {
             self.accept();
         }
@@ -733,7 +755,7 @@ impl OmpRuntime {
         Ok(())
     }
 
-    pub(crate) fn request_shutdown(&mut self) -> Result<ShutdownAction> {
+    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
         if self.pending.is_some() || self.accepted {
             return Ok(ShutdownAction::WaitForChild);
         }
@@ -780,30 +802,18 @@ impl OmpRuntime {
         Ok(ShutdownAction::Prepare)
     }
 
-    fn cancel_shutdown_inner(&mut self) {
-        if let Some(pending) = self.pending.take() {
-            self.drop_unsent_commit(&pending.request_id);
-            if self.stream.is_some() {
-                let _ = self.queue("cancel_shutdown", &pending);
-            }
-        }
-        self.accepted_request = None;
-        self.accepted = false;
-        self.accepted_at = None;
-        self.revoked = false;
-    }
-    pub(crate) fn cancel_shutdown(&mut self) -> Result<()> {
+    fn cancel_shutdown(&mut self) -> Result<()> {
         self.cancel_shutdown_inner();
         Ok(())
     }
 
-    pub(crate) fn shutdown_ready(&self) -> bool {
+    fn shutdown_ready(&self) -> bool {
         self.pending
             .as_ref()
             .is_some_and(|pending| pending.phase == ShutdownPhase::Ready)
     }
 
-    pub(crate) fn commit_shutdown(&mut self) -> bool {
+    fn commit_shutdown(&mut self) -> bool {
         let Some(pending) = self.pending.as_ref().cloned() else {
             return false;
         };
@@ -824,17 +834,17 @@ impl OmpRuntime {
         true
     }
 
-    pub(crate) fn shutdown_accepted(&self) -> bool {
+    fn shutdown_accepted(&self) -> bool {
         self.accepted
     }
 
-    pub(crate) fn shutdown_revoked(&mut self) -> bool {
+    fn shutdown_revoked(&mut self) -> bool {
         let revoked = self.revoked;
         self.revoked = false;
         revoked
     }
 
-    pub(crate) fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
         if self
             .accepted_at
             .is_some_and(|started| started.elapsed() >= SHUTDOWN_TIMEOUT)
@@ -855,19 +865,19 @@ impl OmpRuntime {
         Ok(None)
     }
 
-    pub(crate) fn state(&self) -> AgentState {
+    fn state(&self) -> AgentState {
         self.state.state()
     }
 
-    pub(crate) fn resume_target(&self) -> Option<&ResumeTarget> {
+    fn resume_target(&self) -> Option<&ResumeTarget> {
         self.state.resume_target()
     }
 
-    pub(crate) fn resume_identity(&self) -> Option<&str> {
+    fn resume_identity(&self) -> Option<&str> {
         self.state.resume_identity()
     }
 
-    pub(crate) fn resume_args(&self) -> Result<Vec<OsString>> {
+    fn resume_args(&self) -> Result<Vec<OsString>> {
         let target = self
             .state
             .resume_target()
@@ -881,7 +891,7 @@ impl OmpRuntime {
         Ok(args)
     }
 
-    pub(crate) fn diagnostics(&self) -> String {
+    fn diagnostics(&self) -> String {
         format!(
             "OMP state={:?} connected={} pending={} accepted={}",
             self.state(),
@@ -891,27 +901,29 @@ impl OmpRuntime {
         )
     }
 
-    pub(crate) fn disconnected(&self) -> bool {
+    fn disconnected(&self) -> bool {
         self.lost
     }
 
-    pub(crate) fn disconnect_timed_out(&self) -> bool {
+    fn disconnect_timed_out(&self) -> bool {
         self.lost_at
             .is_some_and(|at| at.elapsed() >= DISCONNECT_TIMEOUT)
     }
 
-    pub(crate) fn shutdown_pending(&self) -> bool {
+    fn shutdown_pending(&self) -> bool {
         self.pending.is_some()
     }
 
-    pub(crate) fn fds(&self) -> &[PollFd] {
+    fn fds(&self) -> &[PollFd] {
         &self.fds[..self.fd_count]
     }
 
-    pub(crate) fn set_child_pid(&mut self, pid: u32) {
+    fn set_child_pid(&mut self, pid: u32) {
         self.child_pid = Some(pid);
     }
+}
 
+impl OmpRuntime {
     #[cfg(test)]
     fn observe_test(&mut self, record: OmpRecord) {
         self.handle_record(record);
@@ -1357,18 +1369,6 @@ impl Driver {
             raw: args.to_vec(),
         })
     }
-
-    pub fn initial_args(&mut self) -> Vec<OsString> {
-        std::mem::take(&mut self.launch.initial)
-    }
-
-    pub fn passthrough_args(&self) -> Option<&[OsString]> {
-        self.launch.passthrough.then_some(self.raw.as_slice())
-    }
-
-    pub fn passthrough_exec(&self) -> bool {
-        self.launch.passthrough
-    }
 }
 
 fn launch_auth() -> Result<String> {
@@ -1378,16 +1378,9 @@ fn launch_auth() -> Result<String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-pub(crate) fn final_exit_hint(args: &[OsString]) -> String {
-    format!(
-        "Resume this session with\n{}",
-        crate::supervisor::manual_command("omp", args)
-    )
-}
-
 impl AgentDriver for Driver {
     fn program(&self) -> &'static str {
-        "omp"
+        NAME
     }
 
     fn label(&self) -> &'static str {
@@ -1395,7 +1388,14 @@ impl AgentDriver for Driver {
     }
 
     fn initial_args(&mut self) -> Vec<OsString> {
-        self.initial_args()
+        std::mem::take(&mut self.launch.initial)
+    }
+
+    fn final_exit_hint(&self, args: &[OsString]) -> String {
+        format!(
+            "Resume this session with\n{}",
+            crate::supervisor::manual_command(NAME, args)
+        )
     }
 
     fn launch(&mut self, args: &[OsString]) -> Result<ManagedLaunch> {
@@ -1438,7 +1438,7 @@ impl AgentDriver for Driver {
         Ok(ManagedLaunch {
             args: connected,
             env,
-            runtime: AgentRuntime::Omp(runtime),
+            runtime: Box::new(runtime),
         })
     }
 
@@ -1447,11 +1447,11 @@ impl AgentDriver for Driver {
     }
 
     fn passthrough_args(&self) -> Option<&[OsString]> {
-        self.passthrough_args()
+        self.launch.passthrough.then_some(self.raw.as_slice())
     }
 
     fn passthrough_exec(&self) -> bool {
-        self.passthrough_exec()
+        self.launch.passthrough
     }
 }
 
