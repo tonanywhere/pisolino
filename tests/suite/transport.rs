@@ -1,3 +1,5 @@
+mod stream;
+
 use crate::transport::*;
 use std::{
     io::Write,

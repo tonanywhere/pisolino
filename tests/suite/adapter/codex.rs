@@ -1,3 +1,5 @@
+mod protocol;
+
 use crate::adapter::codex::*;
 use crate::adapter::AgentState;
 use serde_json::{json, Value};
