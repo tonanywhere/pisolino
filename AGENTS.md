@@ -22,9 +22,8 @@
   Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
 - Adapter: Codex only, in `src/adapter/codex.rs`; upstream:
   <https://github.com/openai/codex>. Supported protocol shapes are the fixtures
-  under `tests/fake-bin/` (`codex-0.162.1`, `omp-snapshot-v1` today); that
-  directory is the policy. Check upstream docs for current protocol/resume
-  behavior when adding a shape.
+  under `tests/fake-bin/`; that directory is the policy. Check upstream docs
+  for current protocol/resume behavior when adding a shape.
 
 ## Build, Test, and Development Commands
 

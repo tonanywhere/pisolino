@@ -131,6 +131,38 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         1,
         "a second prepare must reuse the running server"
     );
+
+    // Editing the profile while the client sleeps restarts the server with the
+    // new values instead of waking into the old provider.
+    fs::write(
+        paths.home.join("deepseek.config.toml"),
+        "model_provider = \"deepseek\"\nmodel = \"deepseek-v2\"\n",
+    )
+    .unwrap();
+    driver.prepare(&flat).unwrap();
+    let restarted = fs::read_to_string(&paths.args).unwrap();
+    let mut restarted_lines = restarted.lines();
+    let new_socket = PathBuf::from(restarted_lines.next().expect("socket path"));
+    assert_eq!(
+        restarted_lines.collect::<Vec<_>>(),
+        vec![
+            "-c",
+            "model_provider=\"deepseek\"",
+            "-c",
+            "model=\"deepseek-v2\""
+        ],
+        "the restarted server must carry the edited profile"
+    );
+    assert_ne!(new_socket, socket);
+    assert_eq!(
+        fs::read_to_string(&paths.spawns).unwrap().lines().count(),
+        2,
+        "an edited profile must start a new server"
+    );
+    assert!(
+        !socket.parent().expect("socket parent").exists(),
+        "the replaced server's socket directory stayed"
+    );
     let pid: u32 = fs::read_to_string(&paths.pid)
         .unwrap()
         .trim()
@@ -138,7 +170,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         .unwrap();
     drop(driver);
     assert!(
-        !socket.parent().expect("socket parent").exists(),
+        !new_socket.parent().expect("socket parent").exists(),
         "the private socket directory outlived the driver"
     );
     wait_gone(pid);

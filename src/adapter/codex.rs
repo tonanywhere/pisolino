@@ -89,14 +89,25 @@ fn attached_cwd(value: &str) -> Option<&str> {
 }
 
 fn attached_profile(value: &str) -> Option<&str> {
-    value
+    let name = value
         .strip_prefix("--profile=")
         .or_else(|| value.strip_prefix("-p="))
         .or_else(|| {
             value
                 .strip_prefix("-p")
                 .filter(|name| !name.is_empty() && !name.starts_with('-'))
-        })
+        })?;
+    profile_file_name(name).then_some(name)
+}
+
+/// A profile name is one file under CODEX_HOME: no separators, traversal, or
+/// flag-like names.
+fn profile_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\'])
+        && !name.starts_with('-')
 }
 
 fn inline_option_value(value: &str, option: &str) -> bool {
@@ -265,6 +276,7 @@ pub struct Driver {
 /// a profile launch gets its own server carrying the profile's values.
 struct ProfileServer {
     name: String,
+    overrides: Vec<String>,
     socket: PathBuf,
     child: std::process::Child,
     _directory: tempfile::TempDir,
@@ -275,14 +287,31 @@ impl Driver {
     /// using the shared daemon.
     fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
         if let Some(name) = launch.profile.as_deref() {
-            match self.profile_text(name).as_deref().map(profile_overrides) {
-                Some(Some(overrides)) => return self.profile_server(name, &overrides),
-                Some(None) => crate::debug::emit(&format!(
-                    "profile {name}: needs Codex's own layering; using the shared server"
-                )),
-                None => crate::debug::emit(&format!(
-                    "profile {name}: no {name}.config.toml; using the shared server"
-                )),
+            let path = self.home.join(format!("{name}.config.toml"));
+            match std::fs::read_to_string(&path) {
+                Ok(text) => match profile_overrides(&text) {
+                    Some(overrides) => return self.profile_server(name, &overrides),
+                    None => {
+                        self.stop_profile_server();
+                        crate::debug::emit(&format!(
+                            "profile {name}: needs Codex's own layering; using the shared server"
+                        ));
+                    }
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    self.stop_profile_server();
+                    crate::debug::emit(&format!(
+                        "profile {name}: {} is missing; using the shared server",
+                        path.display()
+                    ));
+                }
+                Err(_) => {
+                    self.stop_profile_server();
+                    crate::debug::emit(&format!(
+                        "profile {name}: {} is unreadable; using the shared server",
+                        path.display()
+                    ));
+                }
             }
         }
         let shared = self.home.join("app-server-control/app-server-control.sock");
@@ -297,14 +326,14 @@ impl Driver {
         Ok(shared)
     }
 
-    fn profile_text(&self, name: &str) -> Option<String> {
-        let path = self.home.join(format!("{name}.config.toml"));
-        std::fs::read_to_string(path).ok()
-    }
-
     fn profile_server(&mut self, name: &str, overrides: &[String]) -> Result<PathBuf> {
         if let Some(server) = &mut self.profile_server {
-            if server.name == name && server.child.try_wait()?.is_none() {
+            // A profile edited while the client was asleep must not keep the
+            // old provider: reuse only an identical configuration.
+            if server.name == name
+                && server.overrides == overrides
+                && server.child.try_wait()?.is_none()
+            {
                 return Ok(server.socket.clone());
             }
             self.stop_profile_server();
@@ -340,6 +369,7 @@ impl Driver {
         let child = command.spawn()?;
         self.profile_server = Some(ProfileServer {
             name: name.to_owned(),
+            overrides: overrides.to_vec(),
             socket: socket.clone(),
             child,
             _directory: directory,
@@ -594,9 +624,12 @@ impl Launch {
                 persistent.push(arg.clone());
                 if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
                     if matches!(value, "-p" | "--profile") {
-                        if let Some(name) = next.to_str() {
-                            profile = Some(name.to_owned());
-                        }
+                        // The raw value still reaches the client; a name this
+                        // process cannot read keeps the shared server.
+                        profile = next
+                            .to_str()
+                            .filter(|name| profile_file_name(name))
+                            .map(str::to_owned);
                     }
                     persistent.push(next.clone());
                     index += 2;
@@ -685,6 +718,7 @@ fn profile_overrides(text: &str) -> Option<Vec<String>> {
         let (key, value) = line.split_once('=')?;
         let key = key.trim();
         if key.is_empty()
+            || key.starts_with('-')
             || !key.chars().all(|character| {
                 character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
             })
