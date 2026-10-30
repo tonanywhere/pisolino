@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import fcntl
+import signal
+import struct
+import sys
+import termios
+import time
+import tty
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ws
+
+FRAME_LIMIT = int(os.environ.get('FAKE_MAX_FRAME', 4 * 1024 * 1024))
+LARGE_FIELD_BYTES = 2 * 1024 * 1024
+LARGE_ATTACHMENT = 'A' * LARGE_FIELD_BYTES
+LARGE_INITIAL_TEXT = 'T' * LARGE_FIELD_BYTES
+HISTORY_CONTENT = 'history-' + ('x' * 240)
+EXPECTED_UNKNOWN = {
+    'field': ['preserve', 7],
+    'nested': {'marker': 'keep-this'},
+}
+EXPECTED_REORDER_UNKNOWN = {'attachments': ['keep', 3]}
+EXPECTED_CATALOG_BYTES = os.environ.get('FAKE_EXPECT_CATALOG_BYTES')
+EXPECTED_CATALOG_SHA256 = os.environ.get('FAKE_EXPECT_CATALOG_SHA256')
+EXPECTED_CATALOG_COUNT = int(os.environ.get('FAKE_EXPECT_CATALOG_COUNT', '0'))
+EXPECT_HISTORY = bool(os.environ.get('FAKE_EXPECT_HISTORY'))
+EXPECTED_HISTORY_LENGTH = os.environ.get('FAKE_EXPECT_HISTORY_LENGTH')
+EXPECTED_HISTORY_SHA256 = os.environ.get('FAKE_EXPECT_HISTORY_SHA256')
+EXPECT_COMMAND = bool(os.environ.get('FAKE_EXPECT_COMMAND'))
+EXPECTED_OUTPUT_LENGTH = os.environ.get('FAKE_EXPECT_OUTPUT_LENGTH')
+EXPECTED_OUTPUT_SHA256 = os.environ.get('FAKE_EXPECT_OUTPUT_SHA256')
+EXPECTED_TARGET = os.environ.get('FAKE_EXPECT_TARGET')
+
+args = sys.argv[1:]
+if record := os.environ.get('FAKE_RECORD_ARGS'):
+    Path(record).write_text(json.dumps(args))
+    sys.exit(0)
+if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
+    sys.exit(2)
+
+
+def explicit_resume_target(arguments):
+    if not arguments or arguments[0] != 'resume':
+        return None
+    options_with_values = {
+        '-C', '--cd', '-m', '--model', '-s', '--sandbox',
+        '-a', '--ask-for-approval', '-i', '--image', '--remote',
+    }
+    index = 1
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument in options_with_values:
+            index += 2
+        elif argument.startswith('-'):
+            index += 1
+        else:
+            return argument
+    return None
+
+
+resume_target = explicit_resume_target(args)
+picker = bool(args and args[0] == 'resume' and resume_target is None)
+
+
+def receive_frame(source):
+    source.settimeout(5)
+    try:
+        return ws.receive(source, max_frame=FRAME_LIMIT, mask_pong=True)
+    except TimeoutError:
+        raise AssertionError('timed out waiting for fixture frame')
+
+
+def receive_result(source, expected_id):
+    while True:
+        opcode, payload = receive_frame(source)
+        if opcode == 8:
+            raise AssertionError(f'connection closed waiting for {expected_id!r}')
+        if opcode in (9, 10):
+            continue
+        message = json.loads(payload)
+        if message.get('id') != expected_id:
+            continue
+        if 'result' not in message or 'error' in message:
+            raise AssertionError(f'unexpected response for {expected_id!r}')
+        return message
+
+
+path = args[args.index('--remote') + 1].removeprefix('unix://')
+stream = ws.connect(path)
+ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+receive_result(stream, 1)
+ws.send(stream, {'method': 'initialized'}, masked=True)
+target = None if picker else (resume_target or 'fixture-session')
+
+
+def send_thread_request(thread_id):
+    params = {'threadId': thread_id}
+    if os.environ.get('FAKE_ATTACHMENTS'):
+        params.update({
+            'attachments': [{'name': 'fixture', 'bytes': LARGE_ATTACHMENT}],
+            'input': [{'type': 'text', 'text': LARGE_INITIAL_TEXT}],
+            'permissions': None,
+            'sandbox': 'read-only',
+            'unknown': EXPECTED_UNKNOWN,
+        })
+    elif os.environ.get('FAKE_PERMISSION_PROBE'):
+        params.update({'permissions': None, 'sandbox': 'read-only'})
+    request = {
+        'id': 2,
+        'method': 'thread/resume' if args and args[0] == 'resume' else 'thread/start',
+        'params': params,
+    }
+    if os.environ.get('FAKE_REORDER'):
+        request = {
+            'unknown': EXPECTED_REORDER_UNKNOWN,
+            'params': params,
+            'method': request['method'],
+            'id': 2,
+        }
+    ws.send(stream, request, masked=True)
+
+
+if not picker:
+    if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
+        raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
+    send_thread_request(target)
+saved = None
+if picker:
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+    os.write(1, b'PICKER_READY\r\n')
+    while True:
+        readable, _, _ = select.select([0, stream], [], [])
+        if stream in readable:
+            opcode, payload = receive_frame(stream)
+            if opcode == 8:
+                sys.exit(1)
+            continue
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if not data:
+                sys.exit(1)
+            target = 'picker-selected'
+            if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
+                raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
+            # Codex closes its picker connection before opening the TUI session.
+            ws.send(stream, b'', masked=True, opcode=8)
+            stream.close()
+            stream = ws.connect(path)
+            ws.send(stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+            receive_result(stream, 1)
+            ws.send(stream, {'method': 'initialized'}, masked=True)
+            send_thread_request(target)
+            break
+
+catalog_count = 0
+command_seen = not EXPECT_COMMAND
+response_seen = False
+while True:
+    opcode, payload = receive_frame(stream)
+    if opcode in (9, 10):
+        continue
+    message = json.loads(payload)
+    if message.get('method') == 'synthetic/catalog':
+        if (EXPECTED_CATALOG_BYTES is not None and
+                len(payload) != int(EXPECTED_CATALOG_BYTES)):
+            raise AssertionError(f'catalog byte length {len(payload)}')
+        if (EXPECTED_CATALOG_SHA256 is not None and
+                hashlib.sha256(payload).hexdigest() != EXPECTED_CATALOG_SHA256):
+            raise AssertionError('catalog payload changed in transit')
+        catalog_count += 1
+        os.write(1, b'CATALOG_OK\r\n')
+    if message.get('method') == 'item/completed':
+        completed = message.get('params', {})
+        item = completed.get('item', {})
+        if EXPECT_COMMAND and item.get('type') == 'commandExecution':
+            output = item.get('aggregatedOutput')
+            if completed.get('threadId') != target:
+                raise AssertionError('command target changed')
+            if item.get('status') != 'completed' or item.get('exitCode') != 0:
+                raise AssertionError('command completion changed')
+            if (not isinstance(output, str) or
+                    len(output) != int(EXPECTED_OUTPUT_LENGTH) or
+                    hashlib.sha256(output.encode()).hexdigest() != EXPECTED_OUTPUT_SHA256):
+                raise AssertionError('command output changed')
+            command_seen = True
+            os.write(1, b'COMMAND_OK\r\n')
+    if message.get('id') == 2:
+        result = message.get('result', {})
+        thread = result.get('thread', {})
+        if thread.get('id') != target:
+            raise AssertionError('thread target changed')
+        if EXPECT_HISTORY:
+            turns = thread.get('turns')
+            if not isinstance(turns, list) or not turns:
+                raise AssertionError('thread history digest changed')
+            value = json.dumps(turns).encode()
+            if (len(value) != int(EXPECTED_HISTORY_LENGTH) or
+                    hashlib.sha256(value).hexdigest() != EXPECTED_HISTORY_SHA256):
+                raise AssertionError('thread history digest changed')
+        response_seen = True
+    if response_seen and command_seen and catalog_count >= EXPECTED_CATALOG_COUNT:
+        break
+if not picker:
+    saved = termios.tcgetattr(0)
+    tty.setraw(0)
+os.write(1, ('READY ' + target + '\r\n').encode())
+if os.environ.get('FAKE_MOUSE_ABORT') or os.environ.get('FAKE_MOUSE_CLEAN_EXIT'):
+    os.write(1, b'\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h')
+if os.environ.get('FAKE_MOUSE_ABORT'):
+    os._exit(3)
+try:
+    while True:
+        readable, _, _ = select.select([0, stream], [], [])
+        if stream in readable:
+            opcode, payload = receive_frame(stream)
+            if opcode == 8:
+                break
+            if opcode in (9, 10):
+                continue
+            if opcode == 1:
+                message = json.loads(payload)
+                if message.get('method') == 'synthetic/catalog':
+                    if (EXPECTED_CATALOG_BYTES is not None and
+                            len(payload) != int(EXPECTED_CATALOG_BYTES)):
+                        raise AssertionError(f'catalog byte length {len(payload)}')
+                    if (EXPECTED_CATALOG_SHA256 is not None and
+                            __import__('hashlib').sha256(payload).hexdigest() != EXPECTED_CATALOG_SHA256):
+                        raise AssertionError('catalog payload changed in transit')
+                    os.write(1, b'CATALOG_OK\r\n')
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if not data:
+                break
+            if b'\x03' in data:
+                if os.environ.get('FAKE_IGNORE_EXIT'):
+                    continue
+                if os.environ.get('FAKE_INTERRUPT_EXIT'):
+                    # Dies from SIGINT on the shutdown Ctrl-C, as when the request
+                    # lands after the TUI restores cooked mode.
+                    signal.signal(signal.SIGINT, signal.SIG_DFL)
+                    os.kill(os.getpid(), signal.SIGINT)
+                # 0.166 detaches from the task on the first Ctrl-C: it asks the
+                # terminal for its device attributes, then closes its connection
+                # even when the shutdown request was revoked.
+                os.write(1, b'\x1b[c')
+                deadline = time.monotonic() + 2
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    readable, _, _ = select.select([0], [], [], remaining)
+                    if not readable:
+                        break
+                    if b'\x1b[?' in os.read(0, 65536):
+                        break
+                ws.send(stream, b'', masked=True, opcode=8)
+                break
+            elif data == b'B':
+                ws.send(stream, {'id': 3, 'method': 'turn/start', 'params': {'threadId': target}}, masked=True)
+            elif data == b'N':
+                target = 'fixture-second'
+                ws.send(stream, {'id': 4, 'method': 'thread/start', 'params': {'threadId': target}}, masked=True)
+                os.write(1, b'CHANGED fixture-second\r\n')
+            elif data == b'C':
+                # The in-TUI resume picker opens a second connection while the
+                # main session stays connected.
+                picker_stream = ws.connect(path)
+                ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
+                receive_result(picker_stream, 1)
+                ws.send(picker_stream, {'method': 'initialized'}, masked=True)
+                ws.send(picker_stream, {'id': 'picker-list', 'method': 'thread/list', 'params': {}}, masked=True)
+                receive_result(picker_stream, 'picker-list')
+                target = 'fixture-concurrent'
+                ws.send(stream, {'id': 6, 'method': 'thread/resume', 'params': {'threadId': target}}, masked=True)
+                receive_result(stream, 6)
+                ws.send(picker_stream, b'', masked=True, opcode=8)
+                picker_stream.close()
+                os.write(1, b'CONCURRENT_PICKER_READY\r\n')
+            elif data == b'L':
+                os.write(1, b'large-output-' * 150000)
+                os.write(1, b'END-LARGE\r\n')
+            elif data == b'W':
+                rows, columns, _, _ = struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, b'\0' * 8))
+                os.write(1, f'SIZE {rows} {columns}\r\n'.encode())
+            elif data == b'S':
+                ws.send(stream, {'id': 5, 'method': 'synthetic/request',
+                                 'params': {}}, masked=True)
+                if os.environ.get('FAKE_STALL_READER'):
+                    time.sleep(1)
+            elif data == b'X':
+                # Reserved opcode in a masked frame: the proxy pump reports an error.
+                stream.sendall(b'\x83\x80\x00\x00\x00\x00')
+            elif data == b'D':
+                ws.send(stream, b'', masked=True, opcode=8)
+                stream.close()
+                os.write(1, b'DISCONNECTED\\r\\n')
+                time.sleep(float(os.environ.get('FAKE_EXIT_AFTER_DISCONNECT', '4.9')))
+                sys.exit(0)
+            elif data == b'Q':
+                ws.send(stream, b'', masked=True, opcode=8)
+                break
+            else:
+                os.write(1, b'ECHO:' + data + b'\r\n')
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+    stream.close()

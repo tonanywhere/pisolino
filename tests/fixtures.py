@@ -37,20 +37,35 @@ def shape_key(shape):
                  for part in shape.split('.'))
 
 
-def stage(bin_dir, source=FIXTURE_DIR):
-    """Copy each agent's latest fixture into bin_dir under its bare name."""
+def staged_shapes(shapes=None, source=FIXTURE_DIR):
+    """Map each agent to the shape `stage` copies: the requested or latest one."""
+    chosen = {}
+    for agent, found in discover(source).items():
+        shape = (shapes or {}).get(agent, found[-1])
+        if shape not in found:
+            raise FixtureError(f'{source}: no {agent}-{shape} fixture')
+        chosen[agent] = shape
+    return chosen
+
+
+def stage(bin_dir, source=FIXTURE_DIR, shapes=None):
+    """Copy each agent's chosen fixture into bin_dir under its bare name."""
+    chosen = staged_shapes(shapes, source)
     bin_dir = Path(bin_dir)
     bin_dir.mkdir()
-    for agent, found in discover(source).items():
-        shutil.copy2(Path(source) / f'{agent}-{found[-1]}', bin_dir / agent)
+    for agent, shape in chosen.items():
+        shutil.copy2(Path(source) / f'{agent}-{shape}', bin_dir / agent)
     return bin_dir
 
 
-def launch_env(bin_root):
+def launch_env(bin_root, shapes=None):
     """Environment that launches the staged bare-name fixtures."""
     # Staged copies still import the shared tests/ws.py helper.
-    return {'PATH': f'{stage(bin_root)}:{os.environ["PATH"]}',
-            'PYTHONPATH': str(Path(__file__).resolve().parent)}
+    return {'PATH': f'{stage(bin_root, shapes=shapes)}:{os.environ["PATH"]}',
+            'PYTHONPATH': str(Path(__file__).resolve().parent),
+            'FIXTURE_SHAPES': ','.join(
+                f'{agent}={shape}'
+                for agent, shape in staged_shapes(shapes).items())}
 
 
 # A malformed, missing, or non-file entry is a suite error before any test runs.
