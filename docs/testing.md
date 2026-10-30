@@ -91,6 +91,10 @@ an entry in `TRACKED_MODES`.
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
 emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol,
 and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
+The Codex fixture models the TUI's terminal behavior as well as its wire
+shape: `FAKE_QUERY_ON_EXIT` asks the terminal for device attributes while
+exiting (as 0.166 does while detaching) and `FAKE_INTERRUPT_EXIT` dies from the
+shutdown Ctrl-C after restoring cooked mode.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
