@@ -88,7 +88,9 @@ for its device attributes while doing so. Input that arrives after the shutdown
 request reached the client therefore does not revoke hibernation, and a client
 killed by SIGINT or exiting 130 after a requested shutdown still counts as a
 clean hibernate exit. Only input arriving before the request is delivered
-cancels the automatic shutdown.
+cancels the automatic shutdown. A Codex exit with code 130 or SIGINT within two
+seconds of a forwarded Ctrl-C is likewise a deliberate exit; any other such
+exit is a client failure.
 
 ## Workspace roots
 
