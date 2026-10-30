@@ -32,8 +32,8 @@ def discover(directory=FIXTURE_DIR):
 
 
 def shape_key(shape):
-    # Numeric release segments order numerically; labels sort after digits.
-    return tuple((0, int(part)) if part.isdigit() else (1, part)
+    # Labels sort before numeric releases; numeric segments order numerically.
+    return tuple((1, int(part)) if part.isdigit() else (0, part)
                  for part in shape.split('.'))
 
 

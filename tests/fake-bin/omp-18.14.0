@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import sys
+import termios
+import time
+import tty
+
+
+SOCKET = os.environ['PISOLINO_OMP_SOCKET']
+AUTH = os.environ['PISOLINO_OMP_AUTH']
+SESSION_FILE = '/tmp/pisolino-fake-omp-session.jsonl'
+SNAPSHOT_CWD = os.environ.get('FAKE_OMP_CWD', os.getcwd())
+RECORD_ARGS = os.environ.get('FAKE_OMP_RECORD_ARGS')
+NATIVE_FOOTER = os.environ.get('FAKE_OMP_NATIVE_FOOTER') == '1'
+
+if RECORD_ARGS:
+    Path(RECORD_ARGS).write_text(json.dumps(sys.argv[1:]))
+
+
+def send(stream, record):
+    stream.sendall((json.dumps(record, separators=(',', ':')) + '\n').encode())
+
+
+def snapshot(stream, seq=1, session_id='fake-omp-session'):
+    send(stream, {
+        'version': 1,
+        'type': 'snapshot',
+        'seq': seq,
+        'auth': AUTH,
+        'session_id': session_id,
+        'session_file': SESSION_FILE,
+        'cwd': SNAPSHOT_CWD,
+        'saved_history': os.environ.get('FAKE_OMP_SAVED_HISTORY', '1') != '0',
+        'busy': False,
+        'queued_messages': 0,
+        'running_jobs': 0,
+        'running_subagents': 0,
+        'pending_deliveries': 0,
+    })
+
+
+stream = socket.socket(socket.AF_UNIX)
+stream.connect(SOCKET)
+stream.setblocking(False)
+saved = termios.tcgetattr(0)
+tty.setraw(0)
+if NATIVE_FOOTER:
+    os.write(1, b'\x1b[?1049h')
+os.write(1, b'OMP_READY fake-omp-session\r\n')
+snapshot(stream)
+buffer = b''
+accept_gate = os.environ.get('FAKE_OMP_ACCEPT_GATE')
+sent_marker = os.environ.get('FAKE_OMP_ACCEPT_SENT')
+fast_exit_gate = os.environ.get('FAKE_OMP_FAST_EXIT_GATE')
+fast_exit = os.environ.get('FAKE_OMP_FAST_EXIT') == '1'
+revoke_accept = os.environ.get('FAKE_OMP_REVOKE_ACCEPT') == '1'
+reject_gate = os.environ.get('FAKE_OMP_REJECT_GATE')
+reject_sent = os.environ.get('FAKE_OMP_REJECT_SENT')
+eof_gate = os.environ.get('FAKE_OMP_EOF_GATE')
+seq = 1
+if os.environ.get('FAKE_OMP_SWITCH_IDENTITY') == '1':
+    snapshot(stream, 2, 'fake-omp-new-session')
+    seq = 2
+
+if '--resume' in sys.argv:
+    time.sleep(0.2)
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+    stream.close()
+    sys.exit(0)
+
+try:
+    while True:
+        readable, _, _ = select.select([stream, 0], [], [], 0.05)
+        if stream in readable:
+            data = stream.recv(65536)
+            if not data:
+                break
+            buffer += data
+            while b'\n' in buffer:
+                line, buffer = buffer.split(b'\n', 1)
+                if not line:
+                    continue
+                request = json.loads(line)
+                if request.get('type') == 'prepare_shutdown':
+                    send(stream, {**request, 'type': 'ready'})
+                elif request.get('type') == 'commit_shutdown':
+                    if accept_gate:
+                        os.write(1, b'OMP_COMMITTING\r\n')
+                        while not Path(accept_gate).exists():
+                            time.sleep(0.001)
+                    send(stream, {**request, 'type': 'accepted'})
+                    if sent_marker:
+                        Path(sent_marker).touch()
+                    accepted = True
+                    # The gated fast path lets the PTY test stop the supervisor
+                    # while this accepted record is queued, then exit the child.
+                    if fast_exit:
+                        if fast_exit_gate:
+                            while not Path(fast_exit_gate).exists():
+                                time.sleep(0.001)
+                        sys.exit(0)
+                    time.sleep(0.25)
+                    os.write(1, b'OMP_ACCEPTED\r\n')
+                    if revoke_accept:
+                        if reject_gate:
+                            while not Path(reject_gate).exists():
+                                time.sleep(0.001)
+                        else:
+                            time.sleep(0.25)
+                        send(stream, {**request, 'type': 'rejected'})
+                        if reject_sent:
+                            Path(reject_sent).touch()
+                        os.write(1, b'OMP_REJECTED\r\n')
+                        accepted = False
+                        continue
+                    # OMP >= 18.13.3 exit drain: query DA1, wait up to 1 s for the reply.
+                    os.write(1, b'OMP_DRAIN\r\n\x1b[c')
+                    answered = False
+                    drained = b''
+                    deadline = time.monotonic() + 1.0
+                    while not answered and time.monotonic() < deadline:
+                        if select.select([0], [], [], 0.05)[0]:
+                            drained += os.read(0, 65536)
+                            answered = re.search(rb'\x1b\[\?[0-9;]*c', drained) is not None
+                    os.write(1, b'OMP_DRAIN_ANSWERED\r\n' if answered else b'OMP_DRAIN_TIMEOUT\r\n')
+                    sys.exit(0)
+                elif request.get('type') == 'cancel_shutdown':
+                    snapshot(stream, seq + 1)
+                    seq += 1
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if b'Q' in data or b'\x03' in data:
+                if NATIVE_FOOTER:
+                    os.write(1, b'\r\nResume this session with\r\nomp --resume fake-omp-session')
+                os.write(1, b'OMP_QUIT\\r\\n')
+                stream.close()
+                os.write(1, b'OMP_SOCKET_CLOSED\r\n')
+                if eof_gate:
+                    while not Path(eof_gate).exists():
+                        time.sleep(0.001)
+                break
+            if b'x' in data and revoke_accept:
+                os.write(1, b'OMP_INPUT x\r\n')
+            if not data:
+                break
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved)
+    stream.close()
+sys.exit(0)

@@ -435,9 +435,9 @@ class FixtureTests(unittest.TestCase):
 
     def test_discover_orders_shapes_numerically(self):
         directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                     'claude-2.1.311'])
+                                     'omp-18.14.0', 'claude-2.1.311'])
         self.assertEqual(fixtures.discover(directory),
-                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1'],
+                         {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1', '18.14.0'],
                           'claude': ['2.1.311']})
 
     def test_discover_rejects_bare_names_and_missing_agents(self):
@@ -895,11 +895,15 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assertNotIn(b'Resume this session with', session.output)
 
-    def test_omp_input_after_accepted_shutdown_wakes_exact_session(self):
+    def test_omp_exit_drain_reply_reaches_client_and_idle_screen_wakes_exact_session(self):
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
-        session.wait(b'OMP_ACCEPTED')
+        session.wait(b'OMP_DRAIN')
+        session.send(b'\x1b[?62;22c')
+        session.wait(b'OMP_DRAIN_ANSWERED')
+        session.wait(b'OMP client closed')
+        self.assertEqual(bytes(session.output).count(b'OMP_READY fake-omp-session'), 1)
         session.send(b'x')
         session.wait(b'OMP_READY fake-omp-session')
         session.process.wait(timeout=8)
@@ -961,7 +965,7 @@ class LifecycleTests(unittest.TestCase):
                 session.process.send_signal(signal.SIGCONT)
         session.finish()
 
-    def test_omp_simultaneous_input_and_acceptance_wakes_exact_session(self):
+    def test_omp_input_simultaneous_with_acceptance_reaches_client_and_idle_screen_wakes(self):
         gate = Path(self.directory.name) / 'omp-accept-gate'
         sent = Path(self.directory.name) / 'omp-accept-sent'
         self.env['FAKE_OMP_ACCEPT_GATE'] = str(gate)
@@ -979,6 +983,8 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(sent.exists())
         session.process.send_signal(signal.SIGCONT)
         session.wait(b'OMP_ACCEPTED')
+        session.wait(b'OMP client closed')
+        session.send(b'y')
         session.wait(b'OMP_READY fake-omp-session')
         session.process.wait(timeout=8)
         self.assertEqual(session.process.returncode, 0)
