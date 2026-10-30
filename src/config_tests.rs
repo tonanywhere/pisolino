@@ -1,4 +1,4 @@
-use crate::config::*;
+use super::*;
 use crate::Result;
 use std::time::Duration;
 

@@ -1,4 +1,4 @@
-use crate::interrupt::*;
+use super::*;
 use std::io::{self, Cursor, Read, Write};
 
 struct InterruptedOnce {

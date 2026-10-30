@@ -1,4 +1,4 @@
-pub(crate) mod stream;
+mod stream;
 
 use crate::{
     interrupt::{retry, InterruptSafe},
@@ -166,7 +166,7 @@ pub(crate) fn bridge(
     result
 }
 
-pub(crate) struct SocketSlot {
+struct SocketSlot {
     socket: Option<Socket>,
     role: Role,
     needs_reclaim: bool,
@@ -211,17 +211,17 @@ impl SocketSlot {
         self.needs_reclaim
     }
 
-    pub(crate) fn get_ref(&self) -> &BoundedStream<InterruptSafe<UnixStream>> {
+    fn get_ref(&self) -> &BoundedStream<InterruptSafe<UnixStream>> {
         self.get().get_ref()
     }
 }
 
 pub struct Proxy {
-    pub(crate) downstream: SocketSlot,
-    pub(crate) upstream: SocketSlot,
+    downstream: SocketSlot,
+    upstream: SocketSlot,
     downstream_closed: bool,
     upstream_closed: bool,
-    pub(crate) downstream_pending: bool,
+    downstream_pending: bool,
     upstream_pending: bool,
     downstream_read_uncertain: bool,
     upstream_read_uncertain: bool,
@@ -523,3 +523,7 @@ fn disconnected(error: &io::Error) -> bool {
         io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::UnexpectedEof
     )
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod tests;

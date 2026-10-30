@@ -1,4 +1,4 @@
-use crate::adapter::codex::protocol::*;
+use super::*;
 use serde_json::Value;
 
 #[test]

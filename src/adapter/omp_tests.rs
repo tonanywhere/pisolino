@@ -1,4 +1,4 @@
-use crate::adapter::omp::*;
+use super::*;
 use crate::adapter::{AgentRuntime, AgentState, ShutdownAction};
 use serde_json::Value;
 use std::{

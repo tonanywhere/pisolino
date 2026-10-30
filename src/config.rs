@@ -79,3 +79,7 @@ fn unknown(key: &OsString) -> String {
     };
     format!("{kind}: {name}")
 }
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

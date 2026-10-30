@@ -26,7 +26,7 @@ fn descriptor(fd: i32, events: i16) -> libc::pollfd {
         revents: 0,
     }
 }
-pub(crate) fn milliseconds(deadline: Option<Instant>) -> i32 {
+fn milliseconds(deadline: Option<Instant>) -> i32 {
     deadline.map_or(-1, |deadline| {
         deadline
             .saturating_duration_since(Instant::now())
@@ -45,8 +45,8 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
 }
 
 #[derive(Default)]
-pub(crate) struct InputQueue {
-    pub(crate) bytes: VecDeque<u8>,
+struct InputQueue {
+    bytes: VecDeque<u8>,
     shutdown_ranges: VecDeque<Range<usize>>,
     /// The hibernate request reached the client, so the client is already
     /// acting on it and later input cannot revoke the request.
@@ -62,15 +62,15 @@ impl InputQueue {
         self.bytes.is_empty()
     }
 
-    pub(crate) fn shutdown_delivered(&self) -> bool {
+    fn shutdown_delivered(&self) -> bool {
         self.shutdown_delivered
     }
 
-    pub(crate) fn push_user(&mut self, bytes: &[u8]) {
+    fn push_user(&mut self, bytes: &[u8]) {
         self.bytes.extend(bytes);
     }
 
-    pub(crate) fn push_shutdown(&mut self, bytes: &[u8]) {
+    fn push_shutdown(&mut self, bytes: &[u8]) {
         let start = self.bytes.len();
         self.bytes.extend(bytes);
         if !bytes.is_empty() {
@@ -86,7 +86,7 @@ impl InputQueue {
         Ok(())
     }
 
-    pub(crate) fn consume(&mut self, count: usize) {
+    fn consume(&mut self, count: usize) {
         if count == 0 {
             return;
         }
@@ -121,7 +121,7 @@ impl InputQueue {
         }
     }
 
-    pub(crate) fn cancel_shutdown(&mut self) {
+    fn cancel_shutdown(&mut self) {
         self.shutdown_delivered = false;
         if self.shutdown_ranges.is_empty() {
             return;
@@ -662,3 +662,7 @@ pub fn manual_command(program: &str, args: &[OsString]) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+#[cfg(test)]
+#[path = "supervisor_tests.rs"]
+mod tests;

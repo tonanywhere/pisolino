@@ -18,7 +18,7 @@ const RELAY_ARG: &str = "__claude-hook";
 const SOCKET_ENV: &str = "PISOLINO_CLAUDE_SOCKET";
 const AUTH_ENV: &str = "PISOLINO_CLAUDE_AUTH";
 const SHUTDOWN_INPUT: &[u8] = b"\x03";
-pub(crate) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 const QUIESCENCE: Duration = Duration::from_secs(10);
 const MAX_DATAGRAM: usize = 16 * 1024;
@@ -54,7 +54,7 @@ fn count_field(object: &Map<String, Value>, key: &str) -> Value {
 }
 
 // Hook payloads carry prompts and tool output; the supervisor only needs ids and counts.
-pub(crate) fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
+fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     let value: Value = serde_json::from_slice(stdin).ok()?;
     let object = value.as_object()?;
     if object.contains_key("agent_id") {
@@ -305,13 +305,13 @@ impl ClaudeState {
 
 pub struct ClaudeRuntime {
     _socket_directory: TempDir,
-    pub(crate) socket: UnixDatagram,
+    socket: UnixDatagram,
     fds: [PollFd; 1],
     state: ClaudeState,
     persistent: Vec<OsString>,
     replayable: bool,
-    pub(crate) shutdown_started: Option<Instant>,
-    pub(crate) next_shutdown: Instant,
+    shutdown_started: Option<Instant>,
+    next_shutdown: Instant,
 }
 
 impl ClaudeRuntime {
@@ -706,16 +706,16 @@ fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
 }
 
 #[derive(Debug)]
-pub(crate) struct Launch {
+struct Launch {
     initial: Vec<OsString>,
-    pub(crate) persistent: Vec<OsString>,
-    pub(crate) passthrough: bool,
-    pub(crate) replayable: bool,
-    pub(crate) has_settings: bool,
+    persistent: Vec<OsString>,
+    passthrough: bool,
+    replayable: bool,
+    has_settings: bool,
 }
 
 impl Launch {
-    pub(crate) fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
+    fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
         if passthrough(args, stdin_is_tty) {
             return Ok(Self {
                 initial: args.to_vec(),
@@ -806,7 +806,7 @@ fn launch_auth() -> Result<String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-pub(crate) fn quote_exe(exe: &str) -> String {
+fn quote_exe(exe: &str) -> String {
     format!("'{}' {RELAY_ARG}", exe.replace('\'', "'\\''"))
 }
 
@@ -820,10 +820,7 @@ fn transcript_root() -> Option<std::path::PathBuf> {
         })
 }
 
-pub(crate) fn locate_transcript(
-    root: &std::path::Path,
-    session_id: &str,
-) -> Option<std::path::PathBuf> {
+fn locate_transcript(root: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
     let name = format!("{session_id}.jsonl");
     let projects = root.join("projects");
     std::fs::read_dir(projects)
@@ -833,7 +830,7 @@ pub(crate) fn locate_transcript(
         .find(|candidate| candidate.is_file())
 }
 
-pub(crate) fn relay_path(exe: &str) -> (&str, bool) {
+fn relay_path(exe: &str) -> (&str, bool) {
     // Strip the suffix only when the original path still exists.
     let path = exe
         .strip_suffix(" (deleted)")
@@ -970,3 +967,7 @@ impl AgentDriver for Driver {
         self.launch.passthrough
     }
 }
+
+#[cfg(test)]
+#[path = "claude_tests.rs"]
+mod tests;

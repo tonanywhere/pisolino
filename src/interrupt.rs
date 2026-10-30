@@ -38,3 +38,7 @@ impl<S: Write> Write for InterruptSafe<S> {
         retry(|| self.0.flush())
     }
 }
+
+#[cfg(test)]
+#[path = "interrupt_tests.rs"]
+mod tests;

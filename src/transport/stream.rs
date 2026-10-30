@@ -315,3 +315,7 @@ impl<S: AsRawFd> AsRawFd for BoundedStream<S> {
         self.inner.as_raw_fd()
     }
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod tests;

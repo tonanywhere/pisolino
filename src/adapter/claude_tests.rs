@@ -1,4 +1,4 @@
-use crate::adapter::claude::*;
+use super::*;
 use crate::adapter::{AgentRuntime, AgentState, ResumeTarget, ShutdownAction};
 use serde_json::{json, Value};
 use std::{

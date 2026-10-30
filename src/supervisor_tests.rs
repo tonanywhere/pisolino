@@ -1,4 +1,4 @@
-use crate::supervisor::*;
+use super::*;
 use std::time::{Duration, Instant};
 
 #[test]

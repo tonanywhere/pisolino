@@ -1,4 +1,4 @@
-pub(crate) mod protocol;
+mod protocol;
 
 use super::{
     codex_runtime::CodexRuntime, AgentDriver, AgentSpec, AgentState, ManagedLaunch, ResumeTarget,
@@ -504,7 +504,7 @@ impl Drop for Driver {
 
 impl Launch {
     // A launch-level permission choice must beat the server's cwd default.
-    pub(crate) fn explicit_permissions(&self) -> bool {
+    fn explicit_permissions(&self) -> bool {
         let mut index = 0;
         while index < self.raw.len() {
             let Some(value) = self.raw[index].to_str() else {
@@ -722,7 +722,7 @@ impl Launch {
 /// an inline table, a multi-line string, or a line this reader cannot forward
 /// exactly. Those launches keep the shared daemon instead of starting a server
 /// that is missing part of the profile.
-pub(crate) fn profile_overrides(text: &str) -> Option<Vec<String>> {
+fn profile_overrides(text: &str) -> Option<Vec<String>> {
     let mut overrides = Vec::new();
     for line in text.lines() {
         let line = line.trim();
@@ -855,29 +855,29 @@ fn check_configuration(upstream: &std::path::Path, cwd: &std::path::Path) -> Res
     })
 }
 
-pub(crate) enum PendingThread {
+enum PendingThread {
     User { resumed: bool },
     Auxiliary,
 }
 
 pub struct Codex {
-    pub(crate) permissions: Option<String>,
+    permissions: Option<String>,
     effective_permissions: Option<String>,
     network_access: Option<bool>,
     configured_workspace_count: usize,
-    pub(crate) workspace_count: usize,
+    workspace_count: usize,
     target: Option<ResumeTarget>,
     target_connection: Option<u64>,
     target_lost: bool,
     persisted: bool,
-    pub(crate) pending: HashMap<(u64, String), PendingThread>,
+    pending: HashMap<(u64, String), PendingThread>,
     states: HashMap<String, AgentState>,
     state_owners: HashMap<String, u64>,
     requests: HashSet<(u64, String)>,
     commands: HashSet<(u64, String)>,
     persistent: Vec<OsString>,
     fault: bool,
-    pub(crate) selections: usize,
+    selections: usize,
 }
 
 impl Codex {
@@ -1348,3 +1348,7 @@ impl Codex {
         b"\x03"
     }
 }
+
+#[cfg(test)]
+#[path = "codex_tests.rs"]
+mod tests;

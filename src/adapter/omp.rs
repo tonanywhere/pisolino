@@ -17,7 +17,7 @@ use std::{
 };
 use tempfile::TempDir;
 
-pub(crate) const MAX_RECORD_BYTES: usize = 64 * 1024;
+const MAX_RECORD_BYTES: usize = 64 * 1024;
 const OMP_PROTOCOL_VERSION: u64 = 1;
 
 const NAME: &str = "omp";
@@ -28,20 +28,20 @@ pub const SPEC: AgentSpec = AgentSpec {
 
 #[derive(Debug)]
 pub(crate) struct OmpRecord {
-    pub(crate) version: Option<u64>,
-    pub(crate) record_type: Option<String>,
-    pub(crate) request_id: Option<String>,
-    pub(crate) seq: Option<u64>,
-    pub(crate) auth: Option<String>,
-    pub(crate) session_id: Option<String>,
-    pub(crate) session_file: Option<String>,
-    pub(crate) cwd: Option<String>,
-    pub(crate) saved_history: Option<bool>,
-    pub(crate) busy: Option<bool>,
-    pub(crate) queued_messages: Option<u64>,
-    pub(crate) running_jobs: Option<u64>,
-    pub(crate) running_subagents: Option<u64>,
-    pub(crate) pending_deliveries: Option<u64>,
+    version: Option<u64>,
+    record_type: Option<String>,
+    request_id: Option<String>,
+    seq: Option<u64>,
+    auth: Option<String>,
+    session_id: Option<String>,
+    session_file: Option<String>,
+    cwd: Option<String>,
+    saved_history: Option<bool>,
+    busy: Option<bool>,
+    queued_messages: Option<u64>,
+    running_jobs: Option<u64>,
+    running_subagents: Option<u64>,
+    pending_deliveries: Option<u64>,
 }
 
 impl OmpRecord {
@@ -87,20 +87,20 @@ impl OmpRecord {
     }
 }
 
-pub(crate) struct OmpDecoder {
+struct OmpDecoder {
     buffer: Vec<u8>,
     failed: bool,
 }
 
 impl OmpDecoder {
-    pub(crate) fn new() -> Self {
+    fn new() -> Self {
         Self {
             buffer: Vec::new(),
             failed: false,
         }
     }
 
-    pub(crate) fn push(&mut self, bytes: &[u8]) -> Result<Vec<OmpRecord>> {
+    fn push(&mut self, bytes: &[u8]) -> Result<Vec<OmpRecord>> {
         if self.failed {
             return Err("OMP lifecycle decoder is closed after an invalid record".into());
         }
@@ -302,7 +302,7 @@ impl OmpState {
 }
 
 const CONTROL_QUEUE_LIMIT: usize = 128 * 1024;
-pub(crate) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -337,8 +337,8 @@ pub struct OmpRuntime {
     _extension_directory: TempDir,
     listener: UnixListener,
     auth: String,
-    pub(crate) persistent: Vec<OsString>,
-    pub(crate) replayable: bool,
+    persistent: Vec<OsString>,
+    replayable: bool,
     state: OmpState,
     decoder: OmpDecoder,
     stream: Option<UnixStream>,
@@ -348,8 +348,8 @@ pub struct OmpRuntime {
     outbound: VecDeque<OutboundRecord>,
     pending: Option<PendingShutdown>,
     accepted_request: Option<PendingShutdown>,
-    pub(crate) accepted: bool,
-    pub(crate) accepted_at: Option<Instant>,
+    accepted: bool,
+    accepted_at: Option<Instant>,
     revoked: bool,
     lost: bool,
     lost_at: Option<Instant>,
@@ -393,7 +393,7 @@ impl OmpRuntime {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(
+    fn for_test(
         socket_directory: TempDir,
         listener: UnixListener,
         socket_path: PathBuf,
@@ -412,11 +412,6 @@ impl OmpRuntime {
             ),
             peer,
         )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn observe_test(&mut self, record: OmpRecord) {
-        self.handle_record(record);
     }
 
     fn refresh_fds(&mut self) {
@@ -928,7 +923,14 @@ impl AgentRuntime for OmpRuntime {
     }
 }
 
-pub(crate) const MANAGEMENT_COMMANDS: &[&str] = &[
+impl OmpRuntime {
+    #[cfg(test)]
+    fn observe_test(&mut self, record: OmpRecord) {
+        self.handle_record(record);
+    }
+}
+
+const MANAGEMENT_COMMANDS: &[&str] = &[
     "acp",
     "auth",
     "auth-broker",
@@ -1232,16 +1234,16 @@ fn extension_value_valid(raw: &str, next: Option<&OsString>) -> bool {
 }
 
 #[derive(Debug)]
-pub(crate) struct Launch {
-    pub(crate) initial: Vec<OsString>,
-    pub(crate) persistent: Vec<OsString>,
-    pub(crate) passthrough: bool,
-    pub(crate) replayable: bool,
+struct Launch {
+    initial: Vec<OsString>,
+    persistent: Vec<OsString>,
+    passthrough: bool,
+    replayable: bool,
     trusted_extension: bool,
 }
 
 impl Launch {
-    pub(crate) fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
+    fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
         let passthrough = passthrough(args, stdin_is_tty);
         if passthrough {
             return Ok(Self {
@@ -1336,7 +1338,7 @@ impl Launch {
         })
     }
 
-    pub(crate) fn extension_flag(&self) -> &'static str {
+    fn extension_flag(&self) -> &'static str {
         if self.trusted_extension {
             "--trusted-extension"
         } else {
@@ -1452,3 +1454,7 @@ impl AgentDriver for Driver {
         self.launch.passthrough
     }
 }
+
+#[cfg(test)]
+#[path = "omp_tests.rs"]
+mod tests;

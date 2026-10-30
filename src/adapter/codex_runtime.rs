@@ -343,3 +343,7 @@ impl AgentRuntime for CodexRuntime {
         self.shutdown_started.is_some()
     }
 }
+
+#[cfg(test)]
+#[path = "codex_runtime_tests.rs"]
+mod tests;

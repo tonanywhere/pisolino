@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::io::{self, Cursor, Read, Write};
 use tungstenite::{protocol::Role, Error, Message, WebSocket};
 
-use crate::transport::stream::*;
+use super::*;
 
 struct OneByte(Cursor<Vec<u8>>);
 

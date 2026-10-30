@@ -1677,3 +1677,7 @@ pub(crate) fn rewrite_permissions(text: &str, profile: &str) -> Option<String> {
     output.push_str(&text[params.value_end - 1..]);
     Some(output)
 }
+
+#[cfg(test)]
+#[path = "protocol_tests.rs"]
+mod tests;
