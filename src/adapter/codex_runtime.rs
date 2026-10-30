@@ -689,6 +689,20 @@ mod tests {
     }
 
     #[test]
+    fn interrupt_exit_accepts_both_interrupt_shapes() {
+        use std::os::unix::process::ExitStatusExt;
+        let endpoint = Endpoint::new().unwrap();
+        let runtime =
+            CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
+        assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
+        // A shutdown request can reach the client as a real signal after it
+        // restores cooked mode, so the signalled shape counts too.
+        assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
+    }
+
+    #[test]
     fn accepts_one_connection_per_pump() {
         let directory = tempdir().unwrap();
         let upstream_path = directory.path().join("upstream.sock");
