@@ -89,9 +89,11 @@ provider differs fails with `modelProviderMismatch` — so a DeepSeek profile
 could start a chat but never resume it. Pisolino starts
 `codex app-server --listen unix://<private socket>` with the profile's
 top-level scalar keys as `-c` overrides, reuses that server across hibernation
-and wake cycles, and stops it when the supervisor exits. Tables, arrays, and
-inline tables in a profile are not forwarded; such launches keep the shared
-daemon and Codex's own behavior.
+and wake cycles, and stops its process group when the supervisor exits. A
+profile that needs Codex's own layering — tables, arrays, inline tables, or
+multi-line strings — keeps the shared daemon instead of starting a server with
+part of the profile missing. SIGKILL of the supervisor cannot clean up: that
+server and its temporary socket directory stay behind.
 
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
 Codex 0.166 detaches from the task, closes its transport, and asks the terminal
@@ -100,8 +102,8 @@ request reached the client therefore does not revoke hibernation, and a client
 killed by SIGINT or exiting 130 after a requested shutdown still counts as a
 clean hibernate exit. Only input arriving before the request is delivered
 cancels the automatic shutdown. A Codex exit with code 130 or SIGINT within two
-seconds of a forwarded Ctrl-C is likewise a deliberate exit; any other such
-exit is a client failure.
+seconds of a Ctrl-C typed by the user is likewise a deliberate exit; any other
+such exit is a client failure.
 
 ## Workspace roots
 

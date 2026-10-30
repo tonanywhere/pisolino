@@ -275,8 +275,13 @@ impl Driver {
     /// using the shared daemon.
     fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
         if let Some(name) = launch.profile.as_deref() {
-            if self.home.join(format!("{name}.config.toml")).is_file() {
-                return self.profile_server(name);
+            if let Some(text) = self.profile_text(name) {
+                if let Some(overrides) = profile_overrides(&text) {
+                    return self.profile_server(name, &overrides);
+                }
+                crate::debug::emit(&format!(
+                    "profile {name}: needs Codex's own layering; using the shared server"
+                ));
             }
         }
         let shared = self.home.join("app-server-control/app-server-control.sock");
@@ -291,14 +296,18 @@ impl Driver {
         Ok(shared)
     }
 
-    fn profile_server(&mut self, name: &str) -> Result<PathBuf> {
+    fn profile_text(&self, name: &str) -> Option<String> {
+        let path = self.home.join(format!("{name}.config.toml"));
+        std::fs::read_to_string(path).ok()
+    }
+
+    fn profile_server(&mut self, name: &str, overrides: &[String]) -> Result<PathBuf> {
         if let Some(server) = &mut self.profile_server {
             if server.name == name && server.child.try_wait()?.is_none() {
                 return Ok(server.socket.clone());
             }
             self.stop_profile_server();
         }
-        let text = std::fs::read_to_string(self.home.join(format!("{name}.config.toml")))?;
         let directory = tempfile::Builder::new()
             .prefix("pisolino-codex-")
             .tempdir()?;
@@ -307,6 +316,8 @@ impl Driver {
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let socket = directory.path().join("rpc.sock");
         let mut command = std::process::Command::new("codex");
+        use std::os::unix::process::CommandExt;
+        // The server may own MCP children; keep them in a group this driver owns.
         command
             .args([
                 "app-server",
@@ -315,9 +326,9 @@ impl Driver {
             ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        let overrides = profile_overrides(&text);
-        for value in &overrides {
+            .stderr(std::process::Stdio::null())
+            .process_group(0);
+        for value in overrides {
             command.args(["-c", value]);
         }
         crate::debug::emit(&format!(
@@ -326,7 +337,7 @@ impl Driver {
             socket.display()
         ));
         let mut child = command.spawn()?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !socket.exists() {
             if let Some(status) = child.try_wait()? {
                 return Err(format!("Codex profile server {name} exited: {status}").into());
@@ -348,10 +359,21 @@ impl Driver {
     }
 
     fn stop_profile_server(&mut self) {
-        if let Some(mut server) = self.profile_server.take() {
-            let _ = server.child.kill();
-            let _ = server.child.wait();
+        let Some(mut server) = self.profile_server.take() else {
+            return;
+        };
+        // The server leads its own group, so signal the group rather than one pid.
+        let group = -(server.child.id() as i32);
+        unsafe { libc::kill(group, libc::SIGTERM) };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline
+            && server.child.try_wait().is_ok_and(|s| s.is_none())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(25));
         }
+        // Anything the server left behind in its group goes down with it.
+        unsafe { libc::kill(group, libc::SIGKILL) };
+        let _ = server.child.wait();
     }
 
     pub fn new(args: &[OsString]) -> Result<Self> {
@@ -635,11 +657,13 @@ impl Launch {
     }
 }
 
-/// Codex layers `$CODEX_HOME/<profile>.config.toml` on the client, so an owned
-/// server gets the profile's top-level scalars as `-c` overrides. Tables,
-/// arrays, and inline tables stay unsupported: those launches keep the shared
-/// daemon.
-fn profile_overrides(text: &str) -> Vec<String> {
+/// `-c` overrides for a profile's top-level scalars.
+///
+/// `None` when the file needs Codex's own layering — a table header, an array,
+/// an inline table, a multi-line string, or a line this reader cannot forward
+/// exactly. Those launches keep the shared daemon instead of starting a server
+/// that is missing part of the profile.
+fn profile_overrides(text: &str) -> Option<Vec<String>> {
     let mut overrides = Vec::new();
     for line in text.lines() {
         let line = line.trim();
@@ -647,29 +671,60 @@ fn profile_overrides(text: &str) -> Vec<String> {
             continue;
         }
         if line.starts_with('[') {
-            break;
+            return None;
         }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
+        let (key, value) = line.split_once('=')?;
         let key = key.trim();
+        if key.is_empty()
+            || !key.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
+            })
+        {
+            return None;
+        }
         let value = strip_comment(value).trim();
-        if key.is_empty() || value.is_empty() || value.starts_with(['[', '{']) {
-            continue;
+        if value.is_empty() || !flat_value(value) {
+            return None;
         }
-        if key.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.')
-        }) {
-            overrides.push(format!("{key}={value}"));
-        }
+        overrides.push(format!("{key}={value}"));
     }
-    overrides
+    Some(overrides)
+}
+
+/// One closed scalar on a single line: arrays, inline tables, and multi-line
+/// strings need Codex's own parser.
+fn flat_value(value: &str) -> bool {
+    let mut characters = value.chars();
+    match characters.next() {
+        Some('[' | ']' | '{' | '}') => false,
+        Some(quote @ ('"' | '\'')) => {
+            let inner = &value[1..];
+            let mut escaped = false;
+            for (index, character) in inner.char_indices() {
+                if escaped {
+                    escaped = false;
+                } else if quote == '"' && character == '\\' {
+                    escaped = true;
+                } else if character == quote {
+                    return index + 1 == inner.len();
+                }
+            }
+            false
+        }
+        _ => !value.contains(['[', ']', '{', '}']),
+    }
 }
 
 fn strip_comment(value: &str) -> &str {
     let mut quote = None;
+    let mut escaped = false;
     for (index, character) in value.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
         match (quote, character) {
+            (Some('"'), '\\') => escaped = true,
             (None, '"' | '\'') => quote = Some(character),
             (Some(open), found) if open == found => quote = None,
             (None, '#') => return &value[..index],
@@ -1282,8 +1337,8 @@ mod tests {
     }
 
     #[test]
-    fn profile_overrides_forward_top_level_scalars_only() {
-        let text = concat!(
+    fn profile_overrides_refuse_anything_codex_must_layer() {
+        let flat = concat!(
             "# Codex profile for DeepSeek\n",
             "model_provider = \"deepseek\"\n",
             "model = \"deepseek-flash\"\n",
@@ -1291,22 +1346,34 @@ mod tests {
             "model_catalog_json = \"~/.codex/models.json\"\n",
             "web_search = \"disabled\" # trailing comment\n",
             "show_raw_agent_reasoning = true\n",
-            "sandbox_permissions = [\"disk\"]\n",
-            "\n",
-            "[permissions.workspace_write]\n",
-            "extends = \":workspace\"\n",
+            "model_reasoning_summary = \"a \\\" # b\"\n",
         );
         assert_eq!(
-            profile_overrides(text),
-            vec![
-                "model_provider=\"deepseek\"",
-                "model=\"deepseek-flash\"",
-                "model_context_window=1048576",
-                "model_catalog_json=\"~/.codex/models.json\"",
-                "web_search=\"disabled\"",
-                "show_raw_agent_reasoning=true",
-            ]
+            profile_overrides(flat),
+            Some(
+                vec![
+                    "model_provider=\"deepseek\"",
+                    "model=\"deepseek-flash\"",
+                    "model_context_window=1048576",
+                    "model_catalog_json=\"~/.codex/models.json\"",
+                    "web_search=\"disabled\"",
+                    "show_raw_agent_reasoning=true",
+                    "model_reasoning_summary=\"a \\\" # b\"",
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+            )
         );
+        for unsupported in [
+            "model_provider = \"deepseek\"\n[permissions.workspace_write]\nextends = \":workspace\"\n",
+            "model_provider = \"deepseek\"\nsandbox_permissions = [\"disk\"]\n",
+            "model_provider = \"deepseek\"\nsandbox = { mode = \"read-only\" }\n",
+            "model_provider = \"deepseek\"\npersonality = \"\"\"multi\nline\"\"\"\n",
+            "not a key value line\n",
+        ] {
+            assert_eq!(profile_overrides(unsupported), None, "{unsupported}");
+        }
     }
 
     #[test]

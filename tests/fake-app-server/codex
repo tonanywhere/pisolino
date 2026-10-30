@@ -14,10 +14,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import ws
 
 args = sys.argv[1:]
-if args[:2] != ['app-server', '--listen']:
+if args[:1] == ['app-server']:
+    args = args[1:]
+if args[:1] != ['--listen']:
     raise SystemExit(f'unsupported fake app-server invocation: {args}')
-socket_path = args[2].removeprefix('unix://')
-overrides = args[3:]
+socket_path = args[1].removeprefix('unix://')
+overrides = args[2:]
 
 if record := os.environ.get('FAKE_APP_SERVER_ARGS'):
     with open(record, 'w', encoding='utf-8') as handle:
@@ -44,7 +46,15 @@ while True:
             message = json.loads(payload)
             if 'id' not in message:
                 continue
-            ws.send(connection, {'id': message['id'], 'result': {'config': {}}})
+            if message.get('method') in ('thread/start', 'thread/resume', 'thread/fork'):
+                thread = message['params'].get('threadId') or 'fixture-session'
+                result = {
+                    'cwd': os.getcwd(),
+                    'thread': {'id': thread, 'status': {'type': 'idle'}, 'turns': [1]},
+                }
+            else:
+                result = {'config': {}}
+            ws.send(connection, {'id': message['id'], 'result': result})
     except (EOFError, OSError, ValueError):
         pass
     finally:

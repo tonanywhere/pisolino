@@ -686,6 +686,34 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
+    def test_profile_launch_hibernates_and_wakes_through_its_owned_server(self):
+        root = Path(self.directory.name)
+        (root / 'deepseek.config.toml').write_text(
+            'model_provider = "deepseek"\nmodel = "deepseek-flash"\n')
+        staged = Path(self.env['PATH'].split(':')[0]) / 'codex'
+        dispatch = root / 'dispatch'
+        dispatch.mkdir()
+        shim = dispatch / 'codex'
+        shim.write_text(
+            '#!/bin/sh\n'
+            'if [ "$1" = "app-server" ]; then exec '
+            f'{ROOT}/tests/fake-app-server/codex "$@"; fi\n'
+            f'exec {staged} "$@"\n')
+        shim.chmod(0o755)
+        spawns = root / 'app-server-spawns.log'
+        self.env['PATH'] = f'{dispatch}:{self.env["PATH"]}'
+        self.env['FAKE_APP_SERVER_SPAWNS'] = str(spawns)
+        session = self.session(agent_args=('-p', 'deepseek'))
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        session.send(b'x')
+        session.wait(b'Codex client closed')
+        self.assertEqual(len(spawns.read_text().split()), 1)
+        self.assertNotIn('initialize', self.daemon.methods)
+        session.send(b'\x03')
+        session.finish()
+
     def test_zero_timer_and_large_output_then_explicit_exit(self):
         session = self.session(minutes='0')
         session.send(b'L')
