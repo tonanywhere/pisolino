@@ -50,26 +50,5 @@ fn run() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{wants_help, wants_version};
-
-    #[test]
-    fn only_supervisor_arguments_request_supervisor_help() {
-        assert!(wants_help(&["--help", "--", "codex"].map(Into::into)));
-        assert!(!wants_help(&["--", "codex", "--help"].map(Into::into)));
-        assert!(!wants_help(
-            &["--", "codex", "--", "prompt", "--help"].map(Into::into)
-        ));
-    }
-
-    #[test]
-    fn only_supervisor_arguments_request_supervisor_version() {
-        for flag in ["-v", "-V", "-version", "--version"] {
-            assert!(wants_version(&[flag, "--", "codex"].map(Into::into)));
-        }
-        assert!(!wants_version(
-            &["--", "codex", "--version"].map(Into::into)
-        ));
-        assert!(!wants_version(&["--", "omp", "-v"].map(Into::into)));
-    }
-}
+#[path = "main/tests.rs"]
+mod tests;

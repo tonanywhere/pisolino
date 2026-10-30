@@ -26,7 +26,7 @@ fn descriptor(fd: i32, events: i16) -> libc::pollfd {
         revents: 0,
     }
 }
-fn milliseconds(deadline: Option<Instant>) -> i32 {
+pub(crate) fn milliseconds(deadline: Option<Instant>) -> i32 {
     deadline.map_or(-1, |deadline| {
         deadline
             .saturating_duration_since(Instant::now())
@@ -45,8 +45,8 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
 }
 
 #[derive(Default)]
-struct InputQueue {
-    bytes: VecDeque<u8>,
+pub(crate) struct InputQueue {
+    pub(crate) bytes: VecDeque<u8>,
     shutdown_ranges: VecDeque<Range<usize>>,
     /// The hibernate request reached the client, so the client is already
     /// acting on it and later input cannot revoke the request.
@@ -62,15 +62,15 @@ impl InputQueue {
         self.bytes.is_empty()
     }
 
-    fn shutdown_delivered(&self) -> bool {
+    pub(crate) fn shutdown_delivered(&self) -> bool {
         self.shutdown_delivered
     }
 
-    fn push_user(&mut self, bytes: &[u8]) {
+    pub(crate) fn push_user(&mut self, bytes: &[u8]) {
         self.bytes.extend(bytes);
     }
 
-    fn push_shutdown(&mut self, bytes: &[u8]) {
+    pub(crate) fn push_shutdown(&mut self, bytes: &[u8]) {
         let start = self.bytes.len();
         self.bytes.extend(bytes);
         if !bytes.is_empty() {
@@ -86,7 +86,7 @@ impl InputQueue {
         Ok(())
     }
 
-    fn consume(&mut self, count: usize) {
+    pub(crate) fn consume(&mut self, count: usize) {
         if count == 0 {
             return;
         }
@@ -121,7 +121,7 @@ impl InputQueue {
         }
     }
 
-    fn cancel_shutdown(&mut self) {
+    pub(crate) fn cancel_shutdown(&mut self) {
         self.shutdown_delivered = false;
         if self.shutdown_ranges.is_empty() {
             return;
@@ -661,55 +661,4 @@ pub fn manual_command(program: &str, args: &[OsString]) -> String {
         )
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{milliseconds, InputQueue};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn expired_or_submillisecond_deadlines_never_poll_immediately() {
-        let now = Instant::now();
-        assert_eq!(milliseconds(Some(now)), 1);
-        assert_eq!(milliseconds(Some(now + Duration::from_micros(500))), 1);
-        assert_eq!(milliseconds(None), -1);
-    }
-
-    #[test]
-    fn delivered_shutdown_request_is_recorded_and_cancelling_resets_it() {
-        let mut queue = InputQueue::default();
-        queue.push_shutdown(&[3]);
-        assert!(!queue.shutdown_delivered());
-        queue.bytes.drain(..1);
-        queue.consume(1);
-        assert!(queue.shutdown_delivered());
-        queue.cancel_shutdown();
-        assert!(!queue.shutdown_delivered());
-    }
-
-    #[test]
-    fn cancelling_shutdown_input_preserves_user_bytes() {
-        let mut queue = InputQueue::default();
-        queue.push_user(b"before");
-        queue.push_shutdown(&[3]);
-        queue.push_user(b"after");
-        queue.cancel_shutdown();
-        assert_eq!(
-            queue.bytes.iter().copied().collect::<Vec<_>>(),
-            b"beforeafter"
-        );
-    }
-
-    #[test]
-    fn cancelling_shutdown_input_after_partial_flush_preserves_remaining_user_bytes() {
-        let mut queue = InputQueue::default();
-        queue.push_user(b"before");
-        queue.push_shutdown(&[3]);
-        queue.push_user(b"after");
-        queue.bytes.drain(..4);
-        queue.consume(4);
-        queue.cancel_shutdown();
-        assert_eq!(queue.bytes.iter().copied().collect::<Vec<_>>(), b"reafter");
-    }
 }

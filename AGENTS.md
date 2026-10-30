@@ -83,7 +83,9 @@ shared. Add comments that explain non-obvious constraints, not routine actions.
 
 Use Rust's built-in test framework and Python `unittest`. Name tests after their
 expected behavior. Cover protocol and lifecycle regressions, including terminal
-restoration and owned-process cleanup.
+restoration and owned-process cleanup. Rust unit tests live in `tests/suite/`,
+one file per source module, and compile into the lib harness through
+`crate::integration` (`src/lib.rs`); no unit tests belong in `src/`.
 
 Build the release binary before running PTY tests. Set
 `PISOLINO_SHELLSAVER_ROOT` to a directory containing `tools/shellsaver.zsh` if
