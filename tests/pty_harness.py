@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -151,6 +152,9 @@ class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex',
                  stderr=None):
         self.agent = agent
+        self.shapes = dict(
+            entry.split('=', 1) for entry in env.get('FIXTURE_SHAPES', '').split(',')
+            if entry)
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ,
                     struct.pack('HHHH', SCREEN_ROWS, SCREEN_COLUMNS, 0, 0))
@@ -356,6 +360,7 @@ class SnapshotHelperTests(unittest.TestCase):
     def test_assert_screen_fails_with_diff_on_visual_regression(self):
         class Session:
             agent = 'codex'
+            shapes = {'codex': '0.162.1'}
             output = bytearray(b'READY fixture-session\r\n')
         case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
         with self.golden_dir() as directory:
@@ -377,6 +382,7 @@ class SnapshotHelperTests(unittest.TestCase):
     def assert_screen_case(self):
         class Session:
             agent = 'codex'
+            shapes = {'codex': '0.162.1'}
             output = bytearray(b'READY fixture-session\r\n')
         return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
 
@@ -460,6 +466,18 @@ class FixtureTests(unittest.TestCase):
                 staged = bin_dir / agent
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
+
+    def test_stage_honors_a_requested_older_shape(self):
+        source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
+                                  'claude-2.1.311'])
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = fixtures.stage(Path(directory) / 'older', source=source,
+                                     shapes={'codex': '0.9.0'})
+            self.assertEqual((bin_dir / 'codex').read_bytes(),
+                             (source / 'codex-0.9.0').read_bytes())
+            with self.assertRaisesRegex(fixtures.FixtureError, 'codex-9.9.9'):
+                fixtures.stage(Path(directory) / 'missing', source=source,
+                               shapes={'codex': '9.9.9'})
 
     def test_lifecycle_path_stages_fixture_copies(self):
         case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
@@ -576,7 +594,7 @@ class LifecycleTests(unittest.TestCase):
         actual = '\n'.join([
             f'# scenario: {label}',
             f'# agent: {session.agent}',
-            f"# fixture shapes: {' '.join(fixtures.SHAPES[session.agent])}",
+            f"# fixture shapes: {session.shapes.get(session.agent, '')}",
             f'# grid: {SCREEN_COLUMNS}x{SCREEN_ROWS} TERM=xterm-256color',
             snapshot['screen'],
             f"cursor=({snapshot['cursor'][0]}, {snapshot['cursor'][1]})",
@@ -617,6 +635,35 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Codex client closed', session.output)
         session.wait(b'Codex client closed')
 
+    def test_terminal_query_during_shutdown_still_hibernates(self):
+        # 0.166 asks the terminal for its device attributes while detaching and
+        # exits even when the shutdown request was revoked.
+        session = self.session(minutes='.01')
+        session.wait(b'\x1b[c')
+        session.send(b'\x1b[?1;2c')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_interrupt_exit_after_shutdown_request_still_hibernates(self):
+        self.env['FAKE_INTERRUPT_EXIT'] = '1'
+        session = self.session(minutes='.01')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_previous_codex_shape_never_asks_the_terminal(self):
+        # The 0.162.1 fixture stays covered: it closes on a second Ctrl-C and
+        # never queries the terminal while detaching.
+        self.env.update(fixtures.launch_env(
+            Path(self.directory.name) / 'fixtures-0.162.1',
+            shapes={'codex': '0.162.1'}))
+        session = self.session(minutes='.01')
+        session.wait(b'Codex client closed')
+        self.assertNotIn(b'\x1b[c', session.output)
+        session.send(b'\x03')
+        session.finish()
+
     def test_selection_change_resumes_new_target(self):
         session = self.session()
         session.send(b'N')
@@ -635,7 +682,37 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'x')
         session.wait(b'READY fixture-concurrent')
         self.assertEqual(len(self.daemon.thread_ids), before + 1)
-        session.send(b'\x03\x03')
+        # 0.166 closes on the first Ctrl-C, so exit from the hibernated screen.
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_profile_launch_hibernates_and_wakes_through_its_owned_server(self):
+        root = Path(self.directory.name)
+        (root / 'deepseek.config.toml').write_text(
+            'model_provider = "deepseek"\nmodel = "deepseek-flash"\n')
+        staged = Path(shutil.which('codex', path=self.env['PATH']))
+        dispatch = root / 'dispatch'
+        dispatch.mkdir()
+        shim = dispatch / 'codex'
+        shim.write_text(
+            '#!/bin/sh\n'
+            'if [ "$1" = "app-server" ]; then exec '
+            + shlex.quote(str(ROOT / 'tests/fake-app-server/codex')) + ' "$@"; fi\n'
+            + 'exec ' + shlex.quote(str(staged)) + ' "$@"\n')
+        shim.chmod(0o755)
+        spawns = root / 'app-server-spawns.log'
+        self.env['PATH'] = f'{dispatch}:{self.env["PATH"]}'
+        self.env['FAKE_APP_SERVER_SPAWNS'] = str(spawns)
+        session = self.session(agent_args=('-p', 'deepseek'))
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        session.send(b'x')
+        session.wait(b'Codex client closed')
+        self.assertEqual(len(spawns.read_text().split()), 1)
+        self.assertNotIn('initialize', self.daemon.methods)
+        session.send(b'\x03')
         session.finish()
 
     def test_zero_timer_and_large_output_then_explicit_exit(self):

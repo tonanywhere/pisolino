@@ -306,6 +306,13 @@ impl CodexRuntime {
         self.shutdown_started = None;
         Ok(())
     }
+    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+        // A shutdown request that lands after the TUI restores cooked mode
+        // becomes a real interrupt; the supervisor only accepts it after a
+        // recent user Ctrl-C or a requested shutdown.
+        use std::os::unix::process::ExitStatusExt;
+        status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
+    }
 
     pub fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {
@@ -679,6 +686,20 @@ mod tests {
         let mut runtime =
             CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
         assert!(runtime.pump(&[libc::POLLERR]).is_err());
+    }
+
+    #[test]
+    fn interrupt_exit_accepts_both_interrupt_shapes() {
+        use std::os::unix::process::ExitStatusExt;
+        let endpoint = Endpoint::new().unwrap();
+        let runtime =
+            CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
+        assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
+        // A shutdown request can reach the client as a real signal after it
+        // restores cooked mode, so the signalled shape counts too.
+        assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
+        assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
     }
 
     #[test]

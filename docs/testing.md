@@ -88,14 +88,30 @@ an entry in `TRACKED_MODES`.
 
 ## Fake agent fixtures
 
-`tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1`
-emulates that Codex wire shape, `omp-snapshot-v1` the OMP snapshot protocol,
-and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
+`tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1` and
+`codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
+snapshot protocol, and `claude-2.1.311` the Claude Code hook payloads and
+Ctrl-C behavior.
+
+Codex fixtures also model the TUI's terminal behavior. `codex-0.162.1` closes
+on a second Ctrl-C and never queries the terminal. `codex-0.166.0` detaches on
+the first Ctrl-C, asks the terminal for its device attributes, and closes even
+when the shutdown request was revoked; `FAKE_INTERRUPT_EXIT` makes it die from
+SIGINT instead, as when the request lands after the TUI restores cooked mode.
+Tests stage each agent's latest shape; `fixtures.launch_env(shapes=...)` pins
+an older one, which is how `codex-0.162.1` stays covered. The golden header
+records the staged shape, so a new fixture forces a reviewed golden diff.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
 Every name must parse as `<agent>-<shape>`; a malformed, missing, or non-file
 entry is a suite error before any test runs.
+
+`tests/fake-app-server/codex` is not a protocol shape: it stands in for
+`codex app-server --listen …`. `tests/profile_server.rs` pins the owned
+per-profile server — one start per driver, reused across prepare cycles for the
+same profile, and its process group and socket directory gone on drop — and the
+`-p` PTY scenario proves the client reaches its session through that server.
 
 The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory

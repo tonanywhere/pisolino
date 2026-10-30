@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Fake `codex app-server --listen unix://PATH`: binds the socket, answers RPCs.
+
+`tests/profile_server.rs` pins the owned per-profile app server with it (start,
+reuse, and group cleanup), and `tests/pty_harness.py` runs a `-p` scenario whose
+client reaches its session through that server.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ws
+
+args = sys.argv[1:]
+if args[:1] == ['app-server']:
+    args = args[1:]
+if args[:1] != ['--listen']:
+    raise SystemExit(f'unsupported fake app-server invocation: {args}')
+socket_path = args[1].removeprefix('unix://')
+overrides = args[2:]
+
+if record := os.environ.get('FAKE_APP_SERVER_ARGS'):
+    with open(record, 'w', encoding='utf-8') as handle:
+        handle.write(socket_path + '\n')
+        handle.write('\n'.join(overrides) + '\n')
+if spawns := os.environ.get('FAKE_APP_SERVER_SPAWNS'):
+    with open(spawns, 'a', encoding='utf-8') as handle:
+        handle.write(f'{os.getpid()}\n')
+if pidfile := os.environ.get('FAKE_APP_SERVER_PID'):
+    with open(pidfile, 'w', encoding='utf-8') as handle:
+        handle.write(f'{os.getpid()}\n')
+if os.environ.get('FAKE_APP_SERVER_IGNORE_TERM'):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if os.environ.get('FAKE_APP_SERVER_GRANDCHILD'):
+    grandchild = subprocess.Popen(['sleep', '600'])
+    with open(os.environ['FAKE_APP_SERVER_GRANDCHILD_PID'], 'w', encoding='utf-8') as handle:
+        handle.write(f'{grandchild.pid}\n')
+
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(socket_path)
+listener.listen(4)
+while True:
+    connection, _ = listener.accept()
+    try:
+        ws.accept(connection)
+        while True:
+            opcode, payload = ws.receive(connection)
+            if opcode == 8:
+                break
+            message = json.loads(payload)
+            if 'id' not in message:
+                continue
+            if message.get('method') in ('thread/start', 'thread/resume', 'thread/fork'):
+                thread = message['params'].get('threadId') or 'fixture-session'
+                result = {
+                    'cwd': os.getcwd(),
+                    'thread': {'id': thread, 'status': {'type': 'idle'}, 'turns': [1]},
+                }
+            else:
+                result = {'config': {}}
+            ws.send(connection, {'id': message['id'], 'result': result})
+    except (EOFError, OSError, ValueError):
+        pass
+    finally:
+        connection.close()

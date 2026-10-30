@@ -82,6 +82,37 @@ them with a cwd default. Named permission profiles are preserved through their
 profile IDs, so the server applies their filesystem and network settings. No
 configuration file is edited.
 
+A launch that selects a config profile (`-p/--profile`) is served by its own app
+server instead of the shared daemon. `--profile` layers
+`$CODEX_HOME/<name>.config.toml` on the client, and a remote client's provider
+override is not honoured by the daemon: resuming a chat whose provider differs
+fails with `modelProviderMismatch` (observed with `-c model_provider=…`).
+Pisolino starts `codex app-server --listen unix://<private socket>` with the
+profile's top-level scalar keys as `-c` overrides, and reuses that server while
+the forwarded values are unchanged; editing the profile file between
+hibernation and wake restarts it with the new values. It stops the server's
+process group when the supervisor exits. A profile that needs Codex's own
+layering — tables, arrays, inline tables, multi-line strings, a missing or
+unreadable file, or any line Pisolino cannot forward exactly — keeps the shared
+daemon instead of starting a server with part of the profile missing; file
+reasons are recorded in the debug log, and a running owned server is stopped
+first. An unusable profile name (`/`, `..`, a leading `-`, or a non-UTF-8 value)
+keeps the shared daemon without a debug line. If the owned server exits or does
+not accept a connection within five seconds, the launch aborts with
+`Codex profile server <name> did not start`; there is no fallback at that point.
+SIGKILL of the supervisor cannot clean up: that server and its temporary socket
+directory stay behind.
+
+Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
+Codex 0.166 detaches from the task, closes its transport, and asks the terminal
+for its device attributes while doing so. Input that arrives after the shutdown
+request reached the client therefore does not revoke hibernation, and a client
+killed by SIGINT or exiting 130 after a requested shutdown still counts as a
+clean hibernate exit. Only input arriving before the request is delivered
+cancels the automatic shutdown. A Codex exit with code 130 or SIGINT within two
+seconds of a Ctrl-C typed by the user is likewise a deliberate exit; any other
+such exit is a client failure.
+
 ## Workspace roots
 
 Multiple workspace roots do not block launch. Configuration metadata and the
@@ -159,7 +190,8 @@ lifecycle through hooks. Each supervised launch injects a hooks document with
 are never read or written. Every hook runs the pisolino executable itself,
 which forwards a reduced record (ids, event name, and background-task counts,
 never prompt or tool content) to a private Unix datagram socket owned by the
-supervisor. Shutdown is Ctrl-C sent through the PTY.
+supervisor. Shutdown is Ctrl-C sent through the PTY; as for Codex, input that
+arrives after the request is delivered cannot revoke it.
 
 Supervised versus direct commands:
 
