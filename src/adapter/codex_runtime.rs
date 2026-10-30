@@ -1,4 +1,4 @@
-use super::{codex::Codex, AgentState, PollFd, ResumeTarget, ShutdownAction};
+use super::{codex::Codex, AgentRuntime, AgentState, PollFd, ResumeTarget, ShutdownAction};
 use crate::{
     transport::{bridge, Endpoint, Proxy},
     Result,
@@ -101,14 +101,46 @@ impl CodexRuntime {
         }
     }
 
-    pub fn fds(&self) -> &[PollFd] {
+    fn spawn_handshake(
+        &mut self,
+        downstream: UnixStream,
+        downstream_timeout: Duration,
+        upstream_timeout: Duration,
+        initial: bool,
+    ) {
+        let Ok((notify, signal)) = UnixStream::pair() else {
+            return;
+        };
+        if notify.set_nonblocking(true).is_err() {
+            return;
+        }
+        let upstream = self.upstream.clone();
+        let (sender, result) = mpsc::channel();
+        thread::spawn(move || {
+            let bridged = bridge(downstream, &upstream, downstream_timeout, upstream_timeout)
+                .map_err(|error| error.to_string());
+            let _ = sender.send(bridged);
+            // Wakes the event loop; the payload is irrelevant.
+            let mut signal = signal;
+            let _ = signal.write_all(&[0]);
+        });
+        self.handshakes.push(Handshake {
+            notify,
+            result,
+            initial,
+        });
+    }
+}
+
+impl AgentRuntime for CodexRuntime {
+    fn fds(&self) -> &[PollFd] {
         &self.fds
     }
 
     /// `revents` mirrors `fds()`: the listener first, then one entry per
     /// pending handshake, then two per connection. An empty slice is allowed
     /// when the client already exited.
-    pub fn pump(&mut self, revents: &[i16]) -> Result<()> {
+    fn pump(&mut self, revents: &[i16]) -> Result<()> {
         debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
         let mut failure: Option<Box<dyn std::error::Error>> = None;
         let mut failed = Vec::new();
@@ -237,62 +269,38 @@ impl CodexRuntime {
         Ok(())
     }
 
-    fn spawn_handshake(
-        &mut self,
-        downstream: UnixStream,
-        downstream_timeout: Duration,
-        upstream_timeout: Duration,
-        initial: bool,
-    ) {
-        let Ok((notify, signal)) = UnixStream::pair() else {
-            return;
-        };
-        if notify.set_nonblocking(true).is_err() {
-            return;
-        }
-        let upstream = self.upstream.clone();
-        let (sender, result) = mpsc::channel();
-        thread::spawn(move || {
-            let bridged = bridge(downstream, &upstream, downstream_timeout, upstream_timeout)
-                .map_err(|error| error.to_string());
-            let _ = sender.send(bridged);
-            // Wakes the event loop; the payload is irrelevant.
-            let mut signal = signal;
-            let _ = signal.write_all(&[0]);
-        });
-        self.handshakes.push(Handshake {
-            notify,
-            result,
-            initial,
-        });
-    }
-
-    pub fn disconnect_timed_out(&self) -> bool {
+    fn disconnect_timed_out(&self) -> bool {
         self.disconnected_at
             .is_some_and(|at| at.elapsed() >= DISCONNECT_TIMEOUT)
     }
 
-    pub fn disconnected(&self) -> bool {
+    fn disconnected(&self) -> bool {
         self.disconnected_at.is_some()
     }
 
-    pub fn state(&self) -> AgentState {
+    fn state(&self) -> AgentState {
         self.adapter.state()
     }
 
-    pub fn resume_target(&self) -> Option<&ResumeTarget> {
+    fn resume_target(&self) -> Option<&ResumeTarget> {
         self.adapter.resume_target()
     }
 
-    pub fn resume_args(&self) -> Result<Vec<OsString>> {
+    fn resume_identity(&self) -> Option<&str> {
+        self.adapter
+            .resume_target()
+            .map(|target| target.session_id.as_str())
+    }
+
+    fn resume_args(&self) -> Result<Vec<OsString>> {
         self.adapter.resume_args()
     }
 
-    pub fn diagnostics(&self) -> String {
+    fn diagnostics(&self) -> String {
         format!("{} dropped={}", self.adapter.diagnostics(), self.dropped)
     }
 
-    pub fn request_shutdown(&mut self) -> Result<ShutdownAction> {
+    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
         if self.shutdown_started.is_some() {
             return Ok(ShutdownAction::WaitForChild);
         }
@@ -302,11 +310,11 @@ impl CodexRuntime {
         Ok(ShutdownAction::SendPty(self.adapter.shutdown_input()))
     }
 
-    pub fn cancel_shutdown(&mut self) -> Result<()> {
+    fn cancel_shutdown(&mut self) -> Result<()> {
         self.shutdown_started = None;
         Ok(())
     }
-    pub fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
+    fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
         // A shutdown request that lands after the TUI restores cooked mode
         // becomes a real interrupt; the supervisor only accepts it after a
         // recent user Ctrl-C or a requested shutdown.
@@ -314,7 +322,7 @@ impl CodexRuntime {
         status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
     }
 
-    pub fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {
             return Ok(None);
         };
@@ -331,7 +339,7 @@ impl CodexRuntime {
         }
         Ok(None)
     }
-    pub fn shutdown_started(&self) -> bool {
+    fn shutdown_pending(&self) -> bool {
         self.shutdown_started.is_some()
     }
 }

@@ -189,17 +189,15 @@ pub fn run(mut config: Config) -> Result<()> {
             &signals,
             driver.as_ref(),
             &mut client,
-            &mut runtime,
+            runtime.as_mut(),
         );
         let next_args = runtime.resume_args().ok();
         if next_args.is_some() {
             target_hint = next_args.clone();
         }
-        let final_hint = next_args.as_deref().map(|args| match &runtime {
-            adapter::AgentRuntime::Claude(_) => adapter::claude::final_exit_hint(args),
-            adapter::AgentRuntime::Codex(_) => adapter::codex::final_exit_hint(args),
-            adapter::AgentRuntime::Omp(_) => adapter::omp::final_exit_hint(args),
-        });
+        let final_hint = next_args
+            .as_deref()
+            .map(|args| driver.final_exit_hint(args));
         drop(client);
         drop(runtime);
         terminal.restore();
@@ -257,7 +255,7 @@ fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
 }
 
 fn apply_runtime_shutdown_state(
-    runtime: &mut AgentRuntime,
+    runtime: &mut dyn AgentRuntime,
     input: &mut InputQueue,
     wake_input: &mut Vec<u8>,
     shutdown_requested: &mut bool,
@@ -285,7 +283,7 @@ fn run_client(
     signals: &Signals,
     driver: &dyn adapter::AgentDriver,
     client: &mut Client,
-    runtime: &mut AgentRuntime,
+    runtime: &mut dyn AgentRuntime,
 ) -> Result<(bool, Vec<u8>)> {
     let label = driver.label();
     let mut timer = IdleTimer::new(config.timeout);
