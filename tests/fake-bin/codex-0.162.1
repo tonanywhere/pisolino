@@ -240,13 +240,6 @@ try:
             if b'\x03' in data:
                 if os.environ.get('FAKE_IGNORE_EXIT'):
                     continue
-                if count == 0 and os.environ.get('FAKE_QUERY_ON_EXIT'):
-                    # Codex 0.166 asks the terminal for device attributes as it detaches.
-                    os.write(1, b'\x1b[c')
-                if os.environ.get('FAKE_INTERRUPT_EXIT'):
-                    # Dies from SIGINT on the shutdown Ctrl-C, as when the request
-                    # lands after the TUI restores cooked mode.
-                    os.kill(os.getpid(), 2)
                 count += data.count(b'\x03')
                 if count >= 2:
                     ws.send(stream, b'', masked=True, opcode=8)

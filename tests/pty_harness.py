@@ -658,8 +658,8 @@ class LifecycleTests(unittest.TestCase):
             Path(self.directory.name) / 'fixtures-0.162.1',
             shapes={'codex': '0.162.1'}))
         session = self.session(minutes='.01')
-        self.assertNotIn(b'\x1b[c', session.output)
         session.wait(b'Codex client closed')
+        self.assertNotIn(b'\x1b[c', session.output)
         session.send(b'\x03')
         session.finish()
 
