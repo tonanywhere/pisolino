@@ -85,8 +85,10 @@ consumed.
   on both the static screen and the Shellsaver scene.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
-  it; if the client ignores the interrupt, the five-second shutdown timeout ends
-  the run. For OMP, input after it accepts shutdown is kept as the wake key.
+  it. For Codex and Claude a client that ignores the interrupt ends the run
+  after the five-second timeout; an OMP prepare-phase timeout instead cancels
+  hibernation and leaves the session supervised. For OMP, input after it
+  accepts shutdown is kept as the wake key.
 
 ## Read the resume hint
 
