@@ -1,6 +1,6 @@
-//! Unit tests for this crate, mirroring `src/` (same relative paths). Every
-//! file here is a module of the lib's test harness through `crate::integration`
-//! (see `src/lib.rs`), so they cost no extra binary; declare a new module below.
+//! Every file here except `main/` is a module of the lib harness; `main/` is
+//! mounted from `src/main.rs` (bin crate). Paths mirror `src/`, so they cost no
+//! extra test binary; declare a new module below.
 
 mod adapter;
 mod config;
