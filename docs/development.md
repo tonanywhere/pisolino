@@ -43,6 +43,30 @@ It launches no agent and changes no global configuration.
 Launch an agent yourself when ready. An eligible saved session must be idle
 before the timer starts; see [usage.md](usage.md#before-hibernation-can-happen).
 
+## Run individual checks
+
+Formatting, lints, and Rust tests:
+
+```zsh
+cargo fmt --manifest-path Cargo.toml --check &&
+  cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings &&
+  cargo test --manifest-path Cargo.toml
+```
+
+Zsh wrapper checks:
+
+```zsh
+zsh -n pisolino.plugin.zsh && zsh tests/plugin.zsh
+```
+
+Terminal integration tests, after `cargo build --release`:
+
+```zsh
+python3 tests/pty_harness.py
+```
+
+# Merging to main
+
 ## Check an integration merge
 
 **STOP: read before running.** This executes candidate code. It is not a
@@ -87,28 +111,6 @@ compatible features, and ask the maintainer about breaking changes. The gate
 checks ordering, not whether a bump's size matches the change, and never edits
 versions. After one branch lands, a rerun catches a parallel task that picked
 the same next version.
-
-## Run individual checks
-
-Formatting, lints, and Rust tests:
-
-```zsh
-cargo fmt --manifest-path Cargo.toml --check &&
-  cargo clippy --manifest-path Cargo.toml --all-targets -- -D warnings &&
-  cargo test --manifest-path Cargo.toml
-```
-
-Zsh wrapper checks:
-
-```zsh
-zsh -n pisolino.plugin.zsh && zsh tests/plugin.zsh
-```
-
-Terminal integration tests, after `cargo build --release`:
-
-```zsh
-python3 tests/pty_harness.py
-```
 
 ## Rebuild an installed checkout
 
