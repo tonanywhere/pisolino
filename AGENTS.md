@@ -9,7 +9,7 @@
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
 - `src/terminal.rs`, `src/transport.rs`, and `src/interrupt.rs`: terminal control,
   WebSocket transport, and interrupted I/O handling.
-- `src/**/*_tests.rs`: Rust unit tests, one sibling file per source module,
+- `src/**/*_tests.rs`: Rust unit tests, one sibling file per tested module,
   mounted with `#[cfg(test)] #[path = …] mod tests;`.
 - `tests/`: Rust integration tests, Zsh assertions, Python PTY tests, and fake
   Codex fixtures.
@@ -86,7 +86,7 @@ shared. Add comments that explain non-obvious constraints, not routine actions.
 Use Rust's built-in test framework and Python `unittest`. Name tests after their
 expected behavior. Cover protocol and lifecycle regressions, including terminal
 restoration and owned-process cleanup. Rust unit tests live beside the module
-they test, as `src/**/<module>_tests.rs`, declared with
+they test, as `<module>_tests.rs`, declared with
 `#[cfg(test)] #[path = "<module>_tests.rs"] mod tests;`, so they see that
 module's private items without widening visibility. `tests/` holds only
 integration tests and fixtures.
