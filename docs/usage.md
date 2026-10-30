@@ -85,8 +85,8 @@ consumed.
   on both the static screen and the Shellsaver scene.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
-  it: the client is already exiting. For OMP, input after it accepts shutdown is
-  kept as the wake key.
+  it; if the client ignores the interrupt, the five-second shutdown timeout ends
+  the run. For OMP, input after it accepts shutdown is kept as the wake key.
 
 ## Read the resume hint
 

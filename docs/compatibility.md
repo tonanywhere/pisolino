@@ -83,12 +83,12 @@ profile IDs, so the server applies their filesystem and network settings. No
 configuration file is edited.
 
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
-Codex 0.166 detaches from the task, closes its transport, and answers its own
-terminal query while doing so. Input that arrives after the shutdown request
-reached the client therefore does not revoke hibernation, and a client killed
-by SIGINT or exiting 130 after a requested shutdown still counts as a clean
-hibernate exit. Only input arriving before the request is delivered cancels
-the automatic shutdown.
+Codex 0.166 detaches from the task, closes its transport, and asks the terminal
+for its device attributes while doing so. Input that arrives after the shutdown
+request reached the client therefore does not revoke hibernation, and a client
+killed by SIGINT or exiting 130 after a requested shutdown still counts as a
+clean hibernate exit. Only input arriving before the request is delivered
+cancels the automatic shutdown.
 
 ## Workspace roots
 
@@ -167,7 +167,8 @@ lifecycle through hooks. Each supervised launch injects a hooks document with
 are never read or written. Every hook runs the pisolino executable itself,
 which forwards a reduced record (ids, event name, and background-task counts,
 never prompt or tool content) to a private Unix datagram socket owned by the
-supervisor. Shutdown is Ctrl-C sent through the PTY.
+supervisor. Shutdown is Ctrl-C sent through the PTY; as for Codex, input that
+arrives after the request is delivered cannot revoke it.
 
 Supervised versus direct commands:
 
