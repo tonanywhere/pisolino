@@ -189,17 +189,15 @@ pub fn run(mut config: Config) -> Result<()> {
             &signals,
             driver.as_ref(),
             &mut client,
-            &mut runtime,
+            runtime.as_mut(),
         );
         let next_args = runtime.resume_args().ok();
         if next_args.is_some() {
             target_hint = next_args.clone();
         }
-        let final_hint = next_args.as_deref().map(|args| match &runtime {
-            adapter::AgentRuntime::Claude(_) => adapter::claude::final_exit_hint(args),
-            adapter::AgentRuntime::Codex(_) => adapter::codex::final_exit_hint(args),
-            adapter::AgentRuntime::Omp(_) => adapter::omp::final_exit_hint(args),
-        });
+        let final_hint = next_args
+            .as_deref()
+            .map(|args| driver.final_exit_hint(args));
         drop(client);
         drop(runtime);
         terminal.restore();
@@ -257,7 +255,7 @@ fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
 }
 
 fn apply_runtime_shutdown_state(
-    runtime: &mut AgentRuntime,
+    runtime: &mut dyn AgentRuntime,
     input: &mut InputQueue,
     wake_input: &mut Vec<u8>,
     shutdown_requested: &mut bool,
@@ -285,7 +283,7 @@ fn run_client(
     signals: &Signals,
     driver: &dyn adapter::AgentDriver,
     client: &mut Client,
-    runtime: &mut AgentRuntime,
+    runtime: &mut dyn AgentRuntime,
 ) -> Result<(bool, Vec<u8>)> {
     let label = driver.label();
     let mut timer = IdleTimer::new(config.timeout);
@@ -666,52 +664,5 @@ pub fn manual_command(program: &str, args: &[OsString]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{milliseconds, InputQueue};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn expired_or_submillisecond_deadlines_never_poll_immediately() {
-        let now = Instant::now();
-        assert_eq!(milliseconds(Some(now)), 1);
-        assert_eq!(milliseconds(Some(now + Duration::from_micros(500))), 1);
-        assert_eq!(milliseconds(None), -1);
-    }
-
-    #[test]
-    fn delivered_shutdown_request_is_recorded_and_cancelling_resets_it() {
-        let mut queue = InputQueue::default();
-        queue.push_shutdown(&[3]);
-        assert!(!queue.shutdown_delivered());
-        queue.bytes.drain(..1);
-        queue.consume(1);
-        assert!(queue.shutdown_delivered());
-        queue.cancel_shutdown();
-        assert!(!queue.shutdown_delivered());
-    }
-
-    #[test]
-    fn cancelling_shutdown_input_preserves_user_bytes() {
-        let mut queue = InputQueue::default();
-        queue.push_user(b"before");
-        queue.push_shutdown(&[3]);
-        queue.push_user(b"after");
-        queue.cancel_shutdown();
-        assert_eq!(
-            queue.bytes.iter().copied().collect::<Vec<_>>(),
-            b"beforeafter"
-        );
-    }
-
-    #[test]
-    fn cancelling_shutdown_input_after_partial_flush_preserves_remaining_user_bytes() {
-        let mut queue = InputQueue::default();
-        queue.push_user(b"before");
-        queue.push_shutdown(&[3]);
-        queue.push_user(b"after");
-        queue.bytes.drain(..4);
-        queue.consume(4);
-        queue.cancel_shutdown();
-        assert_eq!(queue.bytes.iter().copied().collect::<Vec<_>>(), b"reafter");
-    }
-}
+#[path = "supervisor_tests.rs"]
+mod tests;
