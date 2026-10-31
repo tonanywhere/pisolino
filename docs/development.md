@@ -112,17 +112,15 @@ checks ordering, not whether a bump's size matches the change, and never edits
 versions. After one branch lands, a rerun catches a parallel task that picked
 the same next version.
 
-## Rebuild an installed checkout
+## Rebuild and reinstall
 
 Run from the checkout:
 
 ```zsh
-cargo build --release && test -x target/release/pisolino
+just build     # target/release/pisolino, for PISOLINO_BIN testing
+just install   # copy to ~/.cargo/bin, which the wrappers find on PATH
 ```
 
-No re-link is needed when `pisolino` on `PATH` and `PISOLINO_BIN` both point at
-this checkout's `target/release/pisolino`. New sessions use the rebuilt binary.
 A running Codex session keeps the binary it started with; a Claude session
 does not, because each hook re-execs the on-disk path captured at launch.
-Restart a Claude session after rebuilding. If `PISOLINO_BIN` points at a
-copied binary, rebuild that copy instead.
+Restart a Claude session after reinstalling.

@@ -26,11 +26,11 @@ unset PISOLINO_DEBUG
 
 ## `pisolino: set PISOLINO_BIN or put pisolino on PATH`
 
-The wrapper found no `pisolino` executable (exit status 127). Link the release
-binary into a `PATH` directory:
+The wrapper found no `pisolino` executable (exit status 127). Install it into
+`~/.cargo/bin`, which must be on `PATH`:
 
 ```zsh
-ln -sf /absolute/path/to/pisolino/target/release/pisolino ~/.local/bin/pisolino
+just install
 ```
 
 Or point the wrapper at a build directly:
@@ -41,15 +41,11 @@ PISOLINO_BIN=/absolute/path/to/pisolino codex
 
 ## `pisolino: helper is not executable: …`
 
-`PISOLINO_BIN` or the `pisolino` on `PATH` exists but cannot be run. Rebuild the
-release binary, or fix the link:
+`PISOLINO_BIN` or the `pisolino` on `PATH` exists but cannot be run. Reinstall
+it, and remove any stale link that shadows it:
 
 ```zsh
-cargo build --release && test -x target/release/pisolino
-```
-
-```zsh
-ln -sf /absolute/path/to/pisolino/target/release/pisolino ~/.local/bin/pisolino
+just install
 ```
 
 ## The idle screen is blank instead of animated

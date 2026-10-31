@@ -3,7 +3,8 @@
 ## Prerequisites
 
 - Linux with Zsh 5.9 and an Oh My Zsh checkout (`$ZSH` points at it).
-- Rust and Cargo, to build the release binary once.
+- Rust and Cargo, to build the release binary.
+- Optional: [`just`](https://github.com/casey/just) for the `build` and `install` recipes.
 - Optional: `tools/shellsaver.zsh` inside `$ZSH` for the animated idle screen.
 
 Run every command below from the pisolino repository root.
@@ -11,12 +12,25 @@ Run every command below from the pisolino repository root.
 ## 1. Build the helper
 
 ```zsh
-cargo build --release && test -x target/release/pisolino
+just build
 ```
 
-`test` succeeds quietly; a failure stops before the link step.
+Alternatively, run `cargo build --release && test -x target/release/pisolino`.
 
-## 2. Link the plugin
+## 2. Install the helper
+
+The wrappers run `pisolino` from `PATH`. Install a copy into `~/.cargo/bin`
+
+```zsh
+just install
+```
+
+Alternatively, run `cargo install --path . --locked --force`.
+
+Rebuilding does not update the installed copy. Rerun `just install` to pick up
+changes.
+
+## 3. Link the plugin
 
 The link target must be absolute. `$PWD` is absolute only if you are in the
 repository root.
@@ -33,19 +47,6 @@ unlink "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 ```
 
 `unlink` removes only the symlink, never the repository.
-
-## 3. Link the helper
-
-The wrappers run `pisolino` from `PATH`. Link the release binary into a
-directory already on your `PATH`, normally `~/.local/bin`:
-
-```zsh
-# EDIT: run from the pisolino repository root
-ln -sf "$PWD/target/release/pisolino" ~/.local/bin/pisolino
-```
-
-The link follows the target path, so a later `cargo build --release` replaces
-the binary without a re-link.
 
 ## 4. Enable the plugin
 
@@ -82,13 +83,12 @@ claude: function
 zsh -ic 'whence -p pisolino'
 ```
 
-Expected output: the link you created, such as `/home/YOU/.local/bin/pisolino`.
+Expected output: the installed binary, such as `/home/YOU/.cargo/bin/pisolino`.
 
 ## Update an existing install
 
-The wrappers run `pisolino` from `PATH`, so a rebuild is enough when the link
-still points at the checkout. See
-[development.md](development.md#rebuild-an-installed-checkout).
+Rerun `just install` after pulling or changing the code. See
+[development.md](development.md#rebuild-and-reinstall).
 
 ## Uninstall
 
@@ -96,4 +96,9 @@ still points at the checkout. See
 unlink "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 ```
 
-Then EDIT `~/.zshrc` and remove `pisolino` from `plugins=(...)`.
+Then EDIT `~/.zshrc` and remove `pisolino` from `plugins=(...)`, and remove the
+installed helper:
+
+```zsh
+cargo uninstall pisolino
+```

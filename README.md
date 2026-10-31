@@ -16,7 +16,7 @@ needs neither Rust nor Python at runtime.
 | I want to… | Read |
 | --- | --- |
 | Install the plugin | [docs/install.md](docs/install.md) |
-| Update after pulling or merging | [docs/development.md](docs/development.md#rebuild-an-installed-checkout) |
+| Update after pulling or merging | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |
 | Change timeouts, scene, or Shellsaver | [docs/configuration.md](docs/configuration.md) |
 | Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
