@@ -154,6 +154,17 @@ reconnection are outside this version.
 - The agent's normal folder-trust prompt still applies. Complete it yourself
   before using a new directory; this plugin does not change trust settings.
 
+## Herdr sessions
+
+Pisolino supervises one live client and keeps no state for a pane that is not
+running, so a Herdr server restart cannot restore a hibernated session through
+pisolino; Herdr restores the layout and, for supported agents, the session
+reference its integration reported.
+
+Codex reports that reference only at the first turn, and Herdr's built-in
+resume command omits the launch's `-p/--profile`, so profile-backed
+conversations fail with `modelProviderMismatch`.
+
 ## OMP adapter
 
 OMP's normal TUI remains in control. Pisolino loads its private lifecycle
