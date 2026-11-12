@@ -34,7 +34,7 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
 - `src/lifecycle.rs` — idle timing and hibernation state (`Hibernation`: input
   queue, wake input, reported shutdown status).
 - `src/supervisor.rs` — event loop.
-- Idle timing, Shellsaver, and wake behavior.
+- `src/idle_screen.rs` — idle screen: Shellsaver and static wake behavior.
 
 Hibernation safety is a shared contract: an adapter that reports unknown state
 blocks hibernation. Keep that conservative unless the new agent proves

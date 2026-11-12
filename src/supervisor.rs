@@ -2,6 +2,7 @@ use crate::{
     adapter::{self, AgentRuntime},
     config::Config,
     debug::DebugTarget,
+    idle_screen,
     lifecycle::{Hibernation, IdleTimer},
     terminal::{self, Client, Signals, Terminal},
     Result,
@@ -11,14 +12,18 @@ use std::{
     ffi::OsString,
     io::{self, Write},
     os::{fd::AsRawFd, unix::process::CommandExt},
-    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 const QUEUE_LIMIT: usize = 1024 * 1024;
 const INTERRUPT_EXIT_WINDOW: Duration = Duration::from_secs(2);
+// Positions in the poll set built by `run_client`; runtime descriptors follow.
+const STDIN: usize = 0;
+const CLIENT: usize = 1;
+const SIGNALS: usize = 3;
+const RUNTIME: usize = 4;
 
-fn descriptor(fd: i32, events: i16) -> libc::pollfd {
+pub(crate) fn descriptor(fd: i32, events: i16) -> libc::pollfd {
     libc::pollfd {
         fd,
         events,
@@ -138,7 +143,7 @@ pub fn run(mut config: Config) -> Result<()> {
             // Return catalogs and one-time prompt allocations before the idle screen.
             libc::malloc_trim(0);
         }
-        if !wake(
+        if !idle_screen::wait_for_wake(
             &config,
             &signals,
             &mut terminal,
@@ -149,6 +154,19 @@ pub fn run(mut config: Config) -> Result<()> {
             return Ok(());
         }
     }
+}
+
+fn read_client_output(
+    fd: i32,
+    output: &mut VecDeque<u8>,
+    buffer: &mut [u8],
+) -> Result<Option<usize>> {
+    let room = buffer.len().min(QUEUE_LIMIT - output.len());
+    let read = terminal::read(fd, &mut buffer[..room])?;
+    if let Some(n) = read {
+        output.extend(&buffer[..n]);
+    }
+    Ok(read)
 }
 
 fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
@@ -196,9 +214,8 @@ fn run_client(
             let mut drained = false;
             while !drained || !output.is_empty() {
                 if !drained && output.len() < QUEUE_LIMIT {
-                    let room = buffer.len().min(QUEUE_LIMIT - output.len());
-                    match terminal::read(client.master.as_raw_fd(), &mut buffer[..room])? {
-                        Some(n) if n > 0 => output.extend(&buffer[..n]),
+                    match read_client_output(client.master.as_raw_fd(), &mut output, &mut buffer)? {
+                        Some(n) if n > 0 => {}
                         _ => drained = true,
                     }
                 }
@@ -265,11 +282,11 @@ fn run_client(
         }
         terminal::poll(&mut fds, milliseconds(deadline))?;
         runtime_revents.clear();
-        runtime_revents.extend(fds[4..].iter().map(|fd| fd.revents));
+        runtime_revents.extend(fds[RUNTIME..].iter().map(|fd| fd.revents));
         runtime.pump(&runtime_revents)?;
         hibernation.observe(runtime.shutdown_status());
 
-        if fds[3].revents != 0 {
+        if fds[SIGNALS].revents != 0 {
             for signal in signals.drain()? {
                 match signal as i32 {
                     libc::SIGWINCH => client.resize()?,
@@ -278,7 +295,7 @@ fn run_client(
                 }
             }
         }
-        if fds[0].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+        if fds[STDIN].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
             let room = buffer
                 .len()
                 .min(QUEUE_LIMIT.saturating_sub(hibernation.queued()));
@@ -301,13 +318,8 @@ fn run_client(
                 }
             }
         }
-        if fds[1].revents & (libc::POLLIN | libc::POLLHUP) != 0 && output.len() < QUEUE_LIMIT {
-            let room = buffer.len().min(QUEUE_LIMIT - output.len());
-            if let Some(n) = terminal::read(client.master.as_raw_fd(), &mut buffer[..room])? {
-                if n > 0 {
-                    output.extend(&buffer[..n]);
-                }
-            }
+        if fds[CLIENT].revents & (libc::POLLIN | libc::POLLHUP) != 0 && output.len() < QUEUE_LIMIT {
+            read_client_output(client.master.as_raw_fd(), &mut output, &mut buffer)?;
         }
         if !hibernation.pending().is_empty() {
             let written = terminal::write(client.master.as_raw_fd(), hibernation.pending())?;
@@ -317,8 +329,8 @@ fn run_client(
             flush(1, &mut output)?;
         }
         let quiescent = hibernation.pending().is_empty()
-            && fds[0].revents == 0
-            && fds[4..].iter().all(|fd| fd.revents == 0);
+            && fds[STDIN].revents == 0
+            && fds[RUNTIME..].iter().all(|fd| fd.revents == 0);
         if !hibernation.active()
             && quiescent
             && runtime.state() == adapter::AgentState::Idle
@@ -334,166 +346,6 @@ fn run_client(
                 hibernation.shutdown_input(bytes);
             }
             hibernation.observe(runtime.shutdown_status());
-        }
-    }
-}
-
-fn terminate_shellsaver(child: &mut std::process::Child) {
-    // Give Shellsaver's signal trap time to restore its alternate screen.
-    unsafe {
-        libc::kill(child.id() as i32, libc::SIGTERM);
-    }
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while Instant::now() < deadline {
-        match child.try_wait() {
-            Ok(Some(_)) => return,
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => break,
-        }
-    }
-    if !matches!(child.try_wait(), Ok(Some(_))) {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-}
-
-fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result<Option<bool>> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return Ok(if status.success() {
-                    Some(true)
-                } else if status.code() == Some(130) {
-                    Some(false)
-                } else {
-                    None
-                });
-            }
-            Ok(None) => {}
-            Err(error) => {
-                terminate_shellsaver(child);
-                return Err(error.into());
-            }
-        }
-        if let Err(error) = terminal::poll(
-            &mut [descriptor(signals.read.as_raw_fd(), libc::POLLIN)],
-            -1,
-        ) {
-            terminate_shellsaver(child);
-            return Err(error.into());
-        }
-        let pending = match signals.drain() {
-            Ok(pending) => pending,
-            Err(error) => {
-                terminate_shellsaver(child);
-                return Err(error);
-            }
-        };
-        if pending
-            .iter()
-            .any(|signal| !matches!(*signal as i32, libc::SIGCHLD | libc::SIGWINCH))
-        {
-            terminate_shellsaver(child);
-            return Ok(Some(false));
-        }
-    }
-}
-
-fn wake(
-    config: &Config,
-    signals: &Signals,
-    terminal: &mut Terminal,
-    label: &str,
-    wake_input: &[u8],
-) -> Result<bool> {
-    if !wake_input.is_empty() {
-        return Ok(!wake_input.contains(&3));
-    }
-    if config.shellsaver {
-        if let Some(script) = config
-            .zsh_root
-            .as_ref()
-            .map(|root| root.join("tools/shellsaver.zsh"))
-            .filter(|path| path.is_file())
-        {
-            let child = Command::new("zsh")
-                .arg("-f")
-                .arg(script)
-                .arg(&config.scene)
-                .stdin(Stdio::inherit())
-                .stdout(Stdio::inherit())
-                .stderr(Stdio::inherit())
-                .spawn();
-            let Ok(mut child) = child else {
-                eprintln!("pisolino: could not launch Shellsaver; using static idle screen");
-                return static_wake(signals, terminal, label);
-            };
-            let result = wait_shellsaver(&mut child, signals);
-            terminal.restore();
-            let _ = terminal::reset_emulator();
-            let _ = terminal::clear_screen();
-            match result {
-                Ok(Some(resume)) => return Ok(resume),
-                Ok(None) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        eprintln!("pisolino: Shellsaver unavailable; using static idle screen");
-    }
-    static_wake(signals, terminal, label)
-}
-
-fn clear_static_wake() -> Result<()> {
-    let mut stdout = io::stdout();
-    stdout.write_all(b"\x1b[1A\r\x1b[2K")?;
-    stdout.flush()?;
-    Ok(())
-}
-
-fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
-    println!("\r\npisolino: {label} client closed. Press any key to resume; Ctrl-C exits.");
-    io::stdout().flush()?;
-    terminal.raw()?;
-    let mut bytes = [0u8; 4096];
-    loop {
-        let mut fds = [
-            descriptor(0, libc::POLLIN),
-            descriptor(signals.read.as_raw_fd(), libc::POLLIN),
-        ];
-        terminal::poll(&mut fds, -1)?;
-        if fds[1].revents != 0
-            && signals
-                .drain()?
-                .iter()
-                .any(|signal| !matches!(*signal as i32, libc::SIGWINCH | libc::SIGCHLD))
-        {
-            clear_static_wake()?;
-            terminal.restore();
-            return Ok(false);
-        }
-        if fds[0].revents != 0 {
-            if let Some(n) = terminal::read(0, &mut bytes)? {
-                if n == 0 || bytes[..n].contains(&3) {
-                    clear_static_wake()?;
-                    terminal.restore();
-                    return Ok(false);
-                }
-                loop {
-                    let mut drain = [descriptor(0, libc::POLLIN)];
-                    terminal::poll(&mut drain, 20)?;
-                    if drain[0].revents == 0 {
-                        break;
-                    }
-                    if terminal::read(0, &mut bytes)? == Some(0) {
-                        clear_static_wake()?;
-                        terminal.restore();
-                        return Ok(false);
-                    }
-                }
-                terminal.restore();
-                let _ = terminal::clear_screen();
-                return Ok(true);
-            }
         }
     }
 }

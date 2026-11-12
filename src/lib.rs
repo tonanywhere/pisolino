@@ -1,6 +1,7 @@
 pub mod adapter;
 pub mod config;
 mod debug;
+mod idle_screen;
 mod interrupt;
 pub mod lifecycle;
 pub mod supervisor;
