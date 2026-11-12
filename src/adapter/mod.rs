@@ -91,6 +91,9 @@ pub enum Agent {
 pub struct AgentSpec {
     pub name: &'static str,
     pub build: fn(&[OsString], bool) -> crate::Result<Agent>,
+    /// A hidden subcommand the agent's own hooks invoke, with its entry point.
+    #[allow(clippy::type_complexity)]
+    pub helper: Option<(&'static str, fn() -> crate::Result<()>)>,
 }
 
 const AGENTS: &[AgentSpec] = &[codex::SPEC, claude::SPEC, omp::SPEC];
@@ -102,4 +105,13 @@ pub fn agent(name: &str, args: &[OsString]) -> crate::Result<Agent> {
         .find(|spec| spec.name == name)
         .ok_or_else(|| format!("unsupported agent: {name}"))?;
     (spec.build)(args, stdin_is_tty)
+}
+
+/// The helper subcommand registered under `arg`, if any.
+pub fn helper(arg: &std::ffi::OsStr) -> Option<fn() -> crate::Result<()>> {
+    AGENTS
+        .iter()
+        .filter_map(|spec| spec.helper)
+        .find(|(name, _)| arg == *name)
+        .map(|(_, run)| run)
 }

@@ -31,8 +31,8 @@ fn wants_version(args: &[std::ffi::OsString]) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "__claude-hook") {
-        return pisolino::adapter::claude::relay_main();
+    if let Some(helper) = args.first().and_then(|arg| pisolino::adapter::helper(arg)) {
+        return helper();
     }
     if wants_help(&args) {
         println!("{USAGE}");

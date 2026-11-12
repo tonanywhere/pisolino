@@ -24,6 +24,7 @@ const NAME: &str = "omp";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
+    helper: None,
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {

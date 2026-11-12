@@ -16,6 +16,7 @@ const NAME: &str = "codex";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
+    helper: None,
 };
 
 pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {

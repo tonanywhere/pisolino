@@ -27,6 +27,7 @@ const NAME: &str = "claude";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
+    helper: Some((RELAY_ARG, relay_main)),
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
@@ -99,7 +100,7 @@ fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
 
 // Claude reports hook failures in its UI and treats exit 2 as a block, so the relay
 // stays silent and successful on every failure path.
-pub fn relay_main() -> Result<()> {
+fn relay_main() -> Result<()> {
     let (Ok(socket_path), Ok(auth)) = (std::env::var(SOCKET_ENV), std::env::var(AUTH_ENV)) else {
         return Ok(());
     };

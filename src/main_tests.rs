@@ -19,3 +19,9 @@ fn only_supervisor_arguments_request_supervisor_version() {
     ));
     assert!(!wants_version(&["--", "omp", "-v"].map(Into::into)));
 }
+
+#[test]
+fn helper_subcommands_come_from_the_adapter_registry() {
+    assert!(pisolino::adapter::helper(std::ffi::OsStr::new("__claude-hook")).is_some());
+    assert!(pisolino::adapter::helper(std::ffi::OsStr::new("claude")).is_none());
+}
