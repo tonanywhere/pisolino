@@ -1,6 +1,7 @@
 use super::*;
 use crate::adapter::omp::tests::args;
 use std::ffi::OsStr;
+
 #[test]
 fn actual_omp_direct_launches_are_classified_without_promoting_option_values() {
     for values in [

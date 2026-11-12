@@ -17,14 +17,14 @@ pub(super) const HOOK_EVENTS: &[&str] = &[
     "Notification",
 ];
 
-pub(super) fn string_field(object: &Map<String, Value>, key: &str) -> Value {
+fn string_field(object: &Map<String, Value>, key: &str) -> Value {
     object
         .get(key)
         .and_then(Value::as_str)
         .map_or(Value::Null, Value::from)
 }
 
-pub(super) fn count_field(object: &Map<String, Value>, key: &str) -> Value {
+fn count_field(object: &Map<String, Value>, key: &str) -> Value {
     object
         .get(key)
         .and_then(Value::as_array)
@@ -32,7 +32,7 @@ pub(super) fn count_field(object: &Map<String, Value>, key: &str) -> Value {
 }
 
 // Hook payloads carry prompts and tool output; the supervisor only needs ids and counts.
-pub(super) fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
+fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     let value: Value = serde_json::from_slice(stdin).ok()?;
     let object = value.as_object()?;
     if object.contains_key("agent_id") {
@@ -81,11 +81,11 @@ pub(super) fn relay_main() -> Result<()> {
     Ok(())
 }
 
-pub(super) fn quote_exe(exe: &str) -> String {
+fn quote_exe(exe: &str) -> String {
     format!("'{}' {RELAY_ARG}", exe.replace('\'', "'\\''"))
 }
 
-pub(super) fn relay_path(exe: &str) -> (&str, bool) {
+fn relay_path(exe: &str) -> (&str, bool) {
     // Strip the suffix only when the original path still exists.
     let path = exe
         .strip_suffix(" (deleted)")

@@ -11,7 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Show the idle screen until the user wakes the session. `false` means exit.
 fn terminate_shellsaver(child: &mut std::process::Child) {
     // Give Shellsaver's signal trap time to restore its alternate screen.
     unsafe {
@@ -73,6 +72,7 @@ fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result
     }
 }
 
+/// Show the idle screen until the user wakes the session. `false` means exit.
 pub fn wait_for_wake(
     config: &Config,
     signals: &Signals,

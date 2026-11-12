@@ -11,11 +11,11 @@ use std::{
 };
 use tempfile::TempDir;
 
-pub(super) const SHUTDOWN_INPUT: &[u8] = b"\x03";
-pub(super) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
-pub(super) const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
-pub(super) const QUIESCENCE: Duration = Duration::from_secs(10);
-pub(super) const MAX_DATAGRAM: usize = 16 * 1024;
+const SHUTDOWN_INPUT: &[u8] = b"\x03";
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
+const QUIESCENCE: Duration = Duration::from_secs(10);
+const MAX_DATAGRAM: usize = 16 * 1024;
 
 pub struct ClaudeRuntime {
     _socket_directory: TempDir,
@@ -193,7 +193,7 @@ impl AgentRuntime for ClaudeRuntime {
 
 // Claude keeps each conversation under the project directory it started in, so a
 // `/resume` from another worktree reports a path that does not exist.
-pub(super) fn transcript_root() -> Option<std::path::PathBuf> {
+fn transcript_root() -> Option<std::path::PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| {
@@ -201,10 +201,7 @@ pub(super) fn transcript_root() -> Option<std::path::PathBuf> {
         })
 }
 
-pub(super) fn locate_transcript(
-    root: &std::path::Path,
-    session_id: &str,
-) -> Option<std::path::PathBuf> {
+fn locate_transcript(root: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
     let name = format!("{session_id}.jsonl");
     let projects = root.join("projects");
     std::fs::read_dir(projects)

@@ -297,7 +297,7 @@ fn initial_arguments_are_consumed_once_and_never_replayed() {
 }
 
 #[test]
-fn omp_driver_preserves_initial_argv_and_executes_non_tty_without_terminal_setup() {
+fn omp_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
     let args = ["--model", "opus", "initial prompt"]
         .map(std::ffi::OsString::from)
         .to_vec();

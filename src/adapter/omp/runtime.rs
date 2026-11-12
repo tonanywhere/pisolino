@@ -22,19 +22,19 @@ use std::{
 };
 use tempfile::TempDir;
 
-pub(super) const CONTROL_QUEUE_LIMIT: usize = 128 * 1024;
-pub(super) const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
-pub(super) const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONTROL_QUEUE_LIMIT: usize = 128 * 1024;
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum ShutdownPhase {
+enum ShutdownPhase {
     Preparing,
     Ready,
     Committing,
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PendingShutdown {
+struct PendingShutdown {
     request_id: String,
     session_id: String,
     session_file: Option<String>,
@@ -46,7 +46,7 @@ pub(super) struct PendingShutdown {
 }
 
 #[derive(Debug)]
-pub(super) struct OutboundRecord {
+struct OutboundRecord {
     bytes: Vec<u8>,
     offset: usize,
     record_type: &'static str,

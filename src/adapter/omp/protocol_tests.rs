@@ -1,5 +1,6 @@
 use super::*;
 use crate::adapter::omp::tests::{snapshot, wire_snapshot};
+
 #[test]
 fn decoder_accepts_partial_and_multiple_lines_but_bounds_each_record() {
     let first = wire_snapshot(&snapshot(

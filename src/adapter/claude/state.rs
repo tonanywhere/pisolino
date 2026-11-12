@@ -10,15 +10,15 @@ pub(super) struct Identity {
 }
 
 pub(crate) struct ClaudeState {
-    pub(super) expected_auth: String,
-    pub(super) launch_cwd: PathBuf,
+    expected_auth: String,
+    launch_cwd: PathBuf,
     pub(super) identity: Option<Identity>,
     pub(super) turn_active: bool,
     pub(super) completed_turn: bool,
     pub(super) background_blocked: bool,
     pub(super) ended: bool,
-    pub(super) last_prompt_id: Option<String>,
-    pub(super) target: Option<ResumeTarget>,
+    last_prompt_id: Option<String>,
+    target: Option<ResumeTarget>,
 }
 
 impl ClaudeState {

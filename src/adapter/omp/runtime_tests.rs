@@ -8,6 +8,7 @@ use crate::adapter::{
 };
 use serde_json::Value;
 use std::{ffi::OsString, io::Write, os::unix::ffi::OsStringExt, time::Instant};
+
 #[test]
 fn initial_arguments_are_exact_bytes_and_resume_drops_one_shot_input() {
     let original = vec![
@@ -660,8 +661,10 @@ fn accepted_shutdown_can_be_revoked_by_matching_rejection() {
         "seq": 1,
         "auth": "secret",
     });
-    peer.write_all(format!("{accepted}\n{rejected}\n").as_bytes())
-        .unwrap();
+    peer.write_all(format!("{accepted}\n").as_bytes()).unwrap();
+    runtime.pump(&[]).unwrap();
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Accepted);
+    peer.write_all(format!("{rejected}\n").as_bytes()).unwrap();
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
     assert!(!runtime.disconnected());

@@ -366,6 +366,31 @@ fn interrupt_exit_accepts_both_interrupt_shapes() {
 }
 
 #[test]
+fn shutdown_poll_sends_input_then_repeats_after_the_interval() {
+    let endpoint = Endpoint::new().unwrap();
+    let mut runtime =
+        CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
+    let input = runtime.adapter.shutdown_input();
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), None);
+    assert!(runtime.request_shutdown().unwrap());
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), Some(input));
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), None);
+    runtime.next_shutdown = Instant::now() - Duration::from_millis(1);
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), Some(input));
+}
+
+#[test]
+fn shutdown_poll_fails_after_the_timeout() {
+    let endpoint = Endpoint::new().unwrap();
+    let mut runtime =
+        CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
+    assert!(runtime.request_shutdown().unwrap());
+    runtime.shutdown_started = Some(Instant::now() - SHUTDOWN_TIMEOUT - Duration::from_secs(1));
+    let error = runtime.shutdown_poll(true).unwrap_err();
+    assert!(error.to_string().contains("did not exit normally"));
+}
+
+#[test]
 fn accepts_one_connection_per_pump() {
     let directory = tempdir().unwrap();
     let upstream_path = directory.path().join("upstream.sock");

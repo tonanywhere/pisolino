@@ -1,5 +1,6 @@
 use super::*;
 use crate::adapter::omp::tests::snapshot;
+
 #[test]
 fn omp_state_requires_saved_history_before_idle() {
     let mut state = OmpState::new("secret".into());

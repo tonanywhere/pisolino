@@ -4,7 +4,7 @@ use std::{
     io::Read,
 };
 
-pub(super) const MANAGEMENT_COMMANDS: &[&str] = &[
+const MANAGEMENT_COMMANDS: &[&str] = &[
     "acp",
     "auth",
     "auth-broker",
@@ -65,7 +65,7 @@ pub(super) const MANAGEMENT_COMMANDS: &[&str] = &[
     "web-search",
 ];
 
-pub(super) const STRING_OPTIONS: &[&str] = &[
+const STRING_OPTIONS: &[&str] = &[
     "--cwd",
     "--config",
     "--add-dir",
@@ -103,9 +103,9 @@ pub(super) const STRING_OPTIONS: &[&str] = &[
     "--alias",
 ];
 
-pub(super) const OPTIONAL_OPTIONS: &[&str] = &["--resume", "-r", "--restore", "--session"];
+const OPTIONAL_OPTIONS: &[&str] = &["--resume", "-r", "--restore", "--session"];
 
-pub(super) const VALUELESS_OPTIONS: &[&str] = &[
+const VALUELESS_OPTIONS: &[&str] = &[
     "--help",
     "-h",
     "--version",
@@ -137,7 +137,7 @@ pub(super) const VALUELESS_OPTIONS: &[&str] = &[
     "--yolo",
 ];
 
-pub(super) const ONE_SHOT_OPTIONS: &[&str] = &[
+const ONE_SHOT_OPTIONS: &[&str] = &[
     "--resume",
     "-r",
     "--restore",
@@ -150,7 +150,7 @@ pub(super) const ONE_SHOT_OPTIONS: &[&str] = &[
     "--goal",
 ];
 
-pub(super) fn long_option_name(value: &str) -> &str {
+fn long_option_name(value: &str) -> &str {
     if value.starts_with("--") {
         value.split_once('=').map_or(value, |(name, _)| name)
     } else {
@@ -158,22 +158,22 @@ pub(super) fn long_option_name(value: &str) -> &str {
     }
 }
 
-pub(super) fn inline_value(value: &str) -> Option<&str> {
+fn inline_value(value: &str) -> Option<&str> {
     value
         .starts_with("--")
         .then(|| value.split_once('=').map(|(_, value)| value))
         .flatten()
 }
 
-pub(super) fn is_option(value: &OsString) -> bool {
+fn is_option(value: &OsString) -> bool {
     value.to_str().is_some_and(|value| value.starts_with('-'))
 }
 
-pub(super) fn in_table(table: &[&str], value: &str) -> bool {
+fn in_table(table: &[&str], value: &str) -> bool {
     table.contains(&value)
 }
 
-pub(super) fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
+fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
     if raw.starts_with("--") && raw.contains('=') {
         return false;
     }
@@ -196,7 +196,7 @@ pub(super) fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> 
 
 // The supervisor cannot execute user extensions to obtain their flag metadata.
 // Unless discovery is disabled, separate-token built-ins remain shadowable.
-pub(super) fn may_load_extensions(args: &[OsString]) -> bool {
+fn may_load_extensions(args: &[OsString]) -> bool {
     let mut index = 0;
     let mut explicit = false;
     let mut discovery_disabled = false;
@@ -227,7 +227,7 @@ pub(super) fn may_load_extensions(args: &[OsString]) -> bool {
     explicit || !discovery_disabled
 }
 
-pub(super) fn known_value_shadowed(
+fn known_value_shadowed(
     name: &str,
     raw: &str,
     next: Option<&OsString>,
@@ -243,7 +243,7 @@ pub(super) fn known_value_shadowed(
     in_table(VALUELESS_OPTIONS, name) && next.is_some_and(|value| !is_option(value))
 }
 
-pub(super) fn separate_unknown_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
+fn separate_unknown_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
     name.starts_with("--")
         && !raw.contains('=')
         && !in_table(STRING_OPTIONS, name)
@@ -252,18 +252,18 @@ pub(super) fn separate_unknown_value(name: &str, raw: &str, next: Option<&OsStri
         && next.is_some_and(|value| !is_option(value))
 }
 
-pub(super) fn direct_option(name: &str) -> bool {
+fn direct_option(name: &str) -> bool {
     matches!(
         name,
         "--print" | "-p" | "--mode" | "--export" | "--alias" | "--help" | "-h" | "--version" | "-v"
     )
 }
 
-pub(super) fn management_command(value: &str) -> bool {
+fn management_command(value: &str) -> bool {
     in_table(MANAGEMENT_COMMANDS, value)
 }
 
-pub(super) fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
+fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
     if !stdin_is_tty {
         return true;
     }
@@ -302,7 +302,7 @@ pub(super) fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
     false
 }
 
-pub(super) fn extension_value_valid(raw: &str, next: Option<&OsString>) -> bool {
+fn extension_value_valid(raw: &str, next: Option<&OsString>) -> bool {
     inline_value(raw).is_some_and(|value| !value.is_empty() && !value.starts_with('-'))
         || (inline_value(raw).is_none() && next.is_some_and(|value| !is_option(value)))
 }
@@ -313,7 +313,7 @@ pub(super) struct Launch {
     pub(super) persistent: Vec<OsString>,
     pub(super) passthrough: bool,
     pub(super) replayable: bool,
-    pub(super) trusted_extension: bool,
+    trusted_extension: bool,
 }
 
 impl Launch {

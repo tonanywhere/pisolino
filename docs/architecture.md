@@ -19,6 +19,12 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
 the same under `src/adapter/claude/`: `relay.rs` (hook relay and settings),
 `state.rs`, `runtime.rs`, and `launch.rs`.
 
+Codex's driver (`codex.rs`) keeps its WebSocket-proxying runtime in
+`src/adapter/codex_runtime.rs` and its JSON-RPC decoding in
+`src/adapter/codex/protocol.rs`. An `AgentSpec` may set `helper` to register a
+hidden subcommand that the binary runs instead of supervising (Claude's hook
+relay).
+
 ## Steps
 
 1. Read `src/adapter/mod.rs` and one existing adapter end to end.

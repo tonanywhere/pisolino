@@ -2,7 +2,7 @@ use crate::Result;
 use std::{ffi::OsString, io::Read};
 
 // One separate-token value, replayed.
-pub(super) const STRING_OPTIONS: &[&str] = &[
+const STRING_OPTIONS: &[&str] = &[
     "--agent",
     "--agents",
     "--append-system-prompt",
@@ -26,7 +26,7 @@ pub(super) const STRING_OPTIONS: &[&str] = &[
 ];
 
 // Every following non-dash token belongs to the option, replayed.
-pub(super) const VARIADIC_OPTIONS: &[&str] = &[
+const VARIADIC_OPTIONS: &[&str] = &[
     "--add-dir",
     "--allowedTools",
     "--allowed-tools",
@@ -41,7 +41,7 @@ pub(super) const VARIADIC_OPTIONS: &[&str] = &[
 ];
 
 // No value, replayed.
-pub(super) const VALUELESS_OPTIONS: &[&str] = &[
+const VALUELESS_OPTIONS: &[&str] = &[
     "--allow-dangerously-skip-permissions",
     "--dangerously-skip-permissions",
     "--ax-screen-reader",
@@ -59,10 +59,10 @@ pub(super) const VALUELESS_OPTIONS: &[&str] = &[
 ];
 
 // A following token is a value only when it is non-empty and not dash-led.
-pub(super) const OPTIONAL_OPTIONS: &[&str] = &["--debug", "-d"];
+const OPTIONAL_OPTIONS: &[&str] = &["--debug", "-d"];
 
 // Session selection is never replayed.
-pub(super) const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
+const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
     "--resume",
     "-r",
     "--session-id",
@@ -71,10 +71,10 @@ pub(super) const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
     "-n",
 ];
 
-pub(super) const ONE_SHOT_FLAGS: &[&str] = &["--continue", "-c", "--fork-session"];
+const ONE_SHOT_FLAGS: &[&str] = &["--continue", "-c", "--fork-session"];
 
 // The session cwd or connection cannot be reproduced, so hibernation is disabled.
-pub(super) const NON_REPLAYABLE: &[&str] = &[
+const NON_REPLAYABLE: &[&str] = &[
     "--worktree",
     "-w",
     "--environment",
@@ -84,7 +84,7 @@ pub(super) const NON_REPLAYABLE: &[&str] = &[
     "--dangerously-load-development-channels",
 ];
 
-pub(super) const DIRECT_OPTIONS: &[&str] = &[
+const DIRECT_OPTIONS: &[&str] = &[
     "-p",
     "--print",
     "-h",
@@ -102,7 +102,7 @@ pub(super) const DIRECT_OPTIONS: &[&str] = &[
     "--exec",
 ];
 
-pub(super) const SUBCOMMANDS: &[&str] = &[
+const SUBCOMMANDS: &[&str] = &[
     "agents",
     "attach",
     "auth",
@@ -130,7 +130,7 @@ pub(super) const SUBCOMMANDS: &[&str] = &[
     "help",
 ];
 
-pub(super) fn long_option_name(value: &str) -> &str {
+fn long_option_name(value: &str) -> &str {
     if value.starts_with("--") {
         value.split_once('=').map_or(value, |(name, _)| name)
     } else {
@@ -138,26 +138,26 @@ pub(super) fn long_option_name(value: &str) -> &str {
     }
 }
 
-pub(super) fn inline_value(value: &str) -> Option<&str> {
+fn inline_value(value: &str) -> Option<&str> {
     value
         .starts_with("--")
         .then(|| value.split_once('=').map(|(_, value)| value))
         .flatten()
 }
 
-pub(super) fn is_option(value: &OsString) -> bool {
+fn is_option(value: &OsString) -> bool {
     value.to_str().is_some_and(|value| value.starts_with('-'))
 }
 
-pub(super) fn in_table(table: &[&str], value: &str) -> bool {
+fn in_table(table: &[&str], value: &str) -> bool {
     table.contains(&value)
 }
 
-pub(super) fn optional_value(next: Option<&OsString>) -> bool {
+fn optional_value(next: Option<&OsString>) -> bool {
     next.is_some_and(|value| !is_option(value) && !value.is_empty())
 }
 
-pub(super) fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
+fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
     if inline_value(raw).is_some() {
         return false;
     }
@@ -180,7 +180,7 @@ pub(super) fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> 
     false
 }
 
-pub(super) fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
+fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
     if !stdin_is_tty {
         return true;
     }
