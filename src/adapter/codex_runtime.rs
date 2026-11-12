@@ -1,4 +1,4 @@
-use super::{codex::Codex, AgentRuntime, AgentState, PollFd, ResumeTarget, ShutdownStatus};
+use super::{codex::Codex, AgentRuntime, AgentState, PollFd, ShutdownStatus};
 use crate::{
     transport::{bridge, Endpoint, Proxy},
     Result,
@@ -50,6 +50,11 @@ struct Handshake {
 }
 
 impl CodexRuntime {
+    #[cfg(test)]
+    fn resume_target(&self) -> Option<&super::ResumeTarget> {
+        self.adapter.resume_target()
+    }
+
     pub fn new(
         endpoint: Endpoint,
         upstream: PathBuf,
@@ -280,10 +285,6 @@ impl AgentRuntime for CodexRuntime {
 
     fn state(&self) -> AgentState {
         self.adapter.state()
-    }
-
-    fn resume_target(&self) -> Option<&ResumeTarget> {
-        self.adapter.resume_target()
     }
 
     fn resume_identity(&self) -> Option<&str> {

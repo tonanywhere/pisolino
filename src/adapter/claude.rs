@@ -1,5 +1,5 @@
 use super::{
-    AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
+    Agent, AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
     ShutdownStatus,
 };
 use crate::Result;
@@ -26,8 +26,21 @@ const MAX_DATAGRAM: usize = 16 * 1024;
 const NAME: &str = "claude";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
-    build: |args, stdin_is_tty| Ok(Box::new(Driver::new(args, stdin_is_tty)?)),
+    build: agent,
 };
+
+pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
+    let driver = Driver::new(args, stdin_is_tty)?;
+    Ok(if driver.launch.passthrough {
+        Agent::Passthrough {
+            program: NAME,
+            args: args.to_vec(),
+            exec: true,
+        }
+    } else {
+        Agent::Supervised(Box::new(driver))
+    })
+}
 
 // Only a turn boundary is needed, so per-tool and compaction events stay out.
 const HOOK_EVENTS: &[&str] = &[
@@ -359,10 +372,6 @@ impl AgentRuntime for ClaudeRuntime {
 
     fn state(&self) -> AgentState {
         self.state.state()
-    }
-
-    fn resume_target(&self) -> Option<&ResumeTarget> {
-        self.state.resume_target()
     }
 
     fn resume_identity(&self) -> Option<&str> {
@@ -871,7 +880,6 @@ fn settings_json(command: &str) -> Result<String> {
 
 pub struct Driver {
     launch: Launch,
-    raw: Vec<OsString>,
     cwd: PathBuf,
     relay_command: String,
 }
@@ -889,7 +897,6 @@ impl Driver {
         }
         Ok(Self {
             launch,
-            raw: args.to_vec(),
             cwd: std::env::current_dir()?,
             relay_command,
         })
@@ -953,18 +960,6 @@ impl AgentDriver for Driver {
             env,
             runtime: Box::new(runtime),
         })
-    }
-
-    fn prepare(&mut self, _args: &[OsString]) -> Result<()> {
-        Ok(())
-    }
-
-    fn passthrough_args(&self) -> Option<&[OsString]> {
-        self.launch.passthrough.then_some(self.raw.as_slice())
-    }
-
-    fn passthrough_exec(&self) -> bool {
-        self.launch.passthrough
     }
 }
 

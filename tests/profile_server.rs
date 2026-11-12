@@ -133,7 +133,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     // A flat profile owns one server carrying its scalars, reused unchanged.
     let flat = launch("deepseek");
     let mut driver = Driver::new(&flat).unwrap();
-    driver.prepare(&flat).unwrap();
+    driver.launch(&flat).unwrap();
     let (socket, overrides) = recorded(&paths);
     assert_eq!(
         overrides,
@@ -148,7 +148,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         "the profile's top-level scalars must reach the owned server"
     );
     assert!(socket.exists(), "the owned server did not bind its socket");
-    driver.prepare(&flat).unwrap();
+    driver.launch(&flat).unwrap();
     assert_eq!(
         fs::read_to_string(&paths.spawns).unwrap().lines().count(),
         1,
@@ -162,7 +162,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         "model_provider = \"deepseek\"\nmodel = \"deepseek-v2\"\n",
     )
     .unwrap();
-    driver.prepare(&flat).unwrap();
+    driver.launch(&flat).unwrap();
     let (edited_socket, edited) = recorded(&paths);
     assert_eq!(
         edited,
@@ -198,7 +198,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         ),
     )
     .unwrap();
-    driver.prepare(&flat).unwrap();
+    driver.launch(&flat).unwrap();
     wait_gone(second_pid);
     assert!(
         !edited_socket.parent().expect("socket parent").exists(),
@@ -229,7 +229,7 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     std::env::set_var("FAKE_APP_SERVER_GRANDCHILD_PID", &grandchild_pid);
     let stubborn = launch("stubborn");
     let mut driver = Driver::new(&stubborn).unwrap();
-    driver.prepare(&stubborn).unwrap();
+    driver.launch(&stubborn).unwrap();
     let server_pid = owned_pid(&paths);
     let child_pid: u32 = fs::read_to_string(&grandchild_pid)
         .unwrap()

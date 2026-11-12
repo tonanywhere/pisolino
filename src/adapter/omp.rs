@@ -1,5 +1,5 @@
 use super::{
-    AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
+    Agent, AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
     ShutdownStatus,
 };
 use crate::{terminal, Result};
@@ -23,8 +23,21 @@ const OMP_PROTOCOL_VERSION: u64 = 1;
 const NAME: &str = "omp";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
-    build: |args, stdin_is_tty| Ok(Box::new(Driver::new(args, stdin_is_tty)?)),
+    build: agent,
 };
+
+pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
+    let driver = Driver::new(args, stdin_is_tty)?;
+    Ok(if driver.launch.passthrough {
+        Agent::Passthrough {
+            program: NAME,
+            args: args.to_vec(),
+            exec: true,
+        }
+    } else {
+        Agent::Supervised(Box::new(driver))
+    })
+}
 
 #[derive(Debug)]
 pub(crate) struct OmpRecord {
@@ -358,6 +371,11 @@ pub struct OmpRuntime {
 }
 
 impl OmpRuntime {
+    #[cfg(test)]
+    fn resume_target(&self) -> Option<&ResumeTarget> {
+        self.state.resume_target()
+    }
+
     fn new(
         socket_directory: TempDir,
         listener: UnixListener,
@@ -866,10 +884,6 @@ impl AgentRuntime for OmpRuntime {
         self.state.state()
     }
 
-    fn resume_target(&self) -> Option<&ResumeTarget> {
-        self.state.resume_target()
-    }
-
     fn resume_identity(&self) -> Option<&str> {
         self.state.resume_identity()
     }
@@ -1352,14 +1366,12 @@ impl Launch {
 
 pub struct Driver {
     launch: Launch,
-    raw: Vec<OsString>,
 }
 
 impl Driver {
     pub fn new(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
         Ok(Self {
             launch: Launch::parse(args, stdin_is_tty)?,
-            raw: args.to_vec(),
         })
     }
 }
@@ -1433,18 +1445,6 @@ impl AgentDriver for Driver {
             env,
             runtime: Box::new(runtime),
         })
-    }
-
-    fn prepare(&mut self, _args: &[OsString]) -> Result<()> {
-        Ok(())
-    }
-
-    fn passthrough_args(&self) -> Option<&[OsString]> {
-        self.launch.passthrough.then_some(self.raw.as_slice())
-    }
-
-    fn passthrough_exec(&self) -> bool {
-        self.launch.passthrough
     }
 }
 

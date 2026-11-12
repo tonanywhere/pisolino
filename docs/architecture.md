@@ -3,7 +3,8 @@
 Terminal handling, idle timing, Shellsaver, and wake behavior are shared. Agent
 differences live in `src/adapter/mod.rs` behind two traits:
 
-- `AgentDriver` — launch, passthrough, and service behavior.
+- `AgentDriver` — `program`, `label`, `initial_args`, `launch` (all
+  launch-time preparation), and `final_exit_hint`.
 - `AgentRuntime` — one implementation per agent for state observation, session
   selection, shutdown, and the exact resume arguments. The shutdown contract is
   `request_shutdown`, `shutdown_status`, `shutdown_poll`, and `cancel_shutdown`:
@@ -21,7 +22,9 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
 3. Implement `AgentRuntime` for state observation, session selection, the
    shutdown contract (including the input that triggers exit), and the exact
    resume arguments.
-4. Register the driver in `driver()`, next to the existing entries.
+4. Add an `AgentSpec` to `AGENTS` in `src/adapter/mod.rs`. Its `build` returns
+   `Agent::Passthrough` for invocations to leave untouched, else
+   `Agent::Supervised` with the driver.
 5. Add a transport implementation if the agent uses a different event
    transport; see `src/transport.rs`.
 

@@ -45,26 +45,31 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
 
 pub fn run(mut config: Config) -> Result<()> {
     let agent_args = std::mem::take(&mut config.args);
-    let mut driver = adapter::driver(&config.agent, &agent_args)?;
-    drop(agent_args);
-    if let Some(args) = driver.passthrough_args() {
-        let mut command = std::process::Command::new(driver.program());
-        command.args(args);
-        if driver.passthrough_exec() {
-            return Err(command.exec().into());
+    let mut driver = match adapter::agent(&config.agent, &agent_args)? {
+        adapter::Agent::Passthrough {
+            program,
+            args,
+            exec,
+        } => {
+            let mut command = std::process::Command::new(program);
+            command.args(args);
+            if exec {
+                return Err(command.exec().into());
+            }
+            let status = command
+                .status()
+                .map_err(|error| format!("could not run {program}: {error}"))?;
+            std::process::exit(status.code().unwrap_or(1));
         }
-        let status = command
-            .status()
-            .map_err(|error| format!("could not run {}: {error}", driver.program()))?;
-        std::process::exit(status.code().unwrap_or(1));
-    }
+        adapter::Agent::Supervised(driver) => driver,
+    };
+    drop(agent_args);
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     let mut args = driver.initial_args();
     let mut target_hint: Option<Vec<OsString>> = None;
     loop {
         let startup = (|| -> Result<_> {
-            driver.prepare(&args)?;
             let launch = driver.launch(&args)?;
             let client = Client::spawn(
                 driver.program(),

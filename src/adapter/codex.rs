@@ -1,7 +1,8 @@
 mod protocol;
 
 use super::{
-    codex_runtime::CodexRuntime, AgentDriver, AgentSpec, AgentState, ManagedLaunch, ResumeTarget,
+    codex_runtime::CodexRuntime, Agent, AgentDriver, AgentSpec, AgentState, ManagedLaunch,
+    ResumeTarget,
 };
 use crate::{transport::Endpoint, Result};
 use serde_json::Value;
@@ -14,8 +15,21 @@ use std::{
 const NAME: &str = "codex";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
-    build: |args, _stdin_is_tty| Ok(Box::new(Driver::new(args)?)),
+    build: agent,
 };
+
+pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
+    let driver = Driver::new(args)?;
+    Ok(if driver.launch.passthrough {
+        Agent::Passthrough {
+            program: NAME,
+            args: args.to_vec(),
+            exec: false,
+        }
+    } else {
+        Agent::Supervised(Box::new(driver))
+    })
+}
 
 const NON_INTERACTIVE: &[&str] = &[
     "exec",
@@ -454,6 +468,14 @@ impl AgentDriver for Driver {
         )
     }
     fn launch(&mut self, args: &[OsString]) -> Result<ManagedLaunch> {
+        let launch = Launch::parse(args)?;
+        self.upstream = self.upstream_for(&launch)?;
+        let configuration = check_configuration(&self.upstream, &launch.cwd)?;
+        self.permissions = configuration.default_permissions;
+        self.workspace_count = configuration.workspace_root_count;
+        if self.launch.explicit_permissions() {
+            self.permissions = None;
+        }
         let endpoint = Endpoint::new()?;
         let mut connected = args.to_vec();
         let remote = [
@@ -477,22 +499,6 @@ impl AgentDriver for Driver {
             env: Vec::new(),
             runtime: Box::new(runtime),
         })
-    }
-    fn prepare(&mut self, args: &[OsString]) -> Result<()> {
-        let launch = Launch::parse(args)?;
-        self.upstream = self.upstream_for(&launch)?;
-        let configuration = check_configuration(&self.upstream, &launch.cwd)?;
-        self.permissions = configuration.default_permissions;
-        self.workspace_count = configuration.workspace_root_count;
-        if self.launch.explicit_permissions() {
-            self.permissions = None;
-        }
-        Ok(())
-    }
-    fn passthrough_args(&self) -> Option<&[OsString]> {
-        self.launch
-            .passthrough
-            .then_some(self.launch.raw.as_slice())
     }
 }
 

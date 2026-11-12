@@ -47,7 +47,6 @@ pub trait AgentRuntime {
     fn fds(&self) -> &[PollFd];
     fn pump(&mut self, revents: &[i16]) -> crate::Result<()>;
     fn state(&self) -> AgentState;
-    fn resume_target(&self) -> Option<&ResumeTarget>;
     fn resume_identity(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn diagnostics(&self) -> String;
@@ -75,25 +74,28 @@ pub trait AgentDriver {
     fn label(&self) -> &'static str;
     fn initial_args(&mut self) -> Vec<OsString>;
     fn launch(&mut self, args: &[OsString]) -> crate::Result<ManagedLaunch>;
-    fn prepare(&mut self, args: &[OsString]) -> crate::Result<()>;
     fn final_exit_hint(&self, args: &[OsString]) -> String;
-    fn passthrough_args(&self) -> Option<&[OsString]> {
-        None
-    }
-    fn passthrough_exec(&self) -> bool {
-        false
-    }
+}
+
+/// What to run for an agent invocation.
+pub enum Agent {
+    /// Run the real program unchanged; `exec` replaces the supervisor process.
+    Passthrough {
+        program: &'static str,
+        args: Vec<OsString>,
+        exec: bool,
+    },
+    Supervised(Box<dyn AgentDriver>),
 }
 
 pub struct AgentSpec {
     pub name: &'static str,
-    #[allow(clippy::type_complexity)]
-    pub build: fn(&[OsString], bool) -> crate::Result<Box<dyn AgentDriver>>,
+    pub build: fn(&[OsString], bool) -> crate::Result<Agent>,
 }
 
 const AGENTS: &[AgentSpec] = &[codex::SPEC, claude::SPEC, omp::SPEC];
 
-pub fn driver(name: &str, args: &[OsString]) -> crate::Result<Box<dyn AgentDriver>> {
+pub fn agent(name: &str, args: &[OsString]) -> crate::Result<Agent> {
     let stdin_is_tty = unsafe { libc::isatty(0) == 1 };
     let spec = AGENTS
         .iter()

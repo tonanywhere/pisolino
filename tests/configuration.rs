@@ -1,6 +1,6 @@
 use pisolino::{
     adapter,
-    adapter::{codex::Launch, omp::Driver as OmpDriver, AgentDriver},
+    adapter::{codex::Launch, omp, Agent},
     config::Config,
 };
 
@@ -181,7 +181,11 @@ fn inline_images_are_not_replayed_and_inline_remote_is_replaced() {
 
 #[test]
 fn hypervisor_arguments_precede_the_option_terminator() {
-    let mut driver = adapter::driver("codex", &["--".into(), "initial prompt".into()]).unwrap();
+    let Agent::Supervised(mut driver) =
+        adapter::agent("codex", &["--".into(), "initial prompt".into()]).unwrap()
+    else {
+        panic!("codex must be supervised");
+    };
     let initial = driver.initial_args();
     let launch = driver.launch(&initial).unwrap();
     let terminator = launch.args.iter().position(|arg| arg == "--").unwrap();
@@ -274,7 +278,7 @@ fn bare_resume_picker_is_supervised_and_reparsable_for_preparation() {
 
 #[test]
 fn unknown_agents_and_invalid_scenes_produce_clear_errors() {
-    assert!(adapter::driver("other", &[]).is_err());
+    assert!(adapter::agent("other", &[]).is_err());
     let args = ["--scene", "unknown", "--", "codex"]
         .map(Into::into)
         .to_vec();
@@ -283,7 +287,11 @@ fn unknown_agents_and_invalid_scenes_produce_clear_errors() {
 
 #[test]
 fn initial_arguments_are_consumed_once_and_never_replayed() {
-    let mut driver = adapter::driver("codex", &["initial prompt".into()]).unwrap();
+    let Agent::Supervised(mut driver) =
+        adapter::agent("codex", &["initial prompt".into()]).unwrap()
+    else {
+        panic!("codex must be supervised");
+    };
     assert!(driver.initial_args().contains(&"initial prompt".into()));
     assert!(driver.initial_args().is_empty());
 }
@@ -293,8 +301,8 @@ fn omp_driver_preserves_initial_argv_and_executes_non_tty_without_terminal_setup
     let args = ["--model", "opus", "initial prompt"]
         .map(std::ffi::OsString::from)
         .to_vec();
-    let mut driver = OmpDriver::new(&args, false).unwrap();
-    assert_eq!(driver.initial_args(), args);
-    assert_eq!(driver.passthrough_args(), Some(args.as_slice()));
-    assert!(driver.passthrough_exec());
+    assert!(matches!(
+        omp::agent(&args, false).unwrap(),
+        Agent::Passthrough { args: a, exec: true, .. } if a == args
+    ));
 }
