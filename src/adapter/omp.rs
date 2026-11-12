@@ -1,6 +1,6 @@
 use super::{
     AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
-    ShutdownAction,
+    ShutdownStatus,
 };
 use crate::{terminal, Result};
 use serde_json::Value;
@@ -350,7 +350,8 @@ pub struct OmpRuntime {
     accepted_request: Option<PendingShutdown>,
     accepted: bool,
     accepted_at: Option<Instant>,
-    revoked: bool,
+    /// The connection failed after the client accepted shutdown; it is still exiting.
+    accepted_lost: bool,
     lost: bool,
     lost_at: Option<Instant>,
     next_request_id: u64,
@@ -382,7 +383,7 @@ impl OmpRuntime {
             accepted_request: None,
             accepted: false,
             accepted_at: None,
-            revoked: false,
+            accepted_lost: false,
             lost: false,
             lost_at: None,
             next_request_id: 0,
@@ -480,9 +481,9 @@ impl OmpRuntime {
         self.outbound.clear();
         self.pending = None;
         self.accepted_request = None;
+        self.accepted_lost |= self.accepted;
         self.accepted = false;
         self.accepted_at = None;
-        self.revoked = false;
         self.lost = true;
         self.lost_at = Some(Instant::now());
         self.refresh_fds();
@@ -648,7 +649,6 @@ impl OmpRuntime {
                     self.accepted_request = None;
                     self.accepted = false;
                     self.accepted_at = None;
-                    self.revoked = true;
                 }
             }
             Some("accepted") => {
@@ -688,7 +688,27 @@ impl OmpRuntime {
         self.accepted_request = None;
         self.accepted = false;
         self.accepted_at = None;
-        self.revoked = false;
+        self.accepted_lost = false;
+    }
+
+    fn commit_shutdown(&mut self) {
+        let Some(pending) = self.pending.as_ref().cloned() else {
+            return;
+        };
+        if pending.phase != ShutdownPhase::Ready
+            || !self.state.shutdown_eligible()
+            || self.state.resume_identity() != Some(pending.identity.as_str())
+        {
+            self.cancel_shutdown_inner();
+            return;
+        }
+        if !self.queue("commit_shutdown", &pending) {
+            self.fail_closed();
+            return;
+        }
+        if let Some(current) = self.pending.as_mut() {
+            current.phase = ShutdownPhase::Committing;
+        }
     }
 }
 
@@ -755,15 +775,9 @@ impl AgentRuntime for OmpRuntime {
         Ok(())
     }
 
-    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
-        if self.pending.is_some() || self.accepted {
-            return Ok(ShutdownAction::WaitForChild);
-        }
-        if !self.replayable {
-            return Ok(ShutdownAction::Noop);
-        }
-        if !self.state.shutdown_eligible() {
-            return Ok(ShutdownAction::Noop);
+    fn request_shutdown(&mut self) -> Result<bool> {
+        if !self.replayable || !self.state.shutdown_eligible() {
+            return Ok(false);
         }
         let target = self
             .state
@@ -796,55 +810,29 @@ impl AgentRuntime for OmpRuntime {
         };
         if !self.queue("prepare_shutdown", &pending) {
             self.fail_closed();
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         }
         self.pending = Some(pending);
-        Ok(ShutdownAction::Prepare)
+        Ok(true)
     }
 
-    fn cancel_shutdown(&mut self) -> Result<()> {
+    fn shutdown_status(&self) -> ShutdownStatus {
+        if self.accepted {
+            ShutdownStatus::Accepted
+        } else if self.accepted_lost {
+            ShutdownStatus::Requested
+        } else if self.pending.is_some() {
+            ShutdownStatus::Preparing
+        } else {
+            ShutdownStatus::Inactive
+        }
+    }
+
+    fn cancel_shutdown(&mut self) {
         self.cancel_shutdown_inner();
-        Ok(())
     }
 
-    fn shutdown_ready(&self) -> bool {
-        self.pending
-            .as_ref()
-            .is_some_and(|pending| pending.phase == ShutdownPhase::Ready)
-    }
-
-    fn commit_shutdown(&mut self) -> bool {
-        let Some(pending) = self.pending.as_ref().cloned() else {
-            return false;
-        };
-        if pending.phase != ShutdownPhase::Ready
-            || !self.state.shutdown_eligible()
-            || self.state.resume_identity() != Some(pending.identity.as_str())
-        {
-            self.cancel_shutdown_inner();
-            return false;
-        }
-        if !self.queue("commit_shutdown", &pending) {
-            self.fail_closed();
-            return false;
-        }
-        if let Some(current) = self.pending.as_mut() {
-            current.phase = ShutdownPhase::Committing;
-        }
-        true
-    }
-
-    fn shutdown_accepted(&self) -> bool {
-        self.accepted
-    }
-
-    fn shutdown_revoked(&mut self) -> bool {
-        let revoked = self.revoked;
-        self.revoked = false;
-        revoked
-    }
-
-    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_poll(&mut self, quiescent: bool) -> Result<Option<&'static [u8]>> {
         if self
             .accepted_at
             .is_some_and(|started| started.elapsed() >= SHUTDOWN_TIMEOUT)
@@ -861,6 +849,15 @@ impl AgentRuntime for OmpRuntime {
         {
             self.cancel_shutdown_inner();
             self.state.disconnect();
+        }
+        if quiescent
+            && self.state.state() == AgentState::Idle
+            && self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.phase == ShutdownPhase::Ready)
+        {
+            self.commit_shutdown();
         }
         Ok(None)
     }
@@ -908,10 +905,6 @@ impl AgentRuntime for OmpRuntime {
     fn disconnect_timed_out(&self) -> bool {
         self.lost_at
             .is_some_and(|at| at.elapsed() >= DISCONNECT_TIMEOUT)
-    }
-
-    fn shutdown_pending(&self) -> bool {
-        self.pending.is_some()
     }
 
     fn fds(&self) -> &[PollFd] {

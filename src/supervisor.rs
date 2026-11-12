@@ -1,8 +1,8 @@
 use crate::{
-    adapter::{self, AgentRuntime, ShutdownAction},
+    adapter::{self, AgentRuntime},
     config::Config,
     debug::DebugTarget,
-    lifecycle::IdleTimer,
+    lifecycle::{Hibernation, IdleTimer},
     terminal::{self, Client, Signals, Terminal},
     Result,
 };
@@ -10,7 +10,6 @@ use std::{
     collections::VecDeque,
     ffi::OsString,
     io::{self, Write},
-    ops::Range,
     os::{fd::AsRawFd, unix::process::CommandExt},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -42,100 +41,6 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
         queue.drain(..n);
     }
     Ok(())
-}
-
-#[derive(Default)]
-struct InputQueue {
-    bytes: VecDeque<u8>,
-    shutdown_ranges: VecDeque<Range<usize>>,
-    /// The hibernate request reached the client, so the client is already
-    /// acting on it and later input cannot revoke the request.
-    shutdown_delivered: bool,
-}
-
-impl InputQueue {
-    fn len(&self) -> usize {
-        self.bytes.len()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.bytes.is_empty()
-    }
-
-    fn shutdown_delivered(&self) -> bool {
-        self.shutdown_delivered
-    }
-
-    fn push_user(&mut self, bytes: &[u8]) {
-        self.bytes.extend(bytes);
-    }
-
-    fn push_shutdown(&mut self, bytes: &[u8]) {
-        let start = self.bytes.len();
-        self.bytes.extend(bytes);
-        if !bytes.is_empty() {
-            self.shutdown_ranges
-                .push_back(start..start.saturating_add(bytes.len()));
-        }
-    }
-
-    fn flush(&mut self, fd: i32) -> Result<()> {
-        let before = self.bytes.len();
-        flush(fd, &mut self.bytes)?;
-        self.consume(before.saturating_sub(self.bytes.len()));
-        Ok(())
-    }
-
-    fn consume(&mut self, count: usize) {
-        if count == 0 {
-            return;
-        }
-        if self
-            .shutdown_ranges
-            .iter()
-            .any(|range| range.end != 0 && range.start < count)
-        {
-            self.shutdown_delivered = true;
-        }
-        for range in &mut self.shutdown_ranges {
-            if range.end == 0 {
-                continue;
-            }
-            if count >= range.end {
-                range.start = 0;
-                range.end = 0;
-            } else if count > range.start {
-                range.start = 0;
-                range.end -= count;
-            } else {
-                range.start -= count;
-                range.end -= count;
-            }
-        }
-        while self
-            .shutdown_ranges
-            .front()
-            .is_some_and(|range| range.end == 0)
-        {
-            self.shutdown_ranges.pop_front();
-        }
-    }
-
-    fn cancel_shutdown(&mut self) {
-        self.shutdown_delivered = false;
-        if self.shutdown_ranges.is_empty() {
-            return;
-        }
-        let ranges = &self.shutdown_ranges;
-        let mut kept = VecDeque::with_capacity(self.bytes.len());
-        for (offset, byte) in self.bytes.drain(..).enumerate() {
-            if !ranges.iter().any(|range| range.contains(&offset)) {
-                kept.push_back(byte);
-            }
-        }
-        self.bytes = kept;
-        self.shutdown_ranges.clear();
-    }
 }
 
 pub fn run(mut config: Config) -> Result<()> {
@@ -254,30 +159,6 @@ fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn apply_runtime_shutdown_state(
-    runtime: &mut dyn AgentRuntime,
-    input: &mut InputQueue,
-    wake_input: &mut Vec<u8>,
-    shutdown_requested: &mut bool,
-    shutdown_pending: &mut bool,
-) {
-    if runtime.shutdown_accepted() {
-        input.cancel_shutdown();
-        wake_input.extend(input.bytes.drain(..));
-        *shutdown_requested = true;
-        *shutdown_pending = false;
-    } else if runtime.shutdown_revoked() {
-        input.cancel_shutdown();
-        let queued = std::mem::take(&mut input.bytes);
-        input.bytes.extend(wake_input.drain(..));
-        input.bytes.extend(queued);
-        *shutdown_requested = false;
-        *shutdown_pending = false;
-    } else {
-        *shutdown_pending = runtime.shutdown_pending();
-    }
-}
-
 fn run_client(
     config: &Config,
     signals: &Signals,
@@ -287,12 +168,9 @@ fn run_client(
 ) -> Result<(bool, Vec<u8>)> {
     let label = driver.label();
     let mut timer = IdleTimer::new(config.timeout);
-    let mut input = InputQueue::default();
-    let mut wake_input = Vec::new();
+    let mut hibernation = Hibernation::default();
     let mut output = VecDeque::new();
     let mut buffer = [0u8; 16384];
-    let mut shutdown_requested = false;
-    let mut shutdown_pending = false;
     let mut user_interrupt: Option<Instant> = None;
     let mut last_diagnostics = String::new();
     let mut debug = DebugTarget::from_env();
@@ -309,13 +187,7 @@ fn run_client(
         }
         if let Some(status) = client.child.try_wait()? {
             runtime.pump(&[])?;
-            apply_runtime_shutdown_state(
-                runtime,
-                &mut input,
-                &mut wake_input,
-                &mut shutdown_requested,
-                &mut shutdown_pending,
-            );
+            hibernation.observe(runtime.shutdown_status());
             let mut drained = false;
             while !drained || !output.is_empty() {
                 if !drained && output.len() < QUEUE_LIMIT {
@@ -332,27 +204,23 @@ fn run_client(
             }
             let recent_interrupt =
                 user_interrupt.is_some_and(|pressed| pressed.elapsed() <= INTERRUPT_EXIT_WINDOW);
+            let hibernate = hibernation.exit_is_hibernation();
             let user_exit =
-                (recent_interrupt || shutdown_requested) && runtime.accepts_interrupt_exit(&status);
-            if shutdown_requested && !status.success() && !user_exit {
+                (recent_interrupt || hibernate) && runtime.accepts_interrupt_exit(&status);
+            if hibernate && !status.success() && !user_exit {
                 return Err(format!("{label} exit failed: {status}").into());
             }
             if !status.success() && !user_exit {
                 return Err(format!("{label} client failed: {status}").into());
             }
-            return Ok((shutdown_requested, wake_input));
+            return Ok((hibernate, hibernation.into_wake_input()));
         }
         if runtime.disconnect_timed_out() {
             return Err(
                 format!("{label} transport disconnected and the client did not exit").into(),
             );
         }
-        if shutdown_requested || shutdown_pending {
-            if let Some(bytes) = runtime.shutdown_tick()? {
-                input.push_shutdown(bytes);
-            }
-        }
-        let mut deadline = if shutdown_requested || shutdown_pending {
+        let mut deadline = if hibernation.active() {
             Some(Instant::now() + Duration::from_millis(20))
         } else {
             timer.deadline()
@@ -364,7 +232,7 @@ fn run_client(
         fds.clear();
         fds.push(descriptor(
             0,
-            if input.len().saturating_add(wake_input.len()) < QUEUE_LIMIT {
+            if hibernation.queued() < QUEUE_LIMIT {
                 libc::POLLIN
             } else {
                 0
@@ -376,7 +244,11 @@ fn run_client(
                 libc::POLLIN
             } else {
                 0
-            } | if !input.is_empty() { libc::POLLOUT } else { 0 },
+            } | if !hibernation.pending().is_empty() {
+                libc::POLLOUT
+            } else {
+                0
+            },
         ));
         fds.push(descriptor(
             1,
@@ -390,13 +262,7 @@ fn run_client(
         runtime_revents.clear();
         runtime_revents.extend(fds[4..].iter().map(|fd| fd.revents));
         runtime.pump(&runtime_revents)?;
-        apply_runtime_shutdown_state(
-            runtime,
-            &mut input,
-            &mut wake_input,
-            &mut shutdown_requested,
-            &mut shutdown_pending,
-        );
+        hibernation.observe(runtime.shutdown_status());
 
         if fds[3].revents != 0 {
             for signal in signals.drain()? {
@@ -410,39 +276,23 @@ fn run_client(
         if fds[0].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
             let room = buffer
                 .len()
-                .min(QUEUE_LIMIT.saturating_sub(input.len().saturating_add(wake_input.len())));
+                .min(QUEUE_LIMIT.saturating_sub(hibernation.queued()));
             if let Some(n) = terminal::read(0, &mut buffer[..room])? {
                 if n == 0 {
                     return Ok((false, Vec::new()));
                 }
-                let accepted = runtime.shutdown_accepted();
+                let accepted = hibernation.accepted();
+                let bytes = &buffer[..n];
                 // Terminal replies to the client's own queries arrive alongside
                 // its shutdown. They cannot revoke a request already delivered.
-                if (shutdown_requested || shutdown_pending)
-                    && !accepted
-                    && !input.shutdown_delivered()
-                {
-                    shutdown_requested = false;
-                    shutdown_pending = false;
-                    input.cancel_shutdown();
-                    runtime.cancel_shutdown()?;
+                if hibernation.user_input(bytes) {
+                    runtime.cancel_shutdown();
                 }
                 timer.input(Instant::now());
-                let bytes = &buffer[..n];
-                let ctrl_c = bytes.contains(&3); // ETX
-                if accepted {
-                    if ctrl_c {
-                        wake_input.extend(bytes);
-                    } else {
-                        input.push_user(bytes);
-                    }
-                } else {
-                    // Only a recent Ctrl-C excuses the interrupt exit code; an
-                    // old one must not mask a later spontaneous failure.
-                    if ctrl_c {
-                        user_interrupt = Some(Instant::now());
-                    }
-                    input.push_user(bytes);
+                // Only a recent Ctrl-C excuses the interrupt exit code; an
+                // old one must not mask a later spontaneous failure.
+                if !accepted && bytes.contains(&3) {
+                    user_interrupt = Some(Instant::now());
                 }
             }
         }
@@ -454,41 +304,31 @@ fn run_client(
                 }
             }
         }
-        if !input.is_empty() {
-            input.flush(client.master.as_raw_fd())?;
+        if !hibernation.pending().is_empty() {
+            let written = terminal::write(client.master.as_raw_fd(), hibernation.pending())?;
+            hibernation.wrote(written);
         }
         if !output.is_empty() {
             flush(1, &mut output)?;
         }
-        // Recheck shared input and readiness after a prepare acknowledgement.
-        if shutdown_pending
-            && runtime.shutdown_ready()
-            && runtime.state() == adapter::AgentState::Idle
-            && input.is_empty()
+        let quiescent = hibernation.pending().is_empty()
             && fds[0].revents == 0
-            && fds[4..].iter().all(|fd| fd.revents == 0)
-        {
-            let _ = runtime.commit_shutdown();
-        }
-        shutdown_pending = runtime.shutdown_pending();
-        if !shutdown_requested
-            && !shutdown_pending
+            && fds[4..].iter().all(|fd| fd.revents == 0);
+        if !hibernation.active()
+            && quiescent
             && runtime.state() == adapter::AgentState::Idle
             && timer.expired(Instant::now())
-            && input.is_empty()
-            && fds[0].revents == 0
-            && fds[4..].iter().all(|fd| fd.revents == 0)
+            && !runtime.request_shutdown()?
         {
-            match runtime.request_shutdown()? {
-                ShutdownAction::Prepare => {}
-                ShutdownAction::SendPty(bytes) => {
-                    shutdown_requested = true;
-                    input.push_shutdown(bytes);
-                }
-                ShutdownAction::WaitForChild => shutdown_requested = true,
-                // Re-arm: an expired deadline would make poll return immediately.
-                ShutdownAction::Noop => timer.input(Instant::now()),
+            // Re-arm: an expired deadline would make poll return immediately.
+            timer.input(Instant::now());
+        }
+        hibernation.observe(runtime.shutdown_status());
+        if hibernation.active() {
+            if let Some(bytes) = runtime.shutdown_poll(quiescent)? {
+                hibernation.shutdown_input(bytes);
             }
+            hibernation.observe(runtime.shutdown_status());
         }
     }
 }

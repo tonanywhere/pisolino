@@ -24,14 +24,6 @@ pub struct PollFd {
     pub events: i16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShutdownAction {
-    Noop,
-    Prepare,
-    WaitForChild,
-    SendPty(&'static [u8]),
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ShutdownStatus {
     /// No request in flight.
@@ -59,26 +51,17 @@ pub trait AgentRuntime {
     fn resume_identity(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn diagnostics(&self) -> String;
-    fn request_shutdown(&mut self) -> crate::Result<ShutdownAction>;
-    fn cancel_shutdown(&mut self) -> crate::Result<()>;
-    fn shutdown_tick(&mut self) -> crate::Result<Option<&'static [u8]>>;
-    fn shutdown_pending(&self) -> bool;
+    /// Start hibernating the client. `false` declines; the supervisor re-arms the idle timer.
+    fn request_shutdown(&mut self) -> crate::Result<bool>;
+    fn shutdown_status(&self) -> ShutdownStatus;
+    /// Advance an active request. `quiescent`: no queued or unread input on any
+    /// descriptor this iteration. Returns bytes to send to the client PTY.
+    fn shutdown_poll(&mut self, quiescent: bool) -> crate::Result<Option<&'static [u8]>>;
+    fn cancel_shutdown(&mut self);
     fn disconnected(&self) -> bool {
         false
     }
     fn disconnect_timed_out(&self) -> bool {
-        false
-    }
-    fn shutdown_ready(&self) -> bool {
-        false
-    }
-    fn commit_shutdown(&mut self) -> bool {
-        false
-    }
-    fn shutdown_accepted(&self) -> bool {
-        false
-    }
-    fn shutdown_revoked(&mut self) -> bool {
         false
     }
     fn accepts_interrupt_exit(&self, _status: &std::process::ExitStatus) -> bool {

@@ -1,6 +1,6 @@
 use super::{
     AgentDriver, AgentRuntime, AgentSpec, AgentState, ManagedLaunch, PollFd, ResumeTarget,
-    ShutdownAction,
+    ShutdownStatus,
 };
 use crate::Result;
 use serde_json::{Map, Value};
@@ -401,21 +401,18 @@ impl AgentRuntime for ClaudeRuntime {
         )
     }
 
-    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
-        if self.shutdown_started.is_some() {
-            return Ok(ShutdownAction::WaitForChild);
-        }
+    fn request_shutdown(&mut self) -> Result<bool> {
         if !self.replayable
             || self.state.state() != AgentState::Idle
             || self.state.resume_target().is_none()
         {
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         }
         // Hook payloads are not proof the transcript is flushed; a still transcript is.
         // A `/resume` into a session from another worktree reports a path under the
         // current project directory, where the file does not exist.
         let Some(identity) = self.state.identity.as_ref() else {
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         };
         let transcript = match identity.transcript_path.as_deref() {
             Some(path) if path.is_file() => path.to_path_buf(),
@@ -423,14 +420,14 @@ impl AgentRuntime for ClaudeRuntime {
                 .and_then(|root| locate_transcript(&root, &identity.session_id))
             {
                 Some(path) => path,
-                None => return Ok(ShutdownAction::Noop),
+                None => return Ok(false),
             },
         };
         let Ok(metadata) = std::fs::metadata(&transcript) else {
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         };
         if metadata.len() == 0 {
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         }
         let settled = metadata.modified().is_ok_and(|modified| {
             SystemTime::now()
@@ -438,17 +435,24 @@ impl AgentRuntime for ClaudeRuntime {
                 .is_ok_and(|age| age >= QUIESCENCE)
         });
         if !settled {
-            return Ok(ShutdownAction::Noop);
+            return Ok(false);
         }
         let now = Instant::now();
         self.shutdown_started = Some(now);
-        self.next_shutdown = now + SHUTDOWN_INTERVAL;
-        Ok(ShutdownAction::SendPty(SHUTDOWN_INPUT))
+        self.next_shutdown = now;
+        Ok(true)
     }
 
-    fn cancel_shutdown(&mut self) -> Result<()> {
+    fn shutdown_status(&self) -> ShutdownStatus {
+        if self.shutdown_started.is_some() {
+            ShutdownStatus::Requested
+        } else {
+            ShutdownStatus::Inactive
+        }
+    }
+
+    fn cancel_shutdown(&mut self) {
         self.shutdown_started = None;
-        Ok(())
     }
 
     fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
@@ -458,11 +462,7 @@ impl AgentRuntime for ClaudeRuntime {
         status.code() == Some(130)
     }
 
-    fn shutdown_pending(&self) -> bool {
-        self.shutdown_started.is_some()
-    }
-
-    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_poll(&mut self, _quiescent: bool) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {
             return Ok(None);
         };

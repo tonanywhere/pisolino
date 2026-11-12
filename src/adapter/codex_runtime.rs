@@ -1,4 +1,4 @@
-use super::{codex::Codex, AgentRuntime, AgentState, PollFd, ResumeTarget, ShutdownAction};
+use super::{codex::Codex, AgentRuntime, AgentState, PollFd, ResumeTarget, ShutdownStatus};
 use crate::{
     transport::{bridge, Endpoint, Proxy},
     Result,
@@ -300,19 +300,23 @@ impl AgentRuntime for CodexRuntime {
         format!("{} dropped={}", self.adapter.diagnostics(), self.dropped)
     }
 
-    fn request_shutdown(&mut self) -> Result<ShutdownAction> {
-        if self.shutdown_started.is_some() {
-            return Ok(ShutdownAction::WaitForChild);
-        }
+    fn request_shutdown(&mut self) -> Result<bool> {
         let now = Instant::now();
         self.shutdown_started = Some(now);
-        self.next_shutdown = now + SHUTDOWN_INTERVAL;
-        Ok(ShutdownAction::SendPty(self.adapter.shutdown_input()))
+        self.next_shutdown = now;
+        Ok(true)
     }
 
-    fn cancel_shutdown(&mut self) -> Result<()> {
+    fn shutdown_status(&self) -> ShutdownStatus {
+        if self.shutdown_started.is_some() {
+            ShutdownStatus::Requested
+        } else {
+            ShutdownStatus::Inactive
+        }
+    }
+
+    fn cancel_shutdown(&mut self) {
         self.shutdown_started = None;
-        Ok(())
     }
     fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
         // A shutdown request that lands after the TUI restores cooked mode
@@ -322,7 +326,7 @@ impl AgentRuntime for CodexRuntime {
         status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
     }
 
-    fn shutdown_tick(&mut self) -> Result<Option<&'static [u8]>> {
+    fn shutdown_poll(&mut self, _quiescent: bool) -> Result<Option<&'static [u8]>> {
         let Some(started) = self.shutdown_started else {
             return Ok(None);
         };
@@ -338,9 +342,6 @@ impl AgentRuntime for CodexRuntime {
             return Ok(Some(self.adapter.shutdown_input()));
         }
         Ok(None)
-    }
-    fn shutdown_pending(&self) -> bool {
-        self.shutdown_started.is_some()
     }
 }
 

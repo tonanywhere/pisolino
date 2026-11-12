@@ -1,5 +1,5 @@
 use super::*;
-use crate::adapter::{AgentRuntime, AgentState, ResumeTarget, ShutdownAction};
+use crate::adapter::{AgentRuntime, AgentState, ResumeTarget, ShutdownStatus};
 use serde_json::{json, Value};
 use std::{
     ffi::OsString,
@@ -640,16 +640,16 @@ fn shutdown_waits_for_an_old_non_empty_transcript() {
         .unwrap();
 
     let (mut missing, _) = idle_runtime(None, true);
-    assert_eq!(missing.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!missing.request_shutdown().unwrap());
 
     let absent_path = directory.path().join("absent.jsonl");
     let (mut absent, _) = idle_runtime(Some(&absent_path), true);
-    assert_eq!(absent.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!absent.request_shutdown().unwrap());
 
     let empty_path = directory.path().join("empty.jsonl");
     File::create(&empty_path).unwrap();
     let (mut empty, _) = idle_runtime(Some(&empty_path), true);
-    assert_eq!(empty.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!empty.request_shutdown().unwrap());
 
     let fresh_path = directory.path().join("fresh.jsonl");
     std::fs::write(&fresh_path, b"{}\n").unwrap();
@@ -660,22 +660,17 @@ fn shutdown_waits_for_an_old_non_empty_transcript() {
         .set_modified(SystemTime::now() - Duration::from_secs(1))
         .unwrap();
     let (mut fresh, _) = idle_runtime(Some(&fresh_path), true);
-    assert_eq!(fresh.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!fresh.request_shutdown().unwrap());
 
     let (mut ready, _) = idle_runtime(Some(&path), true);
-    assert_eq!(
-        ready.request_shutdown().unwrap(),
-        ShutdownAction::SendPty(b"\x03")
-    );
-    assert_eq!(
-        ready.request_shutdown().unwrap(),
-        ShutdownAction::WaitForChild
-    );
-    ready.cancel_shutdown().unwrap();
-    assert!(!ready.shutdown_pending());
+    assert!(ready.request_shutdown().unwrap());
+    assert_eq!(ready.shutdown_status(), ShutdownStatus::Requested);
+    assert_eq!(ready.shutdown_poll(true).unwrap(), Some(&b"\x03"[..]));
+    ready.cancel_shutdown();
+    assert_eq!(ready.shutdown_status(), ShutdownStatus::Inactive);
 
     let (mut disabled, _) = idle_runtime(Some(&path), false);
-    assert_eq!(disabled.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!disabled.request_shutdown().unwrap());
 }
 
 #[test]
@@ -689,7 +684,7 @@ fn resume_args_carry_the_exact_session_and_original_options() {
     assert!(disabled.resume_args().is_err());
     let (mut orphan, _peer) = test_runtime(false);
     assert!(orphan.resume_args().is_err());
-    assert_eq!(orphan.request_shutdown().unwrap(), ShutdownAction::Noop);
+    assert!(!orphan.request_shutdown().unwrap());
 }
 
 #[test]
@@ -723,13 +718,13 @@ fn hook_command_quotes_and_strips_only_a_replaced_path() {
 }
 
 #[test]
-fn shutdown_tick_repeats_then_times_out() {
+fn shutdown_poll_repeats_then_times_out() {
     let (mut runtime, _peer) = test_runtime(true);
-    assert_eq!(runtime.shutdown_tick().unwrap(), None);
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), None);
     runtime.shutdown_started = Some(Instant::now() - SHUTDOWN_TIMEOUT - Duration::from_secs(1));
-    assert!(runtime.shutdown_tick().is_err());
+    assert!(runtime.shutdown_poll(true).is_err());
     runtime.shutdown_started = Some(Instant::now());
     runtime.next_shutdown = Instant::now() - Duration::from_millis(1);
-    assert_eq!(runtime.shutdown_tick().unwrap(), Some(&b"\x03"[..]));
-    assert_eq!(runtime.shutdown_tick().unwrap(), None);
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), Some(&b"\x03"[..]));
+    assert_eq!(runtime.shutdown_poll(true).unwrap(), None);
 }

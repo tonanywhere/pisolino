@@ -49,8 +49,6 @@ impl IdleTimer {
 /// Supervisor-side hibernation state: the client input queue, the input held
 /// for the wake, and the runtime's last reported shutdown status.
 #[derive(Default)]
-// Task 3 wires this into the supervisor and removes the allow.
-#[allow(dead_code)]
 pub struct Hibernation {
     bytes: VecDeque<u8>,
     shutdown_ranges: VecDeque<Range<usize>>,
@@ -61,7 +59,6 @@ pub struct Hibernation {
     status: ShutdownStatus,
 }
 
-#[allow(dead_code)]
 impl Hibernation {
     /// Record the runtime's status and move queued input accordingly.
     pub fn observe(&mut self, status: ShutdownStatus) {
