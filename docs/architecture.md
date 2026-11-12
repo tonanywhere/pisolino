@@ -12,7 +12,10 @@ differences live in `src/adapter/mod.rs` behind two traits:
   supervisor never sees agent-specific handshake steps.
 
 Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`, and
-`src/adapter/claude.rs`.
+`src/adapter/claude.rs`. OMP's driver (`omp.rs`) delegates to
+`src/adapter/omp/`: `protocol.rs` (lifecycle records and decoder), `state.rs`
+(identity and state), `runtime.rs` (runtime and shutdown), and `launch.rs`
+(argument classification and launch auth).
 
 ## Steps
 
