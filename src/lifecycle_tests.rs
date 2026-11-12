@@ -33,6 +33,17 @@ fn partial_flush_then_cancel_keeps_remaining_user_bytes() {
 }
 
 #[test]
+fn flush_up_to_the_shutdown_bytes_still_allows_cancel() {
+    let mut h = Hibernation::default();
+    h.user_input(b"before");
+    h.observe(ShutdownStatus::Requested);
+    h.shutdown_input(&[3]);
+    h.wrote(6);
+    assert!(h.user_input(b"after"));
+    assert_eq!(drain(&mut h), b"after");
+}
+
+#[test]
 fn user_input_after_delivery_does_not_cancel() {
     let mut h = Hibernation::default();
     h.observe(ShutdownStatus::Requested);
@@ -60,7 +71,18 @@ fn acceptance_holds_queued_input_for_the_wake() {
     h.observe(ShutdownStatus::Accepted);
     assert!(h.pending().is_empty());
     assert_eq!(h.queued(), 5);
+    assert!(h.exit_is_hibernation());
     assert_eq!(h.into_wake_input(), b"typed");
+}
+
+#[test]
+fn acceptance_drops_undelivered_shutdown_bytes() {
+    let mut h = Hibernation::default();
+    h.observe(ShutdownStatus::Requested);
+    h.shutdown_input(&[3]);
+    h.observe(ShutdownStatus::Accepted);
+    assert!(h.pending().is_empty());
+    assert!(h.into_wake_input().is_empty());
 }
 
 #[test]
