@@ -32,6 +32,19 @@ pub enum ShutdownAction {
     SendPty(&'static [u8]),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShutdownStatus {
+    /// No request in flight.
+    #[default]
+    Inactive,
+    /// Negotiating with the client; a client exit now is not a hibernation.
+    Preparing,
+    /// The client was asked to exit; a client exit now is a hibernation.
+    Requested,
+    /// The client committed to exiting; later input is held for the wake.
+    Accepted,
+}
+
 pub struct ManagedLaunch {
     pub args: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
