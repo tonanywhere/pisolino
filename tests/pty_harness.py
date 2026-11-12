@@ -1006,6 +1006,23 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q\n')
         session.finish()
 
+    def test_omp_rejected_acceptance_redelivers_held_interrupt(self):
+        # Input held for the wake is lost if the rejection does not put it back
+        # in front of the client queue: the interrupt never reaches the client.
+        reject_gate = Path(self.directory.name) / 'omp-reject-gate'
+        self.env['FAKE_OMP_REVOKE_ACCEPT'] = '1'
+        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_gate)
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        session.wait(b'OMP_ACCEPTED')
+        session.send(b'\x03')
+        time.sleep(.2)
+        reject_gate.touch()
+        session.wait(b'OMP_REJECTED')
+        session.wait(b'OMP_QUIT')
+        session.finish()
+
     def test_missing_shellsaver_falls_back_to_static_screen(self):
         session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
