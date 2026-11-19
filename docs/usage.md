@@ -77,8 +77,10 @@ See [compatibility.md](compatibility.md#hibernation-blockers) for the full list.
 
 ## Wake a hibernated session
 
-Press any key on the idle screen. The exact session resumes and the wake key is
-consumed.
+Press Enter, Space, or any printable key (a lone Esc also wakes). Escape
+sequences such as arrows, function keys, and terminal reports do not wake. With
+Shellsaver, the saver decides which keys wake. The exact session resumes and the
+wake key is consumed.
 
 - Unsent text may be discarded.
 - Ctrl-C on the idle screen exits the supervisor instead of waking. This holds

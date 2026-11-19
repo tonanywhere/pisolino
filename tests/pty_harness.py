@@ -621,7 +621,7 @@ class LifecycleTests(unittest.TestCase):
         for _ in range(2):
             session.wait(b'Codex client closed')
             self.assertEqual(Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().strip(), '')
-            session.send(b'\x1b[A')
+            session.send(b'x')
             session.wait(b'READY fixture-session')
         session.wait(b'Codex client closed')
         session.send(b'\x03')
@@ -910,6 +910,34 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(session.process.returncode, 0)
         session.finish()
 
+    def test_omp_held_terminal_reply_does_not_wake(self):
+        accepted = Path(self.directory.name) / 'omp-held-accepted'
+        exit_gate = Path(self.directory.name) / 'omp-held-exit-gate'
+        self.env['FAKE_OMP_ACCEPT_SENT'] = str(accepted)
+        self.env['FAKE_OMP_FAST_EXIT'] = '1'
+        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_gate)
+        session = TerminalSession(self.env, minutes='.01', agent='omp')
+        self.sessions.append(session)
+        session.wait(b'OMP_READY fake-omp-session')
+        deadline = time.monotonic() + 5
+        while not accepted.exists() and time.monotonic() < deadline:
+            time.sleep(.001)
+        self.assertTrue(accepted.exists())
+        time.sleep(.2)
+        payload = b'\x00' * 200_000 + b'\x1b[?62;22c'
+        offset = 0
+        while offset < len(payload):
+            offset += os.write(session.master, payload[offset:offset + 4096])
+            time.sleep(.002)
+        exit_gate.touch()
+        session.wait(b'OMP client closed')
+        self.assertEqual(bytes(session.output).count(b'OMP_READY fake-omp-session'), 1)
+        session.send(b'\r')
+        session.wait(b'OMP_READY fake-omp-session')
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 0)
+        session.finish()
+
     def test_omp_fast_exit_after_acceptance_wakes_exact_session(self):
         accept_gate = Path(self.directory.name) / 'omp-fast-accept-gate'
         accepted_marker = Path(self.directory.name) / 'omp-fast-accepted'
@@ -1021,6 +1049,146 @@ class LifecycleTests(unittest.TestCase):
         reject_gate.touch()
         session.wait(b'OMP_REJECTED')
         session.wait(b'OMP_QUIT')
+        session.finish()
+
+    def hibernated(self):
+        session = self.session()
+        session.wait(b'Codex client closed')
+        return session
+
+    def assert_still_asleep(self, session):
+        deadline = time.monotonic() + 1.2
+        while time.monotonic() < deadline:
+            session.read(.05)
+            self.assertLess(bytes(session.output).count(b'READY fixture-session'), 2)
+        self.assertIsNone(session.process.poll())
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+
+    def assert_stays_asleep(self, session, payload):
+        session.send(payload)
+        self.assert_still_asleep(session)
+
+    def assert_wakes(self, session, payload):
+        session.send(payload)
+        deadline = time.monotonic() + 8
+        while bytes(session.output).count(b'READY fixture-session') < 2:
+            self.assertLess(time.monotonic(), deadline)
+            session.read(.05)
+
+    def test_static_screen_ignores_focus_reports(self):
+        session = self.hibernated()
+        self.assert_stays_asleep(session, b'\x1b[I\x1b[O')
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_mouse_reports(self):
+        session = self.hibernated()
+        self.assert_stays_asleep(session, b'\x1b[<0;10;5M\x1b[<0;10;5m')
+        self.assert_stays_asleep(session, b'\x1b[M !!')
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_cursor_report(self):
+        session = self.hibernated()
+        self.assert_stays_asleep(session, b'\x1b[12;40R')
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_arrow_keys(self):
+        session = self.hibernated()
+        self.assert_stays_asleep(session, b'\x1b[A\x1bOB')
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_function_keys(self):
+        session = self.hibernated()
+        self.assert_stays_asleep(session, b'\x1bOP\x1b[15~')
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_split_sequence(self):
+        session = self.hibernated()
+        session.send(b'\x1b[12;')
+        time.sleep(.01)
+        session.send(b'40R')
+        self.assert_still_asleep(session)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_oversized_report(self):
+        session = self.hibernated()
+        session.send(b'\x1b]11;')
+        for _ in range(8):
+            time.sleep(.005)
+            session.send(b'x' * 1024)
+        self.assert_still_asleep(session)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ctrl_c_exits_after_oversized_report(self):
+        session = self.hibernated()
+        session.send(b'\x1b]11;')
+        for _ in range(6):
+            time.sleep(.02)
+            session.send(b'x' * 1024)
+        time.sleep(.03)
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ignores_split_sequence_across_resize(self):
+        session = self.hibernated()
+        session.send(b'\x1b[12;')
+        time.sleep(.01)
+        fcntl.ioctl(
+            session.slave, termios.TIOCSWINSZ, struct.pack('HHHH', 39, 119, 0, 0))
+        time.sleep(.01)
+        session.send(b'40R')
+        self.assert_still_asleep(session)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_wakes_on_enter(self):
+        session = self.hibernated()
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_wakes_on_letter(self):
+        session = self.hibernated()
+        self.assert_wakes(session, b'x')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_wakes_on_lone_escape(self):
+        session = self.hibernated()
+        self.assert_wakes(session, b'\x1b')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_static_screen_ctrl_c_exits_after_report(self):
+        session = self.hibernated()
+        session.send(b'\x1b[I')
+        self.assert_still_asleep(session)
+        session.send(b'\x03')
         session.finish()
 
     def test_missing_shellsaver_falls_back_to_static_screen(self):

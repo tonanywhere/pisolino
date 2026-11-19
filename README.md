@@ -5,7 +5,7 @@ with a keypress. One small Rust supervisor runs per managed terminal session;
 the agents' shared services keep running.
 
 ```zsh
-codex   # supervised: hibernates after 15 idle minutes, any key wakes it
+codex   # supervised: hibernates after 15 idle minutes, Enter or a printable key wakes it
 ```
 
 Requires Linux, Zsh, and Oh My Zsh. Building needs Rust; the installed binary
