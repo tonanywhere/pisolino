@@ -133,7 +133,7 @@ export default function ompExtension(pi: ExtensionAPI): void {
 		try {
 			await connecting;
 		} catch {
-			// The refresh timer retries after the Rust side is listening.
+			return;
 		}
 	}
 

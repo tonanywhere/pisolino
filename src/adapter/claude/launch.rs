@@ -1,7 +1,6 @@
 use crate::Result;
 use std::{ffi::OsString, io::Read};
 
-// One separate-token value, replayed.
 const STRING_OPTIONS: &[&str] = &[
     "--agent",
     "--agents",
@@ -25,7 +24,6 @@ const STRING_OPTIONS: &[&str] = &[
     "--advisor",
 ];
 
-// Every following non-dash token belongs to the option, replayed.
 const VARIADIC_OPTIONS: &[&str] = &[
     "--add-dir",
     "--allowedTools",
@@ -40,7 +38,6 @@ const VARIADIC_OPTIONS: &[&str] = &[
     "--dangerously-load-development-channels",
 ];
 
-// No value, replayed.
 const VALUELESS_OPTIONS: &[&str] = &[
     "--allow-dangerously-skip-permissions",
     "--dangerously-skip-permissions",
@@ -58,10 +55,8 @@ const VALUELESS_OPTIONS: &[&str] = &[
     "--verbose",
 ];
 
-// A following token is a value only when it is non-empty and not dash-led.
 const OPTIONAL_OPTIONS: &[&str] = &["--debug", "-d"];
 
-// Session selection is never replayed.
 const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
     "--resume",
     "-r",
@@ -73,7 +68,6 @@ const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
 
 const ONE_SHOT_FLAGS: &[&str] = &["--continue", "-c", "--fork-session"];
 
-// The session cwd or connection cannot be reproduced, so hibernation is disabled.
 const NON_REPLAYABLE: &[&str] = &[
     "--worktree",
     "-w",
@@ -201,8 +195,6 @@ fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
         }
         if value.starts_with('-') {
             if in_table(VARIADIC_OPTIONS, name) && inline_value(value).is_none() {
-                // A variadic option owns every following non-option token, so a
-                // subcommand name there is a value, not a command.
                 index += 1;
                 while index < args.len() && !is_option(&args[index]) {
                     index += 1;
@@ -277,8 +269,6 @@ impl Launch {
             if in_table(VARIADIC_OPTIONS, name) {
                 persistent.push(arg.clone());
                 index += 1;
-                // Commander does not enter variadic capture after an inline value;
-                // following tokens are prompts and must never be replayed.
                 if inline_value(value).is_none() {
                     while index < args.len() && !is_option(&args[index]) {
                         persistent.push(args[index].clone());
@@ -298,7 +288,6 @@ impl Launch {
                     index += 1;
                 }
             } else {
-                // Unknown arity: the launch is supervised but cannot be replayed.
                 if !value.starts_with("--")
                     || (!value.contains('=')
                         && args.get(index + 1).is_some_and(|next| !is_option(next)))

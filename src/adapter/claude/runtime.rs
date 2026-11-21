@@ -118,9 +118,6 @@ impl AgentRuntime for ClaudeRuntime {
         {
             return Ok(false);
         }
-        // Hook payloads are not proof the transcript is flushed; a still transcript is.
-        // A `/resume` into a session from another worktree reports a path under the
-        // current project directory, where the file does not exist.
         let Some(identity) = self.state.identity.as_ref() else {
             return Ok(false);
         };
@@ -166,9 +163,6 @@ impl AgentRuntime for ClaudeRuntime {
     }
 
     fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
-        // Claude reports the conventional interrupt code when Ctrl-C reaches it
-        // before its TUI enables raw mode. The supervisor accepts it only after
-        // a recent user Ctrl-C or a requested shutdown.
         status.code() == Some(130)
     }
 
@@ -191,8 +185,6 @@ impl AgentRuntime for ClaudeRuntime {
     }
 }
 
-// Claude keeps each conversation under the project directory it started in, so a
-// `/resume` from another worktree reports a path that does not exist.
 fn transcript_root() -> Option<std::path::PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(std::path::PathBuf::from)

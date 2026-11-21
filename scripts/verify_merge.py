@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def git_environment():
-    # Inherited Git context must not redirect commands or fixtures to the caller.
     return {key: value for key, value in os.environ.items() if key not in (
         "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -55,7 +54,6 @@ def prepare_merge(root, branch, bump="required"):
     print(f"Target HEAD: {target}\nSource {branch}: {source}", flush=True)
     before = tomllib.loads(git(root, "show", target + ":Cargo.toml").stdout)["package"]
 
-    # A separate clone avoids touching the caller's index, refs, or worktree registry.
     with tempfile.TemporaryDirectory(prefix="pisolino-verify-") as directory:
         candidate = Path(directory) / "candidate"
         git(root, "clone", "--shared", "--no-checkout", "--template=", "--", str(root), str(candidate))
@@ -79,7 +77,6 @@ def check_environment(root):
     else:
         sibling = root.parent / "ohmyzsh"
         if (sibling / "tools/shellsaver.zsh").is_file():
-            # The temporary clone no longer shares the invoking checkout's siblings.
             env["PISOLINO_SHELLSAVER_ROOT"] = str(sibling.resolve())
     return env
 

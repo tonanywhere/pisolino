@@ -36,7 +36,6 @@ fn profile_flag_is_captured_in_every_accepted_shape() {
         );
     }
     assert_eq!(Launch::parse(&[]).unwrap().profile, None);
-    // A later unusable flag must not leave an earlier name in effect.
     for args in [
         vec!["-p", "good", "-p=../x"],
         vec!["-p", "good", "--profile="],

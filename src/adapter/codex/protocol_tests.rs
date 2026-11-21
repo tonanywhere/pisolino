@@ -25,7 +25,6 @@ fn explicit_null_method_remains_present() {
 }
 #[test]
 fn ignored_body_acceptance_matches_serde_json_value() {
-    // Root plus 126 nested arrays is 127 containers; one more exceeds serde_json's limit.
     const DEPTH_126: &str = concat!(
         r#"{"ignored":"#,
         r#"[[[[[[[[[[[[[[[["#,

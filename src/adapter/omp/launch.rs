@@ -184,8 +184,6 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
         return false;
     };
     if in_table(STRING_OPTIONS, name) {
-        // Upstream's extension-aware parser keeps a flag-looking successor
-        // separate for built-ins that can be shadowed by a boolean extension.
         return name != "--plan" || !is_option(next);
     }
     if in_table(OPTIONAL_OPTIONS, name) {
@@ -194,8 +192,6 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
     name.starts_with("--") && !is_option(next)
 }
 
-// The supervisor cannot execute user extensions to obtain their flag metadata.
-// Unless discovery is disabled, separate-token built-ins remain shadowable.
 fn may_load_extensions(args: &[OsString]) -> bool {
     let mut index = 0;
     let mut explicit = false;

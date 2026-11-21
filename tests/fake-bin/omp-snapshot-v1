@@ -96,8 +96,6 @@ try:
                     if sent_marker:
                         Path(sent_marker).touch()
                     accepted = True
-                    # The gated fast path lets the PTY test stop the supervisor
-                    # while this accepted record is queued, then exit the child.
                     if fast_exit:
                         if fast_exit_gate:
                             while not Path(fast_exit_gate).exists():
@@ -117,8 +115,6 @@ try:
                         os.write(1, b'OMP_REJECTED\r\n')
                         accepted = False
                         continue
-                    # Leave enough time for the supervisor to read a wake key before
-                    # this fake child exits, exercising the accepted boundary.
                     time.sleep(0.6)
                     sys.exit(0)
                 elif request.get('type') == 'cancel_shutdown':

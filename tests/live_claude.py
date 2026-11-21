@@ -29,12 +29,10 @@ parser.add_argument('--clear', action='store_true',
                     help='verify that /clear drops saved history')
 options = parser.parse_args()
 
-# Diagnostics in the PTY corrupt the fullscreen TUI, so they go to a file.
 fd, debug_name = tempfile.mkstemp(prefix='pisolino-live-claude-', suffix='.log')
 os.close(fd)
 debug_log = Path(debug_name)
 os.environ['PISOLINO_DEBUG'] = str(debug_log)
-# Interrupt mode sends its own long prompt; the default path needs a turn to verify.
 prompt = () if options.interrupt else ('Reply with exactly OK. Do not use tools.',)
 
 DEBUG = re.compile(rb'pisolino debug: Claude state=(\w+) identity=([^ ]+) turn=(\w+) '
@@ -56,8 +54,6 @@ def respond():
 
 
 def wait_for(predicate, seconds, description, start=0):
-    # Only entries after the caller's mark count; rescanning old output would
-    # let a startup diagnostic satisfy a post-action assertion.
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         session.read()
@@ -73,7 +69,6 @@ def wait_for(predicate, seconds, description, start=0):
 
 
 def hold_for(predicate, seconds, description, start=0):
-    # A live assertion that must stay false for the whole window.
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         session.read()
@@ -109,8 +104,6 @@ try:
     report['startup'] = start
 
     if options.interrupt:
-        # Esc fires no hook event on 2.1.311, so the turn stays Busy and
-        # hibernation stays blocked. No assertion promises recovery.
         mark = len(diagnostics())
         session.send(b'Count slowly from 1 to 1000, one number per line. Do not use tools.\r')
         wait_for(lambda entry: entry[0] == 'Busy', 30,
@@ -126,8 +119,6 @@ try:
 
     if options.clear:
         if options.interrupt:
-            # Interrupt mode started without an initial prompt; complete one turn
-            # before /clear so the clear has saved history to drop.
             session.send(b'Reply with exactly OK. Do not use tools.\r')
         completed = wait_for(lambda entry: entry[0] == 'Idle' and entry[3], 90,
                              'no completed turn before /clear',
@@ -140,8 +131,6 @@ try:
         report['transcript_bytes'] = transcript.stat().st_size
         mark = len(diagnostics())
         session.send(b'/clear\r')
-        # A clear may log only the new identity when SessionEnd and SessionStart
-        # land in one loop pass, so require any identity other than the old one.
         cleared = wait_for(
             lambda entry: entry[0] == 'Unknown' and not entry[3]
             and entry[1] != completed[1],

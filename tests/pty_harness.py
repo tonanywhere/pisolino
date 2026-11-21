@@ -160,8 +160,6 @@ class TerminalSession:
                     struct.pack('HHHH', SCREEN_ROWS, SCREEN_COLUMNS, 0, 0))
         self.saved = termios.tcgetattr(slave)
         self.slave = slave
-        # setsid --ctty gives the child its own session and controlling terminal
-        # without running Python code after fork (preexec_fn deadlocks here).
         require_fresh_binary()
         if shutil.which('setsid') is None:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
@@ -192,7 +190,6 @@ class TerminalSession:
                 self.offset = match + len(marker)
                 return
             if self.process.poll() is not None:
-                # The child may have exited with output still buffered in the PTY.
                 while self.read(0):
                     pass
                 match = self.output.find(marker, self.offset)
@@ -221,8 +218,6 @@ class TerminalSession:
             try:
                 self.process.wait(timeout=8)
             except subprocess.TimeoutExpired:
-                # The child is a session leader; kill its group so a hung test
-                # cannot leave daemons behind.
                 try:
                     os.killpg(self.process.pid, signal.SIGKILL)
                 except ProcessLookupError:
@@ -300,7 +295,6 @@ SESSION_BYTES = re.compile(FIXTURE_SESSION.pattern.encode())
 
 
 def normalize_bytes(data):
-    # Normalize before rendering so wrapped lines never split a placeholder.
     data = data.replace(CHECKOUT_PATH, b'<ROOT>')
     data = TMP_PATH_BYTES.sub(b'<TMP>', data)
     return SESSION_BYTES.sub(b'<SESSION>', data)
@@ -313,7 +307,6 @@ class SnapshotHelperTests(unittest.TestCase):
                 b'\x1b[?1000l\x1b[?2004h')
         self.assertEqual(mode_flags(data), {1049, 1002, 1006, 2004})
         self.assertEqual(mode_flags(data + b'\x1b[?1049l\x1b[?2004l'), {1002, 1006})
-        # Reads split a sequence mid-escape; the accumulated buffer resolves it.
         reads = bytearray()
         for chunk in (b'\x1b[?10', b'49h', b'noise\x1b[?1000', b'h'):
             reads += chunk
@@ -552,7 +545,6 @@ class ClaudeRelayTests(unittest.TestCase):
             self.assert_inert(self.relay(env, b'\x00not json\xff'))
             self.assert_inert(self.relay(env, json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop'}).encode()))
-            # A dead socket must not make the oversized relay input hang.
             oversized = json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop',
                 'prompt': 'x' * (2 << 20)}).encode()
@@ -636,8 +628,6 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'Codex client closed')
 
     def test_terminal_query_during_shutdown_still_hibernates(self):
-        # 0.166 asks the terminal for its device attributes while detaching and
-        # exits even when the shutdown request was revoked.
         session = self.session(minutes='.01')
         session.wait(b'\x1b[c')
         session.send(b'\x1b[?1;2c')
@@ -653,8 +643,6 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_previous_codex_shape_never_asks_the_terminal(self):
-        # The 0.162.1 fixture stays covered: it closes on a second Ctrl-C and
-        # never queries the terminal while detaching.
         self.env.update(fixtures.launch_env(
             Path(self.directory.name) / 'fixtures-0.162.1',
             shapes={'codex': '0.162.1'}))
@@ -682,7 +670,6 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'x')
         session.wait(b'READY fixture-concurrent')
         self.assertEqual(len(self.daemon.thread_ids), before + 1)
-        # 0.166 closes on the first Ctrl-C, so exit from the hibernated screen.
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
@@ -1035,8 +1022,6 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_omp_rejected_acceptance_redelivers_held_interrupt(self):
-        # Input held for the wake is lost if the rejection does not put it back
-        # in front of the client queue: the interrupt never reaches the client.
         reject_gate = Path(self.directory.name) / 'omp-reject-gate'
         self.env['FAKE_OMP_REVOKE_ACCEPT'] = '1'
         self.env['FAKE_OMP_REJECT_GATE'] = str(reject_gate)
@@ -1216,15 +1201,9 @@ class LifecycleTests(unittest.TestCase):
         )
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
-        # The idle fake OMP hibernates and Shellsaver takes over the terminal.
         session.wait(b'\x1b[?1049h')
         session.send(b'x')
-        # A wake must clear the main screen before relaunching so stale
-        # content (TUI leftovers, the previous exit hint) never flashes
-        # between the idle screen and the relaunched client.
         session.wait(b'OMP_READY fake-omp-session')
-        # pyte does not switch alternate-screen buffers, so the settled
-        # snapshot cannot prove ordering; keep the byte-order check.
         output = bytes(session.output)
         alt_exit = output.rfind(b'\x1b[?1049l')
         self.assertNotEqual(alt_exit, -1)
@@ -1232,7 +1211,6 @@ class LifecycleTests(unittest.TestCase):
         ready = output.find(b'OMP_READY fake-omp-session', alt_exit)
         self.assertNotEqual(clear, -1, 'main screen not cleared on wake')
         self.assertLess(clear, ready, 'stale main screen visible before relaunch')
-        # The resumed fake exits immediately; pisolino prints the resume hint.
         session.wait(b'Resume this session with')
         session.finish()
         self.assert_screen(session, self._testMethodName)
@@ -1243,18 +1221,14 @@ class LifecycleTests(unittest.TestCase):
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
 
-        # Wait past the idle timeout so the refused shutdown returns Noop.
         time.sleep(1.0)
         self.assertIsNone(session.process.poll())
         before = cpu_ticks(session.process)
         time.sleep(.5)
         delta = cpu_ticks(session.process) - before
-        # '--profile default' makes the launch unreplayable, so shutdown
-        # returns Noop. Spinning burns ~50 ticks in 0.5s; blocked burns ~0.
         self.assertLess(delta, 10)
 
     def test_omp_submillisecond_refusal_does_not_spin(self):
-        # A 0.6 ms deadline must not truncate to a 0 ms poll and burn a core.
         session = TerminalSession(self.env, minutes='.00001', agent='omp',
                                   agent_args=('--profile', 'default'))
         self.sessions.append(session)
@@ -1756,8 +1730,6 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'pisolino debug:', session.output)
 
     def test_claude_exit_130_after_double_ctrl_c_is_a_clean_user_exit(self):
-        # A real client can die with 130 when Ctrl-C reaches it before its TUI
-        # enables raw mode; that is a user exit, not a client failure.
         self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
         session = self.claude_session(minutes='0')
         session.send(b'P')
@@ -1770,8 +1742,6 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn(b"claude '--resume' 'fake-claude-session'", session.output)
 
     def test_claude_shutdown_with_exit_130_still_hibernates(self):
-        # pisolino's own Ctrl-C cadence can also produce 130; that is a successful
-        # automatic shutdown, not a failure.
         self.env['FAKE_CLAUDE_EXIT_CODE'] = '130'
         session = self.claude_session(minutes='.01')
         session.send(b'P')
@@ -1781,7 +1751,6 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_claude_exit_130_long_after_ctrl_c_is_a_client_failure(self):
-        # A single Ctrl-C stops being an excuse once the window passes.
         self.env['FAKE_CLAUDE_EXIT_AFTER'] = '2.5'
         session = self.claude_session(minutes='0')
         session.send(b'P')
@@ -1796,7 +1765,6 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Resume this session with', session.output)
 
     def test_claude_unexplained_exit_130_is_a_client_failure(self):
-        # No Ctrl-C was forwarded and no shutdown was requested.
         self.env['FAKE_CLAUDE_CRASH_130'] = '1'
         session = self.claude_session(minutes='0')
         session.process.wait(timeout=8)
@@ -1818,7 +1786,6 @@ class LifecycleTests(unittest.TestCase):
         self.assert_screen(session, self._testMethodName)
 
     def test_claude_passthrough_preserves_argv_exit_code_and_streams(self):
-        # C7/A6: once any bypass path is taken, pisolino must not touch the run.
         cases = [
             (('--version',), 0, b'2.1.311 (Claude Code)\n'),
             (('-p', 'hello'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
@@ -1871,7 +1838,6 @@ class LifecycleTests(unittest.TestCase):
                         claude_socket_dirs(self.directory.name) - baseline)
 
     def test_claude_unanswered_exit_cancels_automatic_resume_and_reaps_client(self):
-        # B17: a client that ignores Ctrl-C must not be resumed by force.
         self.env['FAKE_CLAUDE_IGNORE_EXIT'] = '1'
         baseline = claude_socket_dirs(self.directory.name)
         session = self.claude_session(minutes='.01')
@@ -1895,7 +1861,6 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(claude_socket_dirs(self.directory.name) - baseline, set())
 
     def test_claude_sigterm_reaps_client_and_removes_socket_directory(self):
-        # D4: an external SIGTERM is an orderly supervisor shutdown.
         baseline = claude_socket_dirs(self.directory.name)
         session = self.claude_session(minutes='0')
         children = Path(
@@ -1915,7 +1880,6 @@ class LifecycleTests(unittest.TestCase):
                         claude_socket_dirs(self.directory.name) - baseline)
 
     def test_claude_never_modifies_the_claude_config_directory(self):
-        # A12: pisolino injects hooks through --settings only, never through files.
         config_dir = Path(self.directory.name) / 'claude-config'
         (config_dir / 'nested').mkdir(parents=True)
         (config_dir / 'settings.json').write_text('{"theme": "dark"}\n')

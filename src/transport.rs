@@ -21,7 +21,6 @@ use tungstenite::{
 
 use self::stream::{peek_unix_stream, BoundedStream};
 
-// Codex startup catalogs can exceed 13 MiB; retain the protocol's 64 MiB cap.
 const BUFFER_LIMIT: usize = 64 * 1024 * 1024;
 const RECLAIM_THRESHOLD: usize = 64 * 1024;
 
@@ -65,9 +64,6 @@ impl Endpoint {
 }
 
 fn connect_upstream(upstream: &Path, timeout: Duration) -> io::Result<UnixStream> {
-    // A stalled connect cannot be interrupted from this thread, so run it on a
-    // helper and bound the wait. The helper stays blocked until the server
-    // answers, then exits.
     let (sender, receiver) = std::sync::mpsc::channel();
     let path = upstream.to_path_buf();
     std::thread::spawn(move || {
@@ -101,9 +97,6 @@ pub(crate) fn bridge(
     server.set_write_timeout(Some(upstream_timeout))?;
     downstream.set_read_timeout(Some(downstream_timeout))?;
     downstream.set_write_timeout(Some(downstream_timeout))?;
-    // A trickling peer can stretch per-read timeouts indefinitely. Shut both
-    // sockets down at one total deadline; the clones keep the fds alive until
-    // the watchdog exits.
     let remaining = deadline.saturating_duration_since(Instant::now());
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -130,7 +123,6 @@ pub(crate) fn bridge(
             downstream,
             move |_: &tungstenite::handshake::server::Request,
                   mut reply: tungstenite::handshake::server::Response| {
-                // Preserve Codex's advertised frame cap across the local bridge.
                 let key = "x-codex-websocket-max-unfragmented-message-bytes";
                 if let Some(value) = response.headers().get(key) {
                     reply.headers_mut().insert(key, value.clone());
@@ -358,7 +350,6 @@ impl Proxy {
                     Err(error) => return Err(error.into()),
                 }
                 if closing {
-                    // read() queued the close reply; the sender may already have exited.
                     let _ = flush(self.socket_mut(incoming));
                     *self.closed_mut(incoming) = true;
                     break;
@@ -459,8 +450,6 @@ impl Proxy {
         self.socket(incoming).get_ref().fragmented()
     }
 
-    // Rebuilding the WebSocket resets its parser; only do so when this socket
-    // cannot still own unread frame, fragment, or control state.
     fn reclaim(&mut self, incoming: bool) {
         if !self.needs_reclaim(incoming)
             || self.closed(incoming)
@@ -501,7 +490,6 @@ impl Proxy {
         self.trim_pending = false;
         #[cfg(target_os = "linux")]
         unsafe {
-            // The allocator may retain arenas after dropping an exceptional frame.
             libc::malloc_trim(0);
         }
     }

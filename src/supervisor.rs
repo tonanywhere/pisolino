@@ -17,7 +17,6 @@ use std::{
 
 const QUEUE_LIMIT: usize = 1024 * 1024;
 const INTERRUPT_EXIT_WINDOW: Duration = Duration::from_secs(2);
-// Positions in the poll set built by `run_client`; runtime descriptors follow.
 const STDIN: usize = 0;
 const CLIENT: usize = 1;
 const SIGNALS: usize = 3;
@@ -35,7 +34,6 @@ fn milliseconds(deadline: Option<Instant>) -> i32 {
         deadline
             .saturating_duration_since(Instant::now())
             .as_millis()
-            // A zero poll timeout busy-loops; a real deadline waits at least 1 ms.
             .clamp(1, i32::MAX as u128) as i32
     })
 }
@@ -116,7 +114,6 @@ pub fn run(mut config: Config) -> Result<()> {
         drop(client);
         drop(runtime);
         terminal.restore();
-        // Restore TUI modes before returning to the shell or handing off to Shellsaver.
         let _ = terminal::reset_emulator();
         let _ = terminal::clear_screen();
         let wake_input = match result {
@@ -140,7 +137,6 @@ pub fn run(mut config: Config) -> Result<()> {
         };
         #[cfg(target_os = "linux")]
         unsafe {
-            // Return catalogs and one-time prompt allocations before the idle screen.
             libc::malloc_trim(0);
         }
         if !idle_screen::wait_for_wake(
@@ -174,9 +170,6 @@ fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
         return Ok(());
     };
     let mut stdout = io::stdout();
-    // Native agent output can restore the alternate screen before its footer,
-    // leaving that footer above the supervisor's cursor. The confirmed
-    // final-hint path owns this viewport; preserve scrollback with no CSI 3J.
     writeln!(stdout, "\x1b[?6l\x1b[H\x1b[J{hint}")?;
     stdout.flush()?;
     Ok(())
@@ -305,14 +298,10 @@ fn run_client(
                 }
                 let accepted = hibernation.accepted();
                 let bytes = &buffer[..n];
-                // Terminal replies to the client's own queries arrive alongside
-                // its shutdown. They cannot revoke a request already delivered.
                 if hibernation.user_input(bytes) {
                     runtime.cancel_shutdown();
                 }
                 timer.input(Instant::now());
-                // Only a recent Ctrl-C excuses the interrupt exit code; an
-                // old one must not mask a later spontaneous failure.
                 if !accepted && bytes.contains(&3) {
                     user_interrupt = Some(Instant::now());
                 }
@@ -337,7 +326,6 @@ fn run_client(
             && timer.expired(Instant::now())
             && !runtime.request_shutdown()?
         {
-            // Re-arm: an expired deadline would make poll return immediately.
             timer.input(Instant::now());
         }
         hibernation.observe(runtime.shutdown_status());

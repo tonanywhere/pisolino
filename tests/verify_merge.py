@@ -181,7 +181,6 @@ class MergeVerificationTests(unittest.TestCase):
         bins = self.root.parent / "bin"
         bins.mkdir()
         (bins / "zsh").write_text("#!/bin/sh\nexit 0\n")
-        # Stand in for the expensive Rust checks; assert they run in the merged tree.
         (bins / "cargo").write_text(
             '#!/bin/sh\nif [ -f FAIL_CHECK ]; then exit 17; fi\n'
             'if [ -f EXPECT_COMBINED ]; then test -f target.txt && test -f feature.txt; fi\n'

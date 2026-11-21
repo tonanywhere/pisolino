@@ -11,8 +11,6 @@ impl DebugTarget {
         let Some(value) = std::env::var_os("PISOLINO_DEBUG") else {
             return Self::Off;
         };
-        // The client's fullscreen TUI shares stderr, so diagnostics go to a file
-        // unless stderr is redirected away from the terminal.
         if !value.is_empty() && value != "0" && value != "1" {
             let path = std::path::PathBuf::from(value.as_os_str());
             return match std::fs::OpenOptions::new()
@@ -22,7 +20,6 @@ impl DebugTarget {
             {
                 Ok(file) => Self::File(file),
                 Err(error) => {
-                    // The client owns a terminal stderr; only warn when redirected.
                     if unsafe { libc::isatty(2) } != 1 {
                         eprintln!(
                             "pisolino: cannot open debug file {}: {error}",

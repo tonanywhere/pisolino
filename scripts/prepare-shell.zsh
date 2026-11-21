@@ -8,7 +8,6 @@ if [[ ":${ZSH_EVAL_CONTEXT}:" != *:file:* ]]; then
 fi
 
 function {
-  # Keep this file's options local; the caller's shell must survive failed commands.
   emulate -L zsh
   set -eu
 

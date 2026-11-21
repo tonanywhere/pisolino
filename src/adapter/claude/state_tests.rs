@@ -203,7 +203,6 @@ fn a_cleared_session_readopts_on_the_next_event() {
     let mut state = completed("old");
     state.observe(&record("SessionEnd", "old", json!({"reason": "clear"})));
     assert_eq!(state.state(), AgentState::Unknown);
-    // A late event from the old session must not adopt an identity.
     state.observe(&record("Stop", "old", json!({"prompt_id": "p1"})));
     assert_eq!(state.resume_identity(), None);
     state.observe(&record(
@@ -254,11 +253,9 @@ fn idle_prompt_ends_only_the_turn_it_names() {
         "s",
         json!({"notification_type": "idle_prompt", "prompt_id": "p1"}),
     ));
-    // The notification ends the turn but never proves saved history.
     assert_eq!(state.state(), AgentState::Unknown);
     assert_eq!(state.resume_target(), None);
 
-    // After a real Stop it changes nothing: the turn is already saved.
     let mut state = completed("s");
     state.observe(&record(
         "Notification",
@@ -279,7 +276,6 @@ fn idle_prompt_without_a_prompt_never_proves_saved_history() {
     assert_eq!(state.state(), AgentState::Unknown);
     assert_eq!(state.resume_target(), None);
 
-    // A resumed session is already idle; an unprompted notification keeps it.
     let mut resumed = ClaudeState::new("secret".into(), PathBuf::from("/work"));
     resumed.observe(&record("SessionStart", "s", json!({"source": "resume"})));
     resumed.observe(&record(

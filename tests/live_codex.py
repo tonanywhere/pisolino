@@ -37,7 +37,6 @@ parser.add_argument('--shellsaver', action='store_true')
 parser.add_argument('--minutes', default='.4')
 parser.add_argument('--turn', action='store_true', help='send one minimal verification turn even when resuming')
 options = parser.parse_args()
-# Diagnostics in the PTY corrupt every fullscreen TUI, so they go to a file.
 fd, debug_name = tempfile.mkstemp(prefix='pisolino-live-codex-', suffix='.log')
 os.close(fd)
 debug_log = Path(debug_name)
@@ -68,7 +67,6 @@ try:
     deadline = time.monotonic() + 65
     while marker not in session.output and time.monotonic() < deadline:
         session.read()
-        # Respond as a terminal emulator; these replies are not user prompts.
         data = bytes(session.output[-1000:])
         if b'\x1b[6n' in data:
             session.send(b'\x1b[1;1R')

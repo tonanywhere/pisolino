@@ -351,8 +351,6 @@ impl Driver {
 
     fn profile_server(&mut self, name: &str, overrides: &[String]) -> Result<PathBuf> {
         if let Some(server) = &mut self.profile_server {
-            // A profile edited while the client was asleep must not keep the
-            // old provider: reuse only an identical configuration.
             if server.name == name
                 && server.overrides == overrides
                 && server.child.try_wait()?.is_none()
@@ -364,13 +362,11 @@ impl Driver {
         let directory = tempfile::Builder::new()
             .prefix("pisolino-codex-")
             .tempdir()?;
-        // Codex refuses a socket whose parent other users could write to.
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
         let socket = directory.path().join("rpc.sock");
         let mut command = std::process::Command::new("codex");
         use std::os::unix::process::CommandExt;
-        // The server may own MCP children; keep them in a group this driver owns.
         command
             .args([
                 "app-server",
@@ -397,9 +393,6 @@ impl Driver {
             child,
             _directory: directory,
         });
-        // A server that never accepts would stall the launch, and a plain
-        // bind() is not readiness: poll with a real connection. The budget is
-        // short because installed signal handlers queue a Ctrl-C meanwhile.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
@@ -422,7 +415,6 @@ impl Driver {
         let Some(mut server) = self.profile_server.take() else {
             return;
         };
-        // The server leads its own group, so signal the group rather than one pid.
         let group = -(server.child.id() as i32);
         unsafe { libc::kill(group, libc::SIGTERM) };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -431,7 +423,6 @@ impl Driver {
         {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        // Anything the server left behind in its group goes down with it.
         unsafe { libc::kill(group, libc::SIGKILL) };
         let _ = server.child.wait();
     }
@@ -510,7 +501,6 @@ impl Drop for Driver {
 }
 
 impl Launch {
-    // A launch-level permission choice must beat the server's cwd default.
     fn explicit_permissions(&self) -> bool {
         let mut index = 0;
         while index < self.raw.len() {
@@ -645,8 +635,6 @@ impl Launch {
                 persistent.push(arg.clone());
                 if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
                     if matches!(value, "-p" | "--profile") {
-                        // The raw value still reaches the client; a name this
-                        // process cannot read keeps the shared server.
                         profile = next
                             .to_str()
                             .filter(|name| profile_file_name(name))
@@ -933,7 +921,8 @@ impl Codex {
     }
     /// Drops per-connection protocol bookkeeping when its proxy closes. The
     /// confirmed resume target becomes untrusted if its own connection dies,
-    /// until another connection confirms a target.
+    /// until another connection confirms a target. State an observer wrote for
+    /// the live target moves to that connection, so it is still pruned later.
     pub fn forget_connection(&mut self, connection: u64) {
         let before = self.pending.len();
         self.pending
@@ -949,9 +938,6 @@ impl Codex {
             }
             self.target_lost = true;
         }
-        // The live target connection keeps the target's state even when an
-        // observer wrote it last, so the entry stays prunable later. Once the
-        // target is lost, prune it by owner like any other state.
         if !self.target_lost {
             if let (Some(target), Some(owner)) = (self.target.as_ref(), self.target_connection) {
                 let id = target.session_id.clone();

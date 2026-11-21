@@ -86,8 +86,6 @@ impl AgentDriver for Driver {
         socket.set_nonblocking(true)?;
         let auth = launch_auth()?;
         let mut connected = args.to_vec();
-        // A user --settings value replaces ours, so injecting would silently drop
-        // every event; such a launch stays supervised and never hibernates.
         if !self.launch.has_settings {
             let settings = settings_json(&self.relay_command)?;
             let values: [OsString; 2] = ["--settings".into(), settings.into()];

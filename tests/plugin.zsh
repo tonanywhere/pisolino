@@ -153,8 +153,6 @@ if (( result_status != 127 )) || ! command grep -q 'set PISOLINO_BIN or put piso
   exit 1
 fi
 
-# Sourcing the worktree helper must keep the caller's shell options intact and
-# must make `pisolino` mean the worktree build.
 (
   cd -- "${test_dir:h}"
   emulate -L zsh

@@ -12,6 +12,8 @@ use std::{
 use tempfile::tempdir;
 use tungstenite::Message;
 
+const ONE_WORKSPACE: usize = 1;
+
 fn serve_socket(stream: UnixStream) {
     let mut socket = tungstenite::accept(stream).unwrap();
     loop {
@@ -100,13 +102,7 @@ fn second_connection_shares_state_while_the_first_stays_open() {
     let upstream = serve_upstream(upstream_path.clone());
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (close_main_tx, close_main_rx) = mpsc::channel();
     let main = {
@@ -200,13 +196,7 @@ fn failed_additional_connection_does_not_end_the_session() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (close_main_tx, close_main_rx) = mpsc::channel();
     let main = {
@@ -290,13 +280,7 @@ fn clean_close_wins_over_a_failed_connection_in_one_pump() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (close_main_tx, close_main_rx) = mpsc::channel();
     let (main_closed_tx, main_closed_rx) = mpsc::channel();
@@ -358,8 +342,6 @@ fn interrupt_exit_accepts_both_interrupt_shapes() {
     let endpoint = Endpoint::new().unwrap();
     let runtime = CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
     assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
-    // A shutdown request can reach the client as a real signal after it
-    // restores cooked mode, so the signalled shape counts too.
     assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
@@ -403,13 +385,7 @@ fn accepts_one_connection_per_pump() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (a_connected_tx, a_connected_rx) = mpsc::channel();
     let (a_release_tx, a_release_rx) = mpsc::channel();
@@ -440,8 +416,6 @@ fn accepts_one_connection_per_pump() {
     let mut revents = vec![0; runtime.fds().len()];
     revents[0] = libc::POLLIN;
     runtime.pump(&revents).unwrap();
-    // One queued connection starts its handshake per pump; the second stays
-    // queued instead of delaying the first.
     assert_eq!(runtime.fds().len(), 2);
     drive(&mut runtime, |runtime| runtime.fds().len() == 5);
     a_release_tx.send(()).unwrap();
@@ -482,7 +456,6 @@ fn stalled_handshake_does_not_block_the_event_loop() {
     };
     drive(&mut runtime, |runtime| runtime.resume_target().is_some());
 
-    // The picker connects but never sends its WebSocket handshake.
     let (picker_connected_tx, picker_connected_rx) = mpsc::channel();
     let (release_picker_tx, release_picker_rx) = mpsc::channel();
     let picker = {
@@ -504,11 +477,8 @@ fn stalled_handshake_does_not_block_the_event_loop() {
         "pump waited for the handshake: {:?}",
         started.elapsed()
     );
-    // Listener, the pending handshake, and the main connection's pair.
     assert_eq!(runtime.fds().len(), 4);
 
-    // The stalled handshake is dropped on its own bound while the session
-    // stays connected.
     drive(&mut runtime, |runtime| {
         runtime.diagnostics().contains("dropped=1")
     });
@@ -539,13 +509,7 @@ fn protocol_error_on_additional_connection_does_not_end_the_session() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (close_main_tx, close_main_rx) = mpsc::channel();
     let main = {
@@ -567,7 +531,6 @@ fn protocol_error_on_additional_connection_does_not_end_the_session() {
     let picker = thread::spawn(move || {
         let stream = UnixStream::connect(path).unwrap();
         let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream).unwrap();
-        // Clients must mask frames; an unmasked frame is a protocol error.
         socket.get_mut().write_all(&[0x81, 0x01, b'x']).unwrap();
         picker_ready_tx.send(()).unwrap();
         release_rx.recv().unwrap();
@@ -605,13 +568,7 @@ fn sole_connection_protocol_error_is_fatal() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let (release_tx, release_rx) = mpsc::channel();
     let client = thread::spawn(move || {
@@ -646,13 +603,7 @@ fn first_connection_handshake_failure_is_fatal() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let client = thread::spawn(move || {
         let stream = UnixStream::connect(path).unwrap();
@@ -692,13 +643,7 @@ fn two_connection_failures_in_one_pump_are_fatal() {
     });
     let endpoint = Endpoint::new().unwrap();
     let path = endpoint.path.clone();
-    let mut runtime = CodexRuntime::new(
-        endpoint,
-        upstream_path,
-        Vec::new(),
-        None,
-        /*workspace_count*/ 1,
-    );
+    let mut runtime = CodexRuntime::new(endpoint, upstream_path, Vec::new(), None, ONE_WORKSPACE);
 
     let barrier = Arc::new(Barrier::new(3));
     let (written_a_tx, written_a_rx) = mpsc::channel();

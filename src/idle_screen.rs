@@ -13,7 +13,6 @@ use std::{
 };
 
 fn terminate_shellsaver(child: &mut std::process::Child) {
-    // Give Shellsaver's signal trap time to restore its alternate screen.
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }

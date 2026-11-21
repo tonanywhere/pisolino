@@ -179,3 +179,27 @@ fn invalid_records_revoke_idle_eligibility() {
     state.disconnect();
     assert_eq!(state.state(), AgentState::Unknown);
 }
+
+#[test]
+fn transport_eof_keeps_a_confirmed_target_but_blocks_another_shutdown() {
+    let mut state = OmpState::new("secret".into());
+    state.observe(snapshot(
+        1,
+        "session",
+        Some("/tmp/session.jsonl"),
+        Some(true),
+        Some(false),
+        Some(0),
+        Some(0),
+        Some(0),
+        Some(0),
+    ));
+    assert_eq!(state.state(), AgentState::Idle);
+    let target = state.resume_target().cloned();
+
+    state.transport_eof();
+
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert_eq!(state.resume_target(), target.as_ref());
+    assert!(!state.shutdown_eligible());
+}

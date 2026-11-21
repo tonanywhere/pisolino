@@ -79,7 +79,6 @@ fn inline_variadic_options_never_swallow_the_prompt() {
     assert_eq!(inline.persistent, args(&["--allowed-tools=Bash"]));
     assert!(inline.replayable);
 
-    // Without an inline value the option owns every following token.
     let separate = Launch::parse(&args(&["--add-dir", "/x", "fix the bug"]), true).unwrap();
     assert_eq!(
         separate.persistent,

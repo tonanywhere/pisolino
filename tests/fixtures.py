@@ -32,7 +32,6 @@ def discover(directory=FIXTURE_DIR):
 
 
 def shape_key(shape):
-    # Labels sort before numeric releases; numeric segments order numerically.
     return tuple((1, int(part)) if part.isdigit() else (0, part)
                  for part in shape.split('.'))
 
@@ -60,7 +59,6 @@ def stage(bin_dir, source=FIXTURE_DIR, shapes=None):
 
 def launch_env(bin_root, shapes=None):
     """Environment that launches the staged bare-name fixtures."""
-    # Staged copies still import the shared tests/ws.py helper.
     return {'PATH': f'{stage(bin_root, shapes=shapes)}:{os.environ["PATH"]}',
             'PYTHONPATH': str(Path(__file__).resolve().parent),
             'FIXTURE_SHAPES': ','.join(
@@ -68,5 +66,4 @@ def launch_env(bin_root, shapes=None):
                 for agent, shape in staged_shapes(shapes).items())}
 
 
-# A malformed, missing, or non-file entry is a suite error before any test runs.
 SHAPES = discover()

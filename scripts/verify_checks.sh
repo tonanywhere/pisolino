@@ -1,11 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Keep the check list from the invoking checkout, but run it on the candidate.
 tools=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd -- "$1"
 
-# Verification must fail on missing dependencies rather than download them.
 export CARGO_NET_OFFLINE=true
 
 python3 "$tools/check_version.py" --root .

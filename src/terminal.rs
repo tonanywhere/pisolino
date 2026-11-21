@@ -199,7 +199,6 @@ impl Drop for Client {
         if matches!(self.child.try_wait(), Ok(Some(_))) {
             return;
         }
-        // Cleanup targets only the owned TUI group, never the shared app server.
         unsafe {
             libc::kill(-(self.child.id() as i32), libc::SIGHUP);
         }

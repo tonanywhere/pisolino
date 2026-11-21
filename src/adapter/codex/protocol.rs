@@ -111,7 +111,6 @@ fn status_value(value: Option<&Value>) -> Option<String> {
         .and_then(|object| string_value(object.get("type")))
 }
 
-// A selected environment remains a context when its root list is sparse.
 fn workspace_count_environments(value: Option<&Value>) -> usize {
     value.and_then(Value::as_array).map_or(0, |environments| {
         environments.iter().fold(0, |count, environment| {
@@ -231,7 +230,6 @@ fn result_from_value(value: Option<&Value>) -> ResultData {
     }
 }
 
-// Traverse rather than materialize skipped values so serde_json enforces its normal limits.
 struct ValidateAny;
 struct ValidateAnyVisitor;
 impl<'de> Visitor<'de> for ValidateAnyVisitor {
@@ -448,7 +446,6 @@ impl<'de> Deserialize<'de> for Params {
     }
 }
 
-// Keep preflight config metadata without owning the otherwise ignored body.
 #[derive(Default)]
 struct ConfigData {
     default_permissions: Option<String>,

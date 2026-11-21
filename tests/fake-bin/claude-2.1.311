@@ -48,8 +48,6 @@ while i < len(args):
     elif name == '--session-id' and value is not None:
         session_opt = value
     elif name == '--settings' and value is not None:
-        # Probed on 2.1.310 and observed on 2.1.311: repeated --settings
-        # replace each other; the last wins.
         settings_arg = value
 
 if session_opt is not None and resume is not None and '--fork-session' not in args:
@@ -154,8 +152,6 @@ def clear_turn():
     fire('SessionEnd', reason='clear')
     state['session_id'] = 'fake-claude-cleared'
     state['prompt_id'] = None
-    # Opt-in saved history for the cleared id, so tests prove the state machine
-    # (not a missing transcript) blocks hibernation after /clear.
     if os.environ.get('FAKE_CLAUDE_CLEAR_TRANSCRIPT') == '1':
         path = transcript()
         path.write_text(json.dumps({
@@ -191,14 +187,11 @@ try:
             break
         for byte in chunk:
             if byte == 0x03:
-                # Stamina mode: a blocked real Claude never exits either.
                 if os.environ.get('FAKE_CLAUDE_IGNORE_EXIT') == '1':
                     continue
                 now = time.monotonic()
                 if c_press is not None and now - c_press <= 0.8:
                     fire('SessionEnd', reason='prompt_input_exit')
-                    # Real 2.1.311 can die with 130 when Ctrl-C reaches it
-                    # before the TUI enables raw mode.
                     sys.exit(int(os.environ.get('FAKE_CLAUDE_EXIT_CODE', '0')))
                 if (c_press is None or now - c_press > 0.8) and os.environ.get(
                         'FAKE_CLAUDE_EXIT_AFTER'):

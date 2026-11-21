@@ -45,7 +45,6 @@ impl ClaudeState {
     }
 
     fn prompt_matches(&self, prompt_id: Option<&str>) -> bool {
-        // Fail closed: a turn is only ended by the event for its own prompt.
         matches!(
             (prompt_id, self.last_prompt_id.as_deref()),
             (Some(current), Some(last)) if current == last
@@ -88,10 +87,6 @@ impl ClaudeState {
             .map(|identity| identity.session_id.as_str())
             != Some(session_id)
         {
-            // A confirmed target is replaced only by an explicit fork switch
-            // while no turn is running. Without an identity, only a session
-            // start or a new prompt may adopt one; late events from the old
-            // session are ignored.
             let fork_switch =
                 event == "SessionStart" && source == Some("fork") && !self.turn_active;
             let may_adopt =
@@ -112,7 +107,6 @@ impl ClaudeState {
         let mut ended_without_session_start = false;
         match event {
             "SessionStart" => {
-                // A late start must not mark a running turn idle.
                 if source != Some("compact") && !self.turn_active {
                     self.reset_flags();
                     self.completed_turn = matches!(source, Some("resume") | Some("fork"));
@@ -120,13 +114,11 @@ impl ClaudeState {
             }
             "UserPromptSubmit" => {
                 self.turn_active = true;
-                // A new prompt invalidates the previous turn's proof.
                 self.completed_turn = false;
                 self.background_blocked = false;
                 self.last_prompt_id = prompt_id.map(str::to_owned);
             }
             "Stop" => {
-                // A Stop for another prompt must not end the active turn.
                 if self.prompt_matches(prompt_id) {
                     self.turn_active = false;
                     self.completed_turn = true;
@@ -138,13 +130,10 @@ impl ClaudeState {
             "StopFailure" => {
                 if self.prompt_matches(prompt_id) {
                     self.turn_active = false;
-                    // A failed turn is not saved history; block until a later Stop.
                     self.completed_turn = false;
                 }
             }
             "Notification" => {
-                // idle_prompt repeats after a completed turn but never proves one.
-                // It may only clear the active flag for the prompt it names.
                 if object.get("notification_type").and_then(Value::as_str) == Some("idle_prompt")
                     && self.last_prompt_id.is_some()
                     && prompt_id == self.last_prompt_id.as_deref()
@@ -165,7 +154,6 @@ impl ClaudeState {
             _ => return,
         }
 
-        // The supervisor's launch cwd, not the hook's cwd, which drifts with `cd`.
         if !ended_without_session_start {
             self.target = if self.state() == AgentState::Idle {
                 self.identity.as_ref().map(|identity| ResumeTarget {

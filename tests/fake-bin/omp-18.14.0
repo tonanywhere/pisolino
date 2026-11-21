@@ -97,8 +97,6 @@ try:
                     if sent_marker:
                         Path(sent_marker).touch()
                     accepted = True
-                    # The gated fast path lets the PTY test stop the supervisor
-                    # while this accepted record is queued, then exit the child.
                     if fast_exit:
                         if fast_exit_gate:
                             while not Path(fast_exit_gate).exists():
@@ -118,7 +116,6 @@ try:
                         os.write(1, b'OMP_REJECTED\r\n')
                         accepted = False
                         continue
-                    # OMP >= 18.13.3 exit drain: query DA1, wait up to 1 s for the reply.
                     os.write(1, b'OMP_DRAIN\r\n\x1b[c')
                     answered = False
                     drained = b''

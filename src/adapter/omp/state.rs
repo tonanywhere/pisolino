@@ -45,8 +45,6 @@ impl OmpState {
         self.last_seq = None;
         self.identity_needs_confirmation = false;
     }
-    // Retain a confirmed target for the final hint, but make transport EOF
-    // ineligible for another idle shutdown.
     pub(super) fn transport_eof(&mut self) {
         let confirmed = self.agent_state == AgentState::Idle && !self.identity_needs_confirmation;
         self.agent_state = AgentState::Unknown;

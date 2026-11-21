@@ -12,7 +12,6 @@ pub(crate) fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Resu
     }
 }
 
-// Retry below WebSocket framing: retrying send() could duplicate a queued message.
 pub(crate) struct InterruptSafe<S>(pub S);
 
 impl<S> Deref for InterruptSafe<S> {

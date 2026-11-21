@@ -147,7 +147,6 @@ if picker:
             target = 'picker-selected'
             if EXPECTED_TARGET is not None and target != EXPECTED_TARGET:
                 raise AssertionError(f'unexpected target {target!r} != {EXPECTED_TARGET!r}')
-            # Codex closes its picker connection before opening the TUI session.
             ws.send(stream, b'', masked=True, opcode=8)
             stream.close()
             stream = ws.connect(path)
@@ -251,8 +250,6 @@ try:
                 ws.send(stream, {'id': 4, 'method': 'thread/start', 'params': {'threadId': target}}, masked=True)
                 os.write(1, b'CHANGED fixture-second\r\n')
             elif data == b'C':
-                # The in-TUI resume picker opens a second connection while the
-                # main session stays connected.
                 picker_stream = ws.connect(path)
                 ws.send(picker_stream, {'id': 1, 'method': 'initialize', 'params': {}}, masked=True)
                 receive_result(picker_stream, 1)
@@ -277,7 +274,6 @@ try:
                 if os.environ.get('FAKE_STALL_READER'):
                     time.sleep(1)
             elif data == b'X':
-                # Reserved opcode in a masked frame: the proxy pump reports an error.
                 stream.sendall(b'\x83\x80\x00\x00\x00\x00')
             elif data == b'D':
                 ws.send(stream, b'', masked=True, opcode=8)

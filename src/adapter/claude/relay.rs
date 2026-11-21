@@ -7,7 +7,6 @@ pub(super) const RELAY_ARG: &str = "__claude-hook";
 pub(super) const SOCKET_ENV: &str = "PISOLINO_CLAUDE_SOCKET";
 pub(super) const AUTH_ENV: &str = "PISOLINO_CLAUDE_AUTH";
 
-// Only a turn boundary is needed, so per-tool and compaction events stay out.
 pub(super) const HOOK_EVENTS: &[&str] = &[
     "SessionStart",
     "UserPromptSubmit",
@@ -31,7 +30,6 @@ fn count_field(object: &Map<String, Value>, key: &str) -> Value {
         .map_or(Value::Null, |items| Value::from(items.len() as u64))
 }
 
-// Hook payloads carry prompts and tool output; the supervisor only needs ids and counts.
 fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     let value: Value = serde_json::from_slice(stdin).ok()?;
     let object = value.as_object()?;
@@ -62,8 +60,6 @@ fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     serde_json::to_vec(&record).ok()
 }
 
-// Claude reports hook failures in its UI and treats exit 2 as a block, so the relay
-// stays silent and successful on every failure path.
 pub(super) fn relay_main() -> Result<()> {
     let (Ok(socket_path), Ok(auth)) = (std::env::var(SOCKET_ENV), std::env::var(AUTH_ENV)) else {
         return Ok(());
@@ -86,7 +82,6 @@ fn quote_exe(exe: &str) -> String {
 }
 
 fn relay_path(exe: &str) -> (&str, bool) {
-    // Strip the suffix only when the original path still exists.
     let path = exe
         .strip_suffix(" (deleted)")
         .filter(|path| std::path::Path::new(path).exists())

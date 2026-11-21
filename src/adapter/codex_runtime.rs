@@ -125,7 +125,6 @@ impl CodexRuntime {
             let bridged = bridge(downstream, &upstream, downstream_timeout, upstream_timeout)
                 .map_err(|error| error.to_string());
             let _ = sender.send(bridged);
-            // Wakes the event loop; the payload is irrelevant.
             let mut signal = signal;
             let _ = signal.write_all(&[0]);
         });
@@ -205,8 +204,6 @@ impl AgentRuntime for CodexRuntime {
         } else {
             self.disconnected_at = None;
         }
-        // A handshake finishes on its own thread; install or drop it here so
-        // the event loop never waits on a stalled peer.
         let mut completed = Vec::new();
         let mut initial_failure = None;
         let mut retained = Vec::new();
@@ -248,14 +245,10 @@ impl AgentRuntime for CodexRuntime {
             }
             self.dropped = self.dropped.saturating_add(1);
         }
-        // Codex opens a second connection for the in-TUI resume picker while
-        // the main session stays connected.
         if revents.first().is_some_and(|events| {
             events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
         }) {
             if let Some(downstream) = self.endpoint.accept()? {
-                // Accept one connection per pump so queued connections cannot
-                // starve the event loop.
                 let initial = self.proxies.is_empty();
                 let (downstream_timeout, upstream_timeout) = if initial {
                     (HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)
@@ -320,9 +313,6 @@ impl AgentRuntime for CodexRuntime {
         self.shutdown_started = None;
     }
     fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
-        // A shutdown request that lands after the TUI restores cooked mode
-        // becomes a real interrupt; the supervisor only accepts it after a
-        // recent user Ctrl-C or a requested shutdown.
         use std::os::unix::process::ExitStatusExt;
         status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
     }

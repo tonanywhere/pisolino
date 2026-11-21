@@ -1,7 +1,3 @@
-// Lifecycle contract for the owned per-profile Codex app server: it is started
-// once, reused while the profile's forwarded values are unchanged, restarted
-// when they change, and its process group and socket directory are gone once
-// the driver is dropped. A layered profile keeps the shared daemon instead.
 use pisolino::adapter::{codex::Driver, AgentDriver};
 use std::{
     ffi::OsString,
@@ -110,7 +106,6 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     std::env::set_var("FAKE_APP_SERVER_SPAWNS", &paths.spawns);
     std::env::set_var("FAKE_APP_SERVER_PID", &paths.pid);
 
-    // The shared daemon, served by a second fake, must survive every step.
     let shared_dir = paths.home.join("app-server-control");
     fs::create_dir_all(&shared_dir).unwrap();
     let shared_socket = shared_dir.join("app-server-control.sock");
@@ -130,7 +125,6 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     );
     wait_for(&shared_socket);
 
-    // A flat profile owns one server carrying its scalars, reused unchanged.
     let flat = launch("deepseek");
     let mut driver = Driver::new(&flat).unwrap();
     driver.launch(&flat).unwrap();
@@ -155,7 +149,6 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
         "an unchanged profile must reuse the running server"
     );
 
-    // Editing the profile while the client sleeps restarts the server with it.
     let first_pid = owned_pid(&paths);
     fs::write(
         paths.home.join("deepseek.config.toml"),
@@ -186,8 +179,6 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     );
     wait_gone(first_pid);
 
-    // A profile that now needs Codex's layering releases the owned server and
-    // falls back to the shared daemon.
     let second_pid = owned_pid(&paths);
     fs::write(
         paths.home.join("deepseek.config.toml"),
@@ -216,8 +207,6 @@ fn profile_launches_own_their_server_only_when_the_profile_is_flat() {
     assert!(shared_socket.exists(), "the shared socket disappeared");
     drop(driver);
 
-    // A server that ignores SIGTERM and owns a child still goes down: the
-    // driver escalates to SIGKILL for the whole group.
     fs::write(
         paths.home.join("stubborn.config.toml"),
         "model_provider = \"deepseek\"\nmodel = \"deepseek-flash\"\n",
