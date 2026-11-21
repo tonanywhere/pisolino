@@ -86,11 +86,12 @@ temporary clone is removed on normal success, failure, or keyboard interruption;
 neither original branch, index, nor worktree registry is changed. No actual
 integration is performed.
 
-The verification tools scrub inherited `GIT_*` variables and run Python with
-`-B`, so an inherited repository context cannot redirect the clone and a stray
-import cache cannot dirty the target before its cleanliness check. Shellsaver
-discovery for the candidate resolves a sibling `ohmyzsh` against the invoking
-checkout, because the temporary clone has no siblings.
+`verify_merge.py` clears inherited Git repository variables (`GIT_DIR`,
+`GIT_WORK_TREE`, and similar), so the caller's repository cannot redirect the
+clone. `verify.sh` runs it with `python3 -B`, so an import cache cannot dirty
+the target before its cleanliness check. Shellsaver discovery resolves a sibling
+`ohmyzsh` against the invoking checkout, because the temporary clone has no
+siblings.
 
 Integration requires the merged stable version to exceed target HEAD and match
 `Cargo.lock`.

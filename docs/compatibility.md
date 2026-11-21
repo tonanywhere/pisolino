@@ -68,12 +68,19 @@ The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not
 logged or retained as terminal history. The proxy directory is private to your
 user and is removed on normal cleanup. If the server is not already running,
-the driver starts it through Codex's normal daemon command. The bridge keeps
-Codex's 64 MiB frame cap, which startup catalogs (over 13 MiB) need, and
-forwards the server's `x-codex-websocket-max-unfragmented-message-bytes`
-header. Per-read timeouts alone cannot bound a peer that trickles bytes, so a
-watchdog shuts both sockets down at one total deadline; a connect that stalls
-leaves its helper thread blocked until the server answers.
+the driver starts it through Codex's normal daemon command.
+
+Proxy limits:
+
+- The bridge raises tungstenite's default limits to Codex's own 64 MiB frame
+  cap, because startup catalogs can exceed 13 MiB. It also forwards the
+  server's `x-codex-websocket-max-unfragmented-message-bytes` header.
+- A watchdog closes both sockets at one total deadline, because per-read
+  timeouts cannot bound a peer that trickles bytes.
+- A connect that stalls leaves its helper thread blocked until the server
+  answers.
+- After a large frame, a socket is rebuilt to release its buffers only when it
+  holds no partial or unread data, because rebuilding resets its parser.
 
 Codex connects through its explicit remote transport even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
@@ -109,7 +116,7 @@ SIGKILL of the supervisor cannot clean up: that server and its temporary socket
 directory stay behind. The socket directory is mode 0700 because Codex refuses
 a socket whose parent other users could write to. Readiness means a real
 connection, not a successful bind. The server leads its own process group, so
-the MCP children it may spawn stop with it.
+any MCP processes it spawns stop with it.
 
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
 Codex 0.166 detaches from the task, closes its transport, and asks the terminal
@@ -263,6 +270,9 @@ Accepted limits in this version:
   `allowManagedHooksOnly` are documented Claude settings with the same effect;
   the fixture does not model them. A `--setting-sources` value does not suppress
   the injected hooks (observed on 2.1.311).
+- A `/resume` into a session started in another worktree reports a transcript
+  path that does not exist. The adapter then searches Claude's project
+  directories for the session; if none is found, the launch never hibernates.
 - Background and scheduled work is visible only through the `background_tasks`
   and `session_crons` arrays on `Stop`. A background task that finishes without
   waking the session keeps hibernation blocked until the next `Stop`.

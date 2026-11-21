@@ -34,12 +34,11 @@ lifecycle tests fail if the checkout is missing; they do not silently skip.
 python3 tests/pty_harness.py
 ```
 
-Covers terminal restoration and owned-process cleanup with the fake agent
-fixtures. These tests require Linux `/proc`; they skip elsewhere. The harness
-runs the binary under `setsid --ctty` so each session has a controlling
-terminal; `setsid` comes from util-linux. It uses `setsid` rather than a
-`preexec_fn`, which deadlocks after fork, and kills a hung session's process
-group so no daemons outlive a test. It also fails if
+Covers terminal restoration and owned-process cleanup with the fixtures. These
+tests require Linux `/proc`; they skip elsewhere. The harness runs the binary
+under `setsid --ctty` (from util-linux) so each session has a controlling
+terminal; a Python `preexec_fn` would deadlock after fork. A hung session's
+process group is killed so no daemons outlive a test. It also fails if
 `target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
 `src/**/*.rs`, so a stale build cannot produce a green run.
 
