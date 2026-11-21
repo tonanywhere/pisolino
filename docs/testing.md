@@ -37,7 +37,9 @@ python3 tests/pty_harness.py
 Covers terminal restoration and owned-process cleanup with the fake agent
 fixtures. These tests require Linux `/proc`; they skip elsewhere. The harness
 runs the binary under `setsid --ctty` so each session has a controlling
-terminal; `setsid` comes from util-linux. It also fails if
+terminal; `setsid` comes from util-linux. It uses `setsid` rather than a
+`preexec_fn`, which deadlocks after fork, and kills a hung session's process
+group so no daemons outlive a test. It also fails if
 `target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
 `src/**/*.rs`, so a stale build cannot produce a green run.
 
@@ -84,7 +86,9 @@ line wrapping and cursor positions compared with what a user sees. That trade
 is intentional.
 
 Limits: the mode tracker covers only the modes listed above, so a new mode needs
-an entry in `TRACKED_MODES`.
+an entry in `TRACKED_MODES`. pyte does not switch alternate-screen buffers, so
+ordering between the idle screen and the relaunched client is asserted on raw
+byte order, not on a snapshot.
 
 ## Fake agent fixtures
 
@@ -117,8 +121,10 @@ The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
 under the bare names `codex`, `omp`, and `claude`, then prepends that directory
 to `PATH`.
-`latest` is derived, never checked in, so it cannot go stale. Staged copies
-still import the shared helper `tests/ws.py`; the harness exposes the tests
+`latest` is derived, never checked in, so it cannot go stale. Shape order
+compares each dot-separated segment numerically when it is all digits, and
+labels sort before numeric releases. Staged copies still import the shared
+helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.
 
 Adding a shape is purely additive: copy the closest fixture to `<agent>-X.Y.Z`,

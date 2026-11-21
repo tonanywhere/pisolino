@@ -39,6 +39,21 @@ relay).
 5. Add a transport implementation if the agent uses a different event
    transport; see `src/transport.rs`.
 
+## Supervisor internals
+
+- The poll set is `stdin`, the client PTY, `stdout`, the signal pipe, then the
+  runtime's descriptors; runtime `revents` are sliced from index 4.
+- Terminal teardown runs after `Client` and the runtime are dropped: restore
+  termios, reset emulator modes (alternate screen, mouse, focus, bracketed
+  paste), clear the main screen, then either print the final hint or hand over
+  to Shellsaver. The final hint is written without CSI 3J so scrollback
+  survives, because native output may already have restored the alternate
+  screen. Shellsaver gets SIGTERM plus a one-second grace to restore its
+  alternate screen before SIGKILL.
+- The Codex proxy rebuilds a WebSocket to release a large frame's buffers only
+  when that socket has no pending write, no unfinished fragment, no uncertain
+  read, and no unread frame, because rebuilding resets its parser.
+
 ## What stays shared
 
 - `src/terminal.rs` — terminal control and restoration.

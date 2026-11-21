@@ -68,7 +68,12 @@ The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not
 logged or retained as terminal history. The proxy directory is private to your
 user and is removed on normal cleanup. If the server is not already running,
-the driver starts it through Codex's normal daemon command.
+the driver starts it through Codex's normal daemon command. The bridge keeps
+Codex's 64 MiB frame cap, which startup catalogs (over 13 MiB) need, and
+forwards the server's `x-codex-websocket-max-unfragmented-message-bytes`
+header. Per-read timeouts alone cannot bound a peer that trickles bytes, so a
+watchdog shuts both sockets down at one total deadline; a connect that stalls
+leaves its helper thread blocked until the server answers.
 
 Codex connects through its explicit remote transport even though the server is
 local. That mode differs from normal local-daemon mode for some configuration
@@ -101,7 +106,10 @@ keeps the shared daemon without a debug line. If the owned server exits or does
 not accept a connection within five seconds, the launch aborts with
 `Codex profile server <name> did not start`; there is no fallback at that point.
 SIGKILL of the supervisor cannot clean up: that server and its temporary socket
-directory stay behind.
+directory stay behind. The socket directory is mode 0700 because Codex refuses
+a socket whose parent other users could write to. Readiness means a real
+connection, not a successful bind. The server leads its own process group, so
+the MCP children it may spawn stop with it.
 
 Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
 Codex 0.166 detaches from the task, closes its transport, and asks the terminal
@@ -181,7 +189,9 @@ automatic hibernation conservatively because their value arity cannot be
 reconstructed safely. This includes separate-token values for loader options
 such as `--hook`, `--extension`, and `--trusted-extension`: an extension may
 register the same long name with boolean arity. Inline loader values remain
-replayable when their upstream meaning is unambiguous. The original launch
+replayable when their upstream meaning is unambiguous. A flag-looking token
+after `--plan` stays a separate flag rather than becoming its value, because an
+extension may re-register `--plan` with boolean arity. The original launch
 arguments remain available to the running TUI, and safe known options are
 retained for exact-session wake.
 
@@ -201,8 +211,12 @@ lifecycle through hooks. Each supervised launch injects a hooks document with
 are never read or written. Every hook runs the pisolino executable itself,
 which forwards a reduced record (ids, event name, and background-task counts,
 never prompt or tool content) to a private Unix datagram socket owned by the
-supervisor. Shutdown is Ctrl-C sent through the PTY; as for Codex, input that
-arrives after the request is delivered cannot revoke it.
+supervisor. Only turn boundaries are relayed — `SessionStart`,
+`UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`, and `SessionEnd`;
+per-tool and compaction events are dropped. The relay prints nothing and exits
+successfully on every failure path, because Claude shows hook failures in its
+UI and treats exit 2 as a block. Shutdown is Ctrl-C sent through the PTY; as
+for Codex, input that arrives after the request is delivered cannot revoke it.
 
 Supervised versus direct commands:
 
@@ -218,6 +232,11 @@ Supervised versus direct commands:
   `--dangerously-load-development-channels`, unknown short flags, and unknown
   long options with a separate value mark the launch unreplayable: it stays
   supervised but never hibernates.
+- Options that select a session (`--resume/-r`, `--session-id`, `--from-pr`,
+  `--name/-n`, and the `--continue/-c` and `--fork-session` flags) are never
+  replayed; wake passes the exact session instead. An inline variadic value
+  (`--add-dir=...`) ends capture, so the tokens after it are prompts and stay
+  out of the replay.
 
 Hibernation requires a confirmed idle session with saved history. Two extra
 guards apply:
@@ -225,15 +244,20 @@ guards apply:
 - The session transcript must exist, be non-empty, and have an mtime at least
   10 seconds old. Hook payloads alone do not prove the file is flushed, and a
   missed busy event would otherwise let the idle timer interrupt live work.
+  The resume target carries the supervisor's launch cwd, never the hook's,
+  which drifts with `cd`.
 - A `Stop` or `StopFailure` only applies to the turn whose `prompt_id` matches;
   an event without a prompt id never ends a turn. A `Stop` without a preceding
   prompt for the same session is therefore not proof of a saved turn. Sessions
   cleared in the TUI drop the resume target even if a spurious `Stop` follows.
+  A `StopFailure` ends the turn without saving history: state stays unknown
+  until a later `Stop`.
 
 Accepted limits in this version:
 
 - A user-supplied `--settings` replaces the injected document, so such launches
-  are supervised but never hibernate. Repeated `--settings` values do not merge.
+  are supervised but never hibernate. Repeated `--settings` values do not merge;
+  the last one wins.
 - `--bare` and `--safe-mode` produce no hook events (observed on 2.1.311), so
   those launches never hibernate. `disableAllHooks` and a managed
   `allowManagedHooksOnly` are documented Claude settings with the same effect;
