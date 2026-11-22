@@ -1,8 +1,8 @@
 # pisolino
 
-Closes an idle Codex, OMP, Claude, or pi terminal client and resumes its saved conversation
-with a keypress. One small Rust supervisor runs per managed terminal session;
-the agents' shared services keep running.
+Closes an idle Codex, OMP, Claude, pi, or opencode terminal client and resumes
+its saved conversation with a keypress. One small Rust supervisor runs per
+managed terminal session; the agents' shared services keep running.
 
 ```zsh
 codex   # supervised: hibernates after 15 idle minutes, Enter or a printable key wakes it

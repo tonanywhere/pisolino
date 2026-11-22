@@ -20,7 +20,11 @@ pi
 claude
 ```
 
-All four wrappers preserve the agent's normal interactive TUI and accept its
+```zsh
+opencode
+```
+
+All five wrappers preserve the agent's normal interactive TUI and accept its
 normal arguments.
 
 ## Resume a saved conversation
@@ -77,6 +81,20 @@ claude --resume
 claude --resume SESSION_ID
 ```
 
+opencode:
+
+```zsh
+opencode --continue
+```
+
+```zsh
+opencode --session SESSION_ID
+```
+
+```zsh
+opencode -s SESSION_ID
+```
+
 Bare `codex resume` stays supervised through Codex's picker until you select a
 saved session. A `/resume` switch inside any TUI also stays supervised;
 hibernation and wake then target the newly selected exact session ID.
@@ -106,17 +124,18 @@ wake key is consumed.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
   it. For Codex and Claude a client that ignores the interrupt ends the run
-  after the five-second timeout; an OMP or pi prepare-phase timeout instead
-  cancels hibernation and leaves the session supervised. For OMP and pi, input
-  after they accept shutdown is kept as the wake key.
+  after the five-second timeout; an OMP, pi, or opencode prepare-phase timeout
+  instead cancels hibernation and leaves the session supervised. For OMP, pi,
+  and opencode, input after they accept shutdown is kept as the wake key.
 
 ## Read the resume hint
 
-After a normal exit with a confirmed saved session, Codex prints one
-shell-quoted `codex resume ...` command, OMP and Claude print one shell-quoted
-`omp --resume ...` or `claude --resume ...` command, and pi prints one
-shell-quoted `pi '--session' ...` command, after terminal restoration. Empty or
-unconfirmed sessions print no hint.
+After a normal exit with a confirmed saved session, each agent gets a `Resume
+this session with` line followed by one shell-quoted command: `codex resume ...`
+for Codex, `omp --resume ...` or `claude --resume ...` for OMP and Claude,
+`pi '--session' ...` for pi, and the opencode session command (see
+[compatibility.md](compatibility.md#opencode-adapter) for its exact form). They
+appear after terminal restoration; empty or unconfirmed sessions print no hint.
 
 Ctrl-C from the idle screen replaces the wake message with that same final
 command.

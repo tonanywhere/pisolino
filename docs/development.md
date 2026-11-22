@@ -8,8 +8,9 @@ Run every command from the repository root.
   runs offline; missing dependencies fail instead of downloading.
 - Zsh.
 - Python 3.11+.
-- Bun, for the OMP TypeScript runtime checks (`tests/omp_extension_runtime.ts`).
-  The gate fails when Bun is missing.
+- Bun, for the OMP and opencode TypeScript runtime checks
+  (`tests/omp_extension_runtime.ts`, `tests/opencode_plugin_runtime.ts`). The
+  gate fails when Bun is missing.
 - Node 22.19 or newer, for the pi TypeScript runtime checks
   (`tests/pi_extension_runtime.ts`). The gate fails when Node is missing.
 - An Oh My Zsh checkout containing `tools/shellsaver.zsh`. It is not vendored
@@ -26,9 +27,10 @@ the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
 not require a version increase against any other branch.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
-release build, the OMP TypeScript runtime checks through Bun, the pi TypeScript
-runtime checks through Node, Zsh checks, and the fake agent PTY tests. It stops
-at the first failure and never runs live Codex, OMP, pi, or Claude tests.
+release build, the OMP and opencode TypeScript runtime checks through Bun, the
+pi TypeScript runtime checks through Node, Zsh checks, and the fake agent PTY
+tests. It stops at the first failure and never runs live Codex, OMP, pi, or
+Claude tests.
 
 ## Test a worktree in this shell
 
@@ -38,8 +40,8 @@ source scripts/prepare-shell.zsh
 ```
 
 The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
-`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, `pi`, and
-`claude` wrappers.
+`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, `claude`,
+`pi`, and `opencode` wrappers.
 It launches no agent and changes no global configuration.
 
 Launch an agent yourself when ready. An eligible saved session must be idle

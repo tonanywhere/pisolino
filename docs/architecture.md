@@ -12,13 +12,16 @@ differences live in `src/adapter/mod.rs` behind two traits:
   supervisor never sees agent-specific handshake steps.
 
 Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`,
-`src/adapter/claude.rs`, and `src/adapter/pi.rs`. OMP's driver (`omp.rs`)
-delegates to `src/adapter/omp/`: `protocol.rs` (lifecycle records and decoder),
-`state.rs` (identity and state), `runtime.rs` (runtime and shutdown), and
-`launch.rs` (argument classification and launch auth). pi's driver (`pi.rs`)
-does the same under `src/adapter/pi/`. Claude's driver (`claude.rs`) does
-the same under `src/adapter/claude/`: `relay.rs` (hook relay and settings),
-`state.rs`, `runtime.rs`, and `launch.rs`.
+`src/adapter/claude.rs`, `src/adapter/pi.rs`, and `src/adapter/opencode.rs`.
+OMP's driver (`omp.rs`) delegates to `src/adapter/omp/`: `protocol.rs`
+(lifecycle records and decoder), `state.rs` (identity and state), `runtime.rs`
+(runtime and shutdown), and `launch.rs` (argument classification and launch
+auth). pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. opencode's
+driver (`opencode.rs`) mirrors that layout under `src/adapter/opencode/` and
+injects its Bun TUI plugin from `src/adapter/opencode_plugin.ts` through
+`OPENCODE_TUI_CONFIG`. Claude's driver (`claude.rs`) does the same under
+`src/adapter/claude/`: `relay.rs` (hook relay and settings), `state.rs`,
+`runtime.rs`, and `launch.rs`.
 
 Codex's driver (`codex.rs`) keeps its WebSocket-proxying runtime in
 `src/adapter/codex_runtime.rs` and its JSON-RPC decoding in

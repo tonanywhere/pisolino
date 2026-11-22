@@ -46,7 +46,7 @@ curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/ins
 ## Verify
 
 ```zsh
-zsh -ic 'whence -w codex omp claude; whence -p pisolino'
+zsh -ic 'whence -w codex omp claude pi opencode; whence -p pisolino'
 ```
 
 Expected output: `function` for each wrapper, then the installed binary path.

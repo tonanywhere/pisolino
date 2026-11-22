@@ -7,6 +7,8 @@
   `tests/fake-bin/`.
 - OMP.
 - pi.
+- opencode, using the TUI-plugin snapshot shape in
+  `tests/fake-bin/opencode-1.19.6`.
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
@@ -19,9 +21,9 @@ Interactive launches are supervised, including `-C`, attached `-C/path`, `-m`,
 attachments. Each image option consumes its variadic image values.
 
 Commands in `NON_INTERACTIVE`, including `exec`/`e` and `apply`/`a`, run
-directly without supervision. `codex login` and `codex --version` (and the OMP
-and pi equivalents) run the real agent directly without a PTY, preserving
-stdin, stdout, stderr, arguments, and exit status.
+directly without supervision. `codex login` and `codex --version` (and the OMP,
+pi, and opencode equivalents) run the real agent directly without a PTY,
+preserving stdin, stdout, stderr, arguments, and exit status.
 
 Help and version flags pass directly when they follow positional prompts or
 targets, for example `hello --help`, `resume SESSION PROMPT --help`, `fork -h`,
@@ -241,6 +243,42 @@ Unknown long options with a separate following token disable automatic
 hibernation conservatively because their value arity cannot be reconstructed
 safely; inline `--flag=value` forms remain replayable. An unknown short option
 also disables hibernation, and pi rejects it at launch.
+
+## opencode adapter
+
+opencode's normal TUI remains in control. Pisolino loads its private lifecycle
+TUI plugin through `OPENCODE_TUI_CONFIG`, a temporary JSON config whose
+`plugin` array names the injected plugin file; the user's global `tui.json` is
+never edited. It does not modify opencode's source, global settings, or user
+configuration.
+
+Hibernation requires a confirmed idle session with saved history: at least one
+user message and one completed assistant message. A snapshot is busy while any
+session is busy or retrying, including subagent sessions; a missing or
+uncomputable busy value is unknown and blocks hibernation. The home screen and
+other non-session routes have no session identity, so they never hibernate and
+they clear the resume target without revoking the connection.
+
+Invocations that run directly without supervision:
+
+- stdin is not a TTY;
+- `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is already set, so the injected
+  plugin would be replaced or not loaded;
+- `--help`/`-h`, `--version`/`-v`, or `--pure` appears before `--`;
+- an option opencode 1.19.6 does not define appears (opencode exits 1 on it);
+- the first positional is a subcommand (`run`, `serve`, `auth`, `session`, and
+  the rest of opencode's command list).
+
+Resume arguments are the confirmed project directory followed by the saved
+session: `opencode '<cwd>' '--session' 'ses_…'`. Safe options such as
+`--model`, `--agent`, `--cors`, and `--log-level` are replayed in their original
+token form, including `--model=a/b`. One-shot selectors and input
+(`--continue/-c`, `--session/-s`, `--fork`, `--prompt`) and the project
+positional are never replayed. opencode's own exit epilogue
+(`Continue  opencode -s <id>`) is left in place.
+
+The adapter tracks opencode 1.19.6. An option added upstream that this adapter
+does not know makes the launch a passthrough until the adapter is updated.
 
 ## Claude adapter
 

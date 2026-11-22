@@ -2,8 +2,9 @@
 
 ## Project Structure & Module Organization
 
-`pisolino` supervises idle Codex clients and resumes saved conversations.
-`pisolino.plugin.zsh` provides the `codex` shell wrapper.
+`pisolino` supervises idle Codex, OMP, Claude, pi, and opencode clients and
+resumes saved conversations. `pisolino.plugin.zsh` provides the agent shell
+wrappers.
 
 - `src/adapter/`: agent-specific launch, configuration, and protocol handling.
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
@@ -12,7 +13,7 @@
 - `src/**/*_tests.rs`: Rust unit tests, one sibling file per tested module,
   mounted with `#[cfg(test)] #[path = …] mod tests;`.
 - `tests/`: Rust integration tests, Zsh assertions, Python PTY tests, and fake
-  Codex fixtures.
+  agent fixtures.
 - `docs/`: human documentation intended for publication in the repository.
 - `.agents/`: all agent work artifacts, including plans, research, reviews,
   verification evidence, scratch files, and handoff notes. Apply this rule
@@ -23,10 +24,10 @@
 - Shell: Zsh wrapper in `pisolino.plugin.zsh`. Shellsaver comes from an Oh My
   Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
 - Adapters: Codex (`src/adapter/codex.rs`, upstream
-  <https://github.com/openai/codex>), Claude, OMP, and pi under `src/adapter/`.
-  Supported protocol shapes are the fixtures under `tests/fake-bin/`; that
-  directory is the policy. Check upstream docs for current protocol/resume
-  behavior when adding a shape.
+  <https://github.com/openai/codex>), Claude, OMP, pi, and opencode under
+  `src/adapter/`. Supported protocol shapes are the fixtures under
+  `tests/fake-bin/`; that directory is the policy. Check upstream docs for
+  current protocol/resume behavior when adding a shape.
 
 ## Build, Test, and Development Commands
 
@@ -37,6 +38,8 @@ cargo build --release              # Build the executable used by Python tests.
 cargo test                         # Run Rust unit and integration tests.
 cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
+bun run tests/omp_extension_runtime.ts     # OMP TypeScript runtime checks.
+bun run tests/opencode_plugin_runtime.ts   # opencode TypeScript runtime checks.
 zsh -n pisolino.plugin.zsh        # Check plugin syntax.
 zsh tests/plugin.zsh               # Verify wrapper arguments and errors.
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
