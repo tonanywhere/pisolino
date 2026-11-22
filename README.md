@@ -11,7 +11,7 @@ codex   # supervised: hibernates after 15 idle minutes, Enter or a printable key
 Requires Linux, Zsh, and Oh My Zsh. Install the latest release:
 
 ```zsh
-curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
 Then add `pisolino` to `plugins=(...)` in `~/.zshrc`; see

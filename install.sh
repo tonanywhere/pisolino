@@ -1,13 +1,13 @@
 #!/bin/sh
 # Install pisolino from a GitHub release.
-#   curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 # Environment:
 #   PISOLINO_VERSION   release tag to install, such as v0.4.2 (default: latest)
 #   PISOLINO_BIN_DIR   binary destination (default: ~/.local/bin)
 #   ZSH_CUSTOM         Oh My Zsh custom directory (default: $ZSH/custom)
 set -eu
 
-repo="ton-anywhere/pisolino"
+repo="tonanywhere/pisolino"
 
 fail() {
     echo "pisolino install: $*" >&2

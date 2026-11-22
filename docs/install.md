@@ -9,7 +9,7 @@
 ## Quick install
 
 ```zsh
-curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
 The script downloads the latest release for your architecture, verifies its
@@ -40,7 +40,7 @@ Installer settings, passed as environment variables to `sh`:
 | `ZSH_CUSTOM` | `$ZSH/custom` | Oh My Zsh custom directory |
 
 ```zsh
-curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | PISOLINO_VERSION=v0.4.2 sh
+curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | PISOLINO_VERSION=v0.4.2 sh
 ```
 
 ## Verify

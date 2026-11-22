@@ -103,4 +103,4 @@ release:
 
     git tag -a "$tag" -m "Release ${tag#v}"
     git push origin "$tag"
-    echo "Pushed $tag. The release workflow publishes it: https://github.com/ton-anywhere/pisolino/actions/workflows/release.yml"
+    echo "Pushed $tag. The release workflow publishes it: https://github.com/tonanywhere/pisolino/actions/workflows/release.yml"
