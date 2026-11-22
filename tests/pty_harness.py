@@ -244,7 +244,7 @@ SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
 TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
 MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
 TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
-FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session')
+FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session|ses_fakeopencode|fake-opencode-session')
 CLAUDE_SOCKET_PREFIX = 'pisolino-claude-'
 
 
@@ -435,10 +435,10 @@ class FixtureTests(unittest.TestCase):
 
     def test_discover_orders_shapes_numerically(self):
         directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                     'omp-18.14.0', 'claude-2.1.311'])
+                                     'omp-18.14.0', 'claude-2.1.311', 'opencode-1.19.6'])
         self.assertEqual(fixtures.discover(directory),
                          {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1', '18.14.0'],
-                          'claude': ['2.1.311']})
+                          'claude': ['2.1.311'], 'opencode': ['1.19.6']})
 
     def test_discover_rejects_bare_names_and_missing_agents(self):
         bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
@@ -456,20 +456,21 @@ class FixtureTests(unittest.TestCase):
 
     def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
         source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                  'claude-2.1.311'])
-        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.311'):
+                                  'claude-2.1.311', 'opencode-1.19.6'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.311',
+                     'opencode-1.19.6'):
             (source / name).chmod(0o755)
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
             for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1'),
-                                 ('claude', '2.1.311')):
+                                 ('claude', '2.1.311'), ('opencode', '1.19.6')):
                 staged = bin_dir / agent
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
 
     def test_stage_honors_a_requested_older_shape(self):
         source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                  'claude-2.1.311'])
+                                  'claude-2.1.311', 'opencode-1.19.6'])
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'older', source=source,
                                      shapes={'codex': '0.9.0'})
@@ -572,7 +573,8 @@ class LifecycleTests(unittest.TestCase):
                     'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
         for key in [key for key in self.env
-                    if (key.startswith('FAKE_CLAUDE_') and key != 'FAKE_CLAUDE_DIR')
+                    if (key.startswith(('FAKE_CLAUDE_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
+                        and key != 'FAKE_CLAUDE_DIR')
                     or key == 'PISOLINO_DEBUG']:
             self.env.pop(key)
         self.sessions = []
@@ -894,6 +896,92 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q')
         session.finish()
         self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_opencode_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
+        record = Path(self.directory.name) / 'opencode-argv.json'
+        self.env.update({
+            'FAKE_OPENCODE_CWD': "/tmp/opencode cwd/it's",
+            'FAKE_OPENCODE_RECORD_ARGS': str(record),
+        })
+        session = TerminalSession(
+            self.env,
+            minutes='0',
+            agent='opencode',
+            agent_args=('--prompt', 'secret prompt'),
+        )
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.send(b'Q')
+        session.finish()
+        output = bytes(session.output)
+        self.assertEqual(output.count(b'Resume this session with'), 1)
+        self.assertIn(
+            b"opencode '/tmp/opencode cwd/it'\\''s' '--session' 'ses_fakeopencode'",
+            output)
+        self.assertNotIn(b'secret prompt', output[output.find(b'Resume this session with'):])
+        self.assertEqual(
+            [json.loads(line) for line in record.read_text().splitlines() if line],
+            [['--prompt', 'secret prompt']],
+        )
+        self.assert_screen(session, self._testMethodName)
+
+    def test_opencode_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+        self.env['FAKE_OPENCODE_CWD'] = "/tmp/opencode cwd/it's"
+        session = TerminalSession(self.env, minutes='.01', agent='opencode')
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.wait(b'opencode client closed')
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_opencode_empty_session_does_not_print_resume_hint(self):
+        self.env['FAKE_OPENCODE_SAVED_HISTORY'] = '0'
+        session = TerminalSession(self.env, minutes='0', agent='opencode')
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_opencode_unconfirmed_identity_does_not_print_stale_resume_hint(self):
+        self.env['FAKE_OPENCODE_SWITCH_IDENTITY'] = '1'
+        session = TerminalSession(self.env, minutes='0', agent='opencode')
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_opencode_idle_hibernates_and_wakes_exact_session(self):
+        record = Path(self.directory.name) / 'opencode-wake-argv.json'
+        self.env.update({
+            'FAKE_OPENCODE_CWD': "/tmp/opencode cwd/it's",
+            'FAKE_OPENCODE_RECORD_ARGS': str(record),
+        })
+        session = TerminalSession(
+            self.env,
+            minutes='.01',
+            agent='opencode',
+            agent_args=('--prompt', 'secret prompt'),
+        )
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.wait(b'opencode client closed')
+        self.assertEqual(bytes(session.output).count(b'OPENCODE_READY fake-opencode-session'), 1)
+        session.send(b'x')
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        self.assertEqual(bytes(session.output).count(b'OPENCODE_READY fake-opencode-session'), 2)
+        session.finish()
+        recorded = [json.loads(line) for line in record.read_text().splitlines() if line]
+        self.assertEqual(
+            recorded,
+            [
+                ['--prompt', 'secret prompt'],
+                ['/tmp/opencode cwd/it\'s', '--session', 'ses_fakeopencode'],
+            ],
+        )
 
     def test_omp_exit_drain_reply_reaches_client_and_idle_screen_wakes_exact_session(self):
         session = TerminalSession(self.env, minutes='.01', agent='omp')
