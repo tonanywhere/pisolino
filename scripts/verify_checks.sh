@@ -21,6 +21,14 @@ if [ -f tests/omp_extension_runtime.ts ]; then
 		exit 1
 	fi
 fi
+if [ -f tests/pi_extension_runtime.ts ]; then
+	if command -v node >/dev/null 2>&1; then
+		node tests/pi_extension_runtime.ts
+	else
+		echo "node is required for pi TypeScript runtime checks" >&2
+		exit 1
+	fi
+fi
 zsh -n pisolino.plugin.zsh
 zsh tests/plugin.zsh
 python3 tests/pty_harness.py

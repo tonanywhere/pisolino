@@ -1,6 +1,6 @@
 use pisolino::{
     adapter,
-    adapter::{codex::Launch, omp, Agent},
+    adapter::{codex::Launch, omp, pi, Agent},
     config::Config,
 };
 
@@ -303,6 +303,15 @@ fn omp_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
         .to_vec();
     assert!(matches!(
         omp::agent(&args, false).unwrap(),
+        Agent::Passthrough { args: a, exec: true, .. } if a == args
+    ));
+}
+
+#[test]
+fn pi_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
+    let args = ["-p", "hi"].map(std::ffi::OsString::from).to_vec();
+    assert!(matches!(
+        pi::agent(&args, false).unwrap(),
         Agent::Passthrough { args: a, exec: true, .. } if a == args
     ));
 }

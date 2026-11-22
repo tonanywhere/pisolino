@@ -1,0 +1,8 @@
+# scenario: test_pi_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint
+# agent: pi
+# fixture shapes: 1.5.2
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+pi '--session' '/tmp/pisolino-<SESSION>.jsonl'
+cursor=(0, 2)
+modes=[]

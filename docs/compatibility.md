@@ -6,6 +6,7 @@
 - Codex CLI and shared server shapes covered by the fixtures in
   `tests/fake-bin/`.
 - OMP.
+- pi.
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
@@ -19,8 +20,8 @@ attachments. Each image option consumes its variadic image values.
 
 Commands in `NON_INTERACTIVE`, including `exec`/`e` and `apply`/`a`, run
 directly without supervision. `codex login` and `codex --version` (and the OMP
-equivalents) run the real agent directly without a PTY, preserving stdin,
-stdout, stderr, arguments, and exit status.
+and pi equivalents) run the real agent directly without a PTY, preserving
+stdin, stdout, stderr, arguments, and exit status.
 
 Help and version flags pass directly when they follow positional prompts or
 targets, for example `hello --help`, `resume SESSION PROMPT --help`, `fork -h`,
@@ -209,6 +210,37 @@ delivered.
 Accepted limits in this version: foreground `!` commands, foreground Python
 execution, and hidden scheduled work are not complete blockers. Active turns and
 unknown lifecycle state always block hibernation.
+
+## pi adapter
+
+pi's normal TUI remains in control. Pisolino loads its private lifecycle
+extension with a repeatable `--extension` flag, alongside any user extension.
+It does not modify pi's source, global settings, or user configuration. pi runs
+the extension under Node.
+
+Hibernation requires a saved session file and a confirmed idle session; an
+allocated session path alone is not enough. Resume uses the exact file:
+`--session <session-file>` plus the persistent launch options. pi opens the
+session in its own working directory, so resume never adds a working-directory
+option.
+
+Supervised versus direct commands:
+
+- Interactive launches are supervised. `-p/--print`, `--mode`, `--export`,
+  `--list-models`, `--help`/`-h`, `--version`/`-v`, `--no-session`, non-TTY
+  stdin, and the management subcommands (`install`, `remove`, `uninstall`,
+  `update`, `list`, `config`, `auth`, `mcp`) run directly without a PTY.
+- `--no-session` is direct because an ephemeral session can never be resumed.
+
+Resume arguments never replay prompts, `@file` attachments, or one-shot
+selectors: `--continue`/`-c`, `--resume`/`-r`, `--session`, `--session-id`,
+`--fork`, and `--name`/`-n`. `--name` is dropped so wake cannot rename the
+session.
+
+Unknown long options with a separate following token disable automatic
+hibernation conservatively because their value arity cannot be reconstructed
+safely; inline `--flag=value` forms remain replayable. An unknown short option
+also disables hibernation, and pi rejects it at launch.
 
 ## Claude adapter
 

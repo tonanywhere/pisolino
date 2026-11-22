@@ -1,6 +1,6 @@
 # pisolino
 
-Closes an idle Codex, OMP, or Claude terminal client and resumes its saved conversation
+Closes an idle Codex, OMP, Claude, or pi terminal client and resumes its saved conversation
 with a keypress. One small Rust supervisor runs per managed terminal session;
 the agents' shared services keep running.
 

@@ -55,6 +55,25 @@ if [[ "$agent_hint" != omp ]]; then
   exit 1
 fi
 
+export PISOLINO_TEST_RECORD="$temporary_dir/pi-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/pi-agent"
+pi --model 'value with spaces' 'quoted "value"' '' '--version'
+printf '%s\0' \
+  --minutes '7 minutes' \
+  --shellsaver false \
+  --scene 'quiet room' \
+  --zsh-root "$ZSH" \
+  -- pi --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/pi-expected"
+if ! command cmp -s "$temporary_dir/pi-expected" "$PISOLINO_TEST_RECORD"; then
+  print -u2 -- 'pisolino test failed: pi helper arguments did not match'
+  exit 1
+fi
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != pi ]]; then
+  print -u2 -- "pisolino test failed: pi Herdr agent hint was $agent_hint"
+  exit 1
+fi
+
 export PISOLINO_TEST_RECORD="$temporary_dir/claude-actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/claude-agent"
 claude --model 'value with spaces' 'quoted "value"' '' '--version'
@@ -79,6 +98,14 @@ omp --version
 agent_hint="$(<"$PISOLINO_TEST_AGENT")"
 if [[ "$agent_hint" != omp ]]; then
   print -u2 -- "pisolino test failed: OMP metadata was $agent_hint"
+  exit 1
+fi
+unset HERDR_ENV
+export HERDR_ENV=1
+pi --version
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != pi ]]; then
+  print -u2 -- "pisolino test failed: pi metadata was $agent_hint"
   exit 1
 fi
 unset HERDR_ENV
@@ -118,6 +145,14 @@ export PISOLINO_TEST_AGENT="$temporary_dir/path-omp-agent"
 omp --version
 if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != omp ]]; then
   print -u2 -- 'pisolino test failed: OMP helper on PATH was not used'
+  exit 1
+fi
+
+export PISOLINO_TEST_RECORD="$temporary_dir/path-pi-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/path-pi-agent"
+pi --version
+if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != pi ]]; then
+  print -u2 -- 'pisolino test failed: pi helper on PATH was not used'
   exit 1
 fi
 

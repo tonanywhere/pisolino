@@ -239,7 +239,7 @@ SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
 TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
 MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
 TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
-FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session')
+FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session|fake-pi-session|fake-pi-new-session')
 CLAUDE_SOCKET_PREFIX = 'pisolino-claude-'
 
 
@@ -332,6 +332,14 @@ class SnapshotHelperTests(unittest.TestCase):
         })
         self.assertIn('<SESSION>', normalized['screen'])
         self.assertNotIn('fake-omp-session', normalized['screen'])
+
+    def test_normalize_replaces_pi_session(self):
+        normalized = normalize({
+            'screen': 'PI_READY fake-pi-session fake-pi-new-session',
+            'cursor': (0, 0),
+            'modes': [],
+        })
+        self.assertEqual(normalized['screen'], 'PI_READY <SESSION> <SESSION>')
 
     def test_normalize_strips_trailing_blank_lines(self):
         normalized = normalize({'screen': 'line one\n\n\n', 'cursor': (0, 0), 'modes': []})
@@ -428,10 +436,10 @@ class FixtureTests(unittest.TestCase):
 
     def test_discover_orders_shapes_numerically(self):
         directory = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                     'omp-18.14.0', 'claude-2.1.311'])
+                                     'omp-18.14.0', 'claude-2.1.311', 'pi-1.5.2'])
         self.assertEqual(fixtures.discover(directory),
                          {'codex': ['0.9.0', '0.10.0'], 'omp': ['snapshot-v1', '18.14.0'],
-                          'claude': ['2.1.311']})
+                          'claude': ['2.1.311'], 'pi': ['1.5.2']})
 
     def test_discover_rejects_bare_names_and_missing_agents(self):
         bare = self.fixture_dir(['codex', 'omp-snapshot-v1'])
@@ -449,20 +457,21 @@ class FixtureTests(unittest.TestCase):
 
     def test_stage_copies_each_latest_fixture_under_its_bare_name(self):
         source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                  'claude-2.1.311'])
-        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1', 'claude-2.1.311'):
+                                  'claude-2.1.311', 'pi-1.5.2'])
+        for name in ('codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
+                     'claude-2.1.311', 'pi-1.5.2'):
             (source / name).chmod(0o755)
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'bin', source=source)
             for agent, shape in (('codex', '0.10.0'), ('omp', 'snapshot-v1'),
-                                 ('claude', '2.1.311')):
+                                 ('claude', '2.1.311'), ('pi', '1.5.2')):
                 staged = bin_dir / agent
                 self.assertEqual(staged.read_bytes(), (source / f'{agent}-{shape}').read_bytes())
                 self.assertNotEqual(staged.stat().st_mode & 0o111, 0)
 
     def test_stage_honors_a_requested_older_shape(self):
         source = self.fixture_dir(['codex-0.9.0', 'codex-0.10.0', 'omp-snapshot-v1',
-                                  'claude-2.1.311'])
+                                  'claude-2.1.311', 'pi-1.5.2'])
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = fixtures.stage(Path(directory) / 'older', source=source,
                                      shapes={'codex': '0.9.0'})
@@ -1034,6 +1043,87 @@ class LifecycleTests(unittest.TestCase):
         reject_gate.touch()
         session.wait(b'OMP_REJECTED')
         session.wait(b'OMP_QUIT')
+        session.finish()
+
+    def test_pi_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
+        record = Path(self.directory.name) / 'pi-argv.json'
+        self.env['FAKE_PI_RECORD_ARGS'] = str(record)
+        session = TerminalSession(
+            self.env,
+            minutes='0',
+            agent='pi',
+            agent_args=('--model=@smol', 'PROMPT MUST NOT REPLAY'),
+        )
+        self.sessions.append(session)
+        session.wait(b'PI_READY fake-pi-session')
+        session.send(b'Q')
+        session.finish()
+        output = bytes(session.output)
+        reset = b'\x1b[?1049l'
+        final_surface = output[output.rfind(reset) + len(reset):]
+        self.assertEqual(final_surface.count(b'Resume this session with'), 1)
+        self.assertIn(
+            b"pi '--session' '/tmp/pisolino-fake-pi-session.jsonl'",
+            final_surface,
+        )
+        self.assertNotIn(b'PROMPT MUST NOT REPLAY', final_surface)
+        self.assert_screen(session, self._testMethodName)
+
+        recorded_args = json.loads(record.read_text())
+        self.assertEqual(recorded_args[-2], '--extension')
+        injected_extension = Path(recorded_args[-1])
+        self.assertEqual(injected_extension.name, 'pi_extension.ts')
+        self.assertTrue(injected_extension.parent.name.startswith('pisolino-pi-extension-'))
+        self.assertEqual(
+            recorded_args[:-2],
+            ['--model=@smol', 'PROMPT MUST NOT REPLAY'],
+        )
+
+    def test_pi_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+        session = TerminalSession(self.env, minutes='.01', agent='pi')
+        self.sessions.append(session)
+        session.wait(b'PI_READY fake-pi-session')
+        session.wait(b'pi client closed')
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_pi_empty_session_does_not_print_resume_hint(self):
+        self.env['FAKE_PI_SAVED_HISTORY'] = '0'
+        session = TerminalSession(self.env, minutes='0', agent='pi')
+        self.sessions.append(session)
+        session.wait(b'PI_READY fake-pi-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_pi_unconfirmed_identity_does_not_print_stale_resume_hint(self):
+        self.env['FAKE_PI_SWITCH_IDENTITY'] = '1'
+        session = TerminalSession(self.env, minutes='0', agent='pi')
+        self.sessions.append(session)
+        session.wait(b'PI_READY fake-pi-session')
+        session.send(b'Q')
+        session.finish()
+        self.assertNotIn(b'Resume this session with', session.output)
+
+    def test_pi_idle_hibernates_and_wakes_exact_session(self):
+        record = Path(self.directory.name) / 'pi-relaunch-argv.json'
+        self.env['FAKE_PI_RECORD_ARGS'] = str(record)
+        session = TerminalSession(self.env, minutes='.01', agent='pi')
+        self.sessions.append(session)
+        session.wait(b'PI_READY fake-pi-session')
+        session.wait(b'pi client closed')
+        self.assertIsNone(session.process.poll())
+        session.send(b'x')
+        session.wait(b'PI_READY fake-pi-session')
+        recorded_args = json.loads(record.read_text())
+        self.assertEqual(
+            recorded_args[:2],
+            ['--session', '/tmp/pisolino-fake-pi-session.jsonl'],
+        )
+        session.process.wait(timeout=8)
+        self.assertEqual(session.process.returncode, 0)
         session.finish()
 
     def hibernated(self):

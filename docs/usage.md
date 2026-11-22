@@ -13,10 +13,14 @@ omp
 ```
 
 ```zsh
+pi
+```
+
+```zsh
 claude
 ```
 
-All three wrappers preserve the agent's normal interactive TUI and accept its
+All four wrappers preserve the agent's normal interactive TUI and accept its
 normal arguments.
 
 ## Resume a saved conversation
@@ -47,6 +51,20 @@ omp --resume SESSION_ID
 
 ```zsh
 omp -r SESSION_ID
+```
+
+pi:
+
+```zsh
+pi --continue
+```
+
+```zsh
+pi --resume
+```
+
+```zsh
+pi --session SESSION_FILE
 ```
 
 Claude:
@@ -88,16 +106,17 @@ wake key is consumed.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
   it. For Codex and Claude a client that ignores the interrupt ends the run
-  after the five-second timeout; an OMP prepare-phase timeout instead cancels
-  hibernation and leaves the session supervised. For OMP, input after it
-  accepts shutdown is kept as the wake key.
+  after the five-second timeout; an OMP or pi prepare-phase timeout instead
+  cancels hibernation and leaves the session supervised. For OMP and pi, input
+  after they accept shutdown is kept as the wake key.
 
 ## Read the resume hint
 
 After a normal exit with a confirmed saved session, Codex prints one
-shell-quoted `codex resume ...` command, and OMP and Claude print one
-shell-quoted `omp --resume ...` or `claude --resume ...` command, after
-terminal restoration. Empty or unconfirmed sessions print no hint.
+shell-quoted `codex resume ...` command, OMP and Claude print one shell-quoted
+`omp --resume ...` or `claude --resume ...` command, and pi prints one
+shell-quoted `pi '--session' ...` command, after terminal restoration. Empty or
+unconfirmed sessions print no hint.
 
 Ctrl-C from the idle screen replaces the wake message with that same final
 command.
