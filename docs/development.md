@@ -119,6 +119,11 @@ checks ordering, not whether a bump's size matches the change, and never edits
 versions. After one branch lands, a rerun catches a parallel task that picked
 the same next version.
 
+To bump, run `just bump-patch` or `just bump-minor` on the clean candidate
+branch. It updates `Cargo.toml` and `Cargo.lock` together and commits
+`chore(release): bump version to X`. It refuses to run on `main`; there is no
+major recipe.
+
 ## Rebuild and reinstall
 
 Run from the checkout:
@@ -134,13 +139,15 @@ Restart a Claude session after reinstalling.
 
 ## Publish a release
 
-After the version bump lands on `main`, tag it with the `Cargo.toml` version
-and push the tag:
+After the version bump lands on `main` and is pushed, run from a clean `main`
+that matches `origin/main`:
 
 ```zsh
-# EDIT: the version now in Cargo.toml
-git tag v0.4.2 && git push origin v0.4.2
+just release
 ```
+
+It tags `v$(just version)` and pushes only that tag. It refuses an existing
+tag, so each release needs a new bump.
 
 `.github/workflows/release.yml` checks that the tag matches `Cargo.toml`,
 builds static musl binaries for x86_64 and aarch64, and publishes them with
