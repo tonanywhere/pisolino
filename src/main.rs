@@ -1,6 +1,6 @@
 use pisolino::{config::Config, supervisor, Result};
 
-const USAGE: &str = "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver true|false] [--scene NAME] [--zsh-root DIR] -- codex|omp|claude [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, and Claude commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or any letter to resume; Ctrl-C leaves the idle screen.";
+const USAGE: &str = "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver true|false] [--scene NAME] [--zsh-root DIR] -- codex|omp|claude|opencode [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, Claude, and opencode commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or any letter to resume; Ctrl-C leaves the idle screen.";
 
 fn main() {
     if let Err(error) = run() {

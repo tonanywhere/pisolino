@@ -23,6 +23,14 @@ if [ -f tests/omp_extension_runtime.ts ]; then
 		exit 1
 	fi
 fi
+if [ -f tests/opencode_plugin_runtime.ts ]; then
+	if command -v bun >/dev/null 2>&1; then
+		bun run tests/opencode_plugin_runtime.ts
+	else
+		echo "bun is required for opencode TypeScript runtime checks" >&2
+		exit 1
+	fi
+fi
 zsh -n pisolino.plugin.zsh
 zsh tests/plugin.zsh
 python3 tests/pty_harness.py
