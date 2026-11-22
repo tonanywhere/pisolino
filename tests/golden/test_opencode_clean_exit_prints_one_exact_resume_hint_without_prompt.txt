@@ -1,0 +1,8 @@
+# scenario: test_opencode_clean_exit_prints_one_exact_resume_hint_without_prompt
+# agent: opencode
+# fixture shapes: 1.19.6
+# grid: 120x40 TERM=xterm-256color
+Resume this session with
+opencode '/tmp/opencode cwd/it'\''s' '--session' '<SESSION>'
+cursor=(0, 2)
+modes=[]
