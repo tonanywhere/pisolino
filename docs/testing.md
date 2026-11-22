@@ -90,8 +90,8 @@ an entry in `TRACKED_MODES`.
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1` and
 `codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
-snapshot protocol, and `claude-2.1.311` the Claude Code hook payloads and
-Ctrl-C behavior.
+snapshot protocol, `opencode-1.19.6` the opencode TUI-plugin snapshot protocol,
+and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
 
 Codex fixtures also model the TUI's terminal behavior. `codex-0.162.1` closes
 on a second Ctrl-C and never queries the terminal. `codex-0.166.0` detaches on
@@ -115,8 +115,8 @@ same profile, and its process group and socket directory gone on drop — and th
 
 The harness never runs `tests/fake-bin` directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
-under the bare names `codex`, `omp`, and `claude`, then prepends that directory
-to `PATH`.
+under the bare names `codex`, `omp`, `claude`, and `opencode`, then prepends
+that directory to `PATH`.
 `latest` is derived, never checked in, so it cannot go stale. Staged copies
 still import the shared helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.

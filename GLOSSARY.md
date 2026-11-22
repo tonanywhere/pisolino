@@ -8,7 +8,8 @@ idle conversations, preserving the ability to resume the exact same session.
 ### Lifecycle
 
 **Client**:
-The supervised agent process (Codex or OMP) running inside the user's terminal.
+The supervised agent process (Codex, OMP, Claude, or opencode) running inside
+the user's terminal.
 _Avoid_: agent, child, backend
 
 **Hibernation**:

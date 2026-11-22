@@ -84,9 +84,9 @@ reset
 ## Ctrl-C ended the session instead of waking it
 
 Ctrl-C on the idle screen exits the supervisor by design. To wake, press
-Enter, Space, or a printable key (a lone Esc also wakes). For OMP and Claude,
-Ctrl-C on the idle screen also replaces the wake message with the final
-`omp --resume ...` or `claude --resume ...` command.
+Enter, Space, or a printable key (a lone Esc also wakes). For OMP, Claude, and
+opencode, Ctrl-C on the idle screen also replaces the wake message with that
+agent's final resume command.
 
 ## Text typed just before hibernation disappeared
 
