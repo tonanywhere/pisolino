@@ -573,10 +573,12 @@ class LifecycleTests(unittest.TestCase):
                     'FAKE_CLAUDE_DIR': str(root / 'claude'),
                     'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
+        settings = {'PISOLINO_DEBUG', 'PISOLINO_MINUTES', 'PISOLINO_SHELLSAVER',
+                    'PISOLINO_SCENE', 'PISOLINO_SHELLSAVER_ROOT'}
         for key in [key for key in self.env
                     if (key.startswith(('FAKE_CLAUDE_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
                         and key != 'FAKE_CLAUDE_DIR')
-                    or key == 'PISOLINO_DEBUG']:
+                    or key in settings]:
             self.env.pop(key)
         self.sessions = []
 
