@@ -2,62 +2,28 @@
 
 ## Prerequisites
 
-- Linux with Zsh 5.9 and an Oh My Zsh checkout (`$ZSH` points at it).
-- Rust and Cargo, to build the release binary.
-- Optional: [`just`](https://github.com/casey/just) for the `build` and `install` recipes.
+- Linux (x86_64 or aarch64) with Zsh 5.9 and an Oh My Zsh checkout.
+- `curl`, `tar`, and `sha256sum`.
 - Optional: `tools/shellsaver.zsh` inside `$ZSH` for the animated idle screen.
 
-Run every command below from the pisolino repository root.
-
-## 1. Build the helper
+## Quick install
 
 ```zsh
-just build
+curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
-Alternatively, run `cargo build --release && test -x target/release/pisolino`.
+The script downloads the latest release for your architecture, verifies its
+checksum, and installs:
 
-## 2. Install the helper
+- the `pisolino` binary to `~/.local/bin`, which must be on `PATH`;
+- the plugin to `${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino`.
 
-The wrappers run `pisolino` from `PATH`. Install a copy into `~/.cargo/bin`
-
-```zsh
-just install
-```
-
-Alternatively, run `cargo install --path . --locked --force`.
-
-Rebuilding does not update the installed copy. Rerun `just install` to pick up
-changes.
-
-## 3. Link the plugin
-
-The link target must be absolute. `$PWD` is absolute only if you are in the
-repository root.
-
-```zsh
-# EDIT: run from the pisolino repository root
-ln -s "$PWD" "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
-```
-
-If the destination already exists, remove the stale link first:
-
-```zsh
-unlink "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
-```
-
-`unlink` removes only the symlink, never the repository.
-
-## 4. Enable the plugin
-
-EDIT `~/.zshrc`: add `pisolino` to the existing `plugins=(...)` list. Keep the
-entries already there.
+It does not edit `~/.zshrc`. Add `pisolino` to the existing `plugins=(...)`
+list, keeping the entries already there, then start a new shell:
 
 ```zsh
 plugins=(... pisolino)
 ```
-
-Start a new shell:
 
 ```zsh
 exec zsh
@@ -65,40 +31,49 @@ exec zsh
 
 The plugin compiles nothing and starts no supervisor during shell startup.
 
-## 5. Verify
+Installer settings, passed as environment variables to `sh`:
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PISOLINO_VERSION` | latest | Release tag to install, such as `v0.4.2` |
+| `PISOLINO_BIN_DIR` | `~/.local/bin` | Binary destination |
+| `ZSH_CUSTOM` | `$ZSH/custom` | Oh My Zsh custom directory |
 
 ```zsh
-zsh -ic 'whence -w codex omp claude'
+curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | PISOLINO_VERSION=v0.4.2 sh
 ```
 
-Expected output:
-
-```text
-codex: function
-omp: function
-claude: function
-```
+## Verify
 
 ```zsh
-zsh -ic 'whence -p pisolino'
+zsh -ic 'whence -w codex omp claude; whence -p pisolino'
 ```
 
-Expected output: the installed binary, such as `/home/YOU/.cargo/bin/pisolino`.
+Expected output: `function` for each wrapper, then the installed binary path.
 
-## Update an existing install
+## Update
 
-Rerun `just install` after pulling or changing the code. See
-[development.md](development.md#rebuild-and-reinstall).
+Rerun the quick install command. A running session keeps its old binary; see
+[development.md](development.md#rebuild-and-reinstall) for restart rules.
+
+## Install from source
+
+Needs Rust and Cargo. From the repository root:
+
+```zsh
+just install   # or: cargo install --path . --locked --force
+ln -s "$PWD" "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
+```
+
+The binary lands in `~/.cargo/bin`. Enable the plugin as in the quick install.
+Rerun `just install` after pulling; rebuilding alone does not update the
+installed copy.
 
 ## Uninstall
 
 ```zsh
-unlink "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
+rm -rf "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"   # use unlink for a source-install symlink
+rm -f ~/.local/bin/pisolino                              # or: cargo uninstall pisolino
 ```
 
-Then EDIT `~/.zshrc` and remove `pisolino` from `plugins=(...)`, and remove the
-installed helper:
-
-```zsh
-cargo uninstall pisolino
-```
+Then remove `pisolino` from `plugins=(...)` in `~/.zshrc`.

@@ -131,3 +131,18 @@ just install   # copy to ~/.cargo/bin, which the wrappers find on PATH
 A running Codex session keeps the binary it started with; a Claude session
 does not, because each hook re-execs the on-disk path captured at launch.
 Restart a Claude session after reinstalling.
+
+## Publish a release
+
+After the version bump lands on `main`, tag it with the `Cargo.toml` version
+and push the tag:
+
+```zsh
+# EDIT: the version now in Cargo.toml
+git tag v0.4.2 && git push origin v0.4.2
+```
+
+`.github/workflows/release.yml` checks that the tag matches `Cargo.toml`,
+builds static musl binaries for x86_64 and aarch64, and publishes them with
+`SHA256SUMS` and `install.sh` as a GitHub release. The quick install in
+[install.md](install.md) downloads the latest release.

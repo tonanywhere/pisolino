@@ -8,8 +8,14 @@ the agents' shared services keep running.
 codex   # supervised: hibernates after 15 idle minutes, Enter or a printable key wakes it
 ```
 
-Requires Linux, Zsh, and Oh My Zsh. Building needs Rust; the installed binary
-needs neither Rust nor Python at runtime.
+Requires Linux, Zsh, and Oh My Zsh. Install the latest release:
+
+```zsh
+curl -fsSL https://github.com/ton-anywhere/pisolino/releases/latest/download/install.sh | sh
+```
+
+Then add `pisolino` to `plugins=(...)` in `~/.zshrc`; see
+[docs/install.md](docs/install.md).
 
 ## Tasks
 
