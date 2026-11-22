@@ -44,6 +44,27 @@ function omp() {
   HERDR_AGENT=omp command "$binary" "${arguments[@]}" -- omp "$@"
 }
 
+function opencode() {
+  local binary="${PISOLINO_BIN:-${commands[pisolino]:-}}"
+  if [[ -z "$binary" ]]; then
+    print -u2 -- 'pisolino: set PISOLINO_BIN or put pisolino on PATH'
+    return 127
+  fi
+  if [[ ! -x "$binary" ]]; then
+    print -u2 -- "pisolino: helper is not executable: $binary"
+    return 127
+  fi
+
+  local -a arguments
+  arguments=(--minutes "${PISOLINO_MINUTES:-15}" --shellsaver "${PISOLINO_SHELLSAVER:-true}" --scene "${PISOLINO_SCENE:-aquarium}")
+  local shellsaver_root="${PISOLINO_SHELLSAVER_ROOT:-${ZSH:-}}"
+  if [[ -n "$shellsaver_root" ]]; then
+    arguments+=(--zsh-root "$shellsaver_root")
+  fi
+
+  HERDR_AGENT=opencode command "$binary" "${arguments[@]}" -- opencode "$@"
+}
+
 function pi() {
   local binary="${PISOLINO_BIN:-${commands[pisolino]:-}}"
   if [[ -z "$binary" ]]; then

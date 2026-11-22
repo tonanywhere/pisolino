@@ -74,6 +74,25 @@ if [[ "$agent_hint" != pi ]]; then
   exit 1
 fi
 
+export PISOLINO_TEST_RECORD="$temporary_dir/opencode-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/opencode-agent"
+opencode --model 'value with spaces' 'quoted "value"' '' '--version'
+printf '%s\0' \
+  --minutes '7 minutes' \
+  --shellsaver false \
+  --scene 'quiet room' \
+  --zsh-root "$ZSH" \
+  -- opencode --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/opencode-expected"
+if ! command cmp -s "$temporary_dir/opencode-expected" "$PISOLINO_TEST_RECORD"; then
+  print -u2 -- 'pisolino test failed: opencode helper arguments did not match'
+  exit 1
+fi
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != opencode ]]; then
+  print -u2 -- "pisolino test failed: opencode Herdr agent hint was $agent_hint"
+  exit 1
+fi
+
 export PISOLINO_TEST_RECORD="$temporary_dir/claude-actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/claude-agent"
 claude --model 'value with spaces' 'quoted "value"' '' '--version'
@@ -106,6 +125,14 @@ pi --version
 agent_hint="$(<"$PISOLINO_TEST_AGENT")"
 if [[ "$agent_hint" != pi ]]; then
   print -u2 -- "pisolino test failed: pi metadata was $agent_hint"
+  exit 1
+fi
+unset HERDR_ENV
+export HERDR_ENV=1
+opencode --version
+agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+if [[ "$agent_hint" != opencode ]]; then
+  print -u2 -- "pisolino test failed: opencode metadata was $agent_hint"
   exit 1
 fi
 unset HERDR_ENV
@@ -153,6 +180,14 @@ export PISOLINO_TEST_AGENT="$temporary_dir/path-pi-agent"
 pi --version
 if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != pi ]]; then
   print -u2 -- 'pisolino test failed: pi helper on PATH was not used'
+  exit 1
+fi
+
+export PISOLINO_TEST_RECORD="$temporary_dir/path-opencode-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/path-opencode-agent"
+opencode --version
+if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != opencode ]]; then
+  print -u2 -- 'pisolino test failed: opencode helper on PATH was not used'
   exit 1
 fi
 
