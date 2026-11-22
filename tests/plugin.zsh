@@ -158,7 +158,7 @@ fi
   emulate -L zsh
   set +eu
   source scripts/prepare-shell.zsh > /dev/null
-  if [[ "$options[errexit]" != off ]] || [[ "$options[nounset]" != off ]]; then
+  if [[ "$options[errexit]" != off ]] || [[ "$options[unset]" != on ]]; then
     print -u2 -- 'pisolino test failed: prepare-shell changed caller shell options'
     exit 1
   fi
