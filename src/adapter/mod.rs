@@ -2,6 +2,7 @@ pub mod claude;
 pub mod codex;
 pub mod codex_runtime;
 pub mod omp;
+pub mod opencode;
 pub mod pi;
 
 use std::{ffi::OsString, os::fd::RawFd, path::PathBuf};
@@ -97,7 +98,13 @@ pub struct AgentSpec {
     pub helper: Option<(&'static str, fn() -> crate::Result<()>)>,
 }
 
-const AGENTS: &[AgentSpec] = &[codex::SPEC, claude::SPEC, omp::SPEC, pi::SPEC];
+const AGENTS: &[AgentSpec] = &[
+    codex::SPEC,
+    claude::SPEC,
+    omp::SPEC,
+    opencode::SPEC,
+    pi::SPEC,
+];
 
 pub fn agent(name: &str, args: &[OsString]) -> crate::Result<Agent> {
     let stdin_is_tty = unsafe { libc::isatty(0) == 1 };

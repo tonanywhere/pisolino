@@ -1,6 +1,6 @@
 use pisolino::{
     adapter,
-    adapter::{codex::Launch, omp, pi, Agent},
+    adapter::{codex::Launch, omp, opencode, pi, Agent},
     config::Config,
 };
 
@@ -312,6 +312,19 @@ fn pi_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
     let args = ["-p", "hi"].map(std::ffi::OsString::from).to_vec();
     assert!(matches!(
         pi::agent(&args, false).unwrap(),
+        Agent::Passthrough { args: a, exec: true, .. } if a == args
+    ));
+}
+
+#[test]
+fn opencode_noninteractive_commands_are_passthroughs_that_exec_the_original_argv() {
+    let args = ["run", "hi"].map(std::ffi::OsString::from).to_vec();
+    assert!(matches!(
+        opencode::agent(&args, true).unwrap(),
+        Agent::Passthrough { program: "opencode", args: a, exec: true } if a == args
+    ));
+    assert!(matches!(
+        opencode::agent(&args, false).unwrap(),
         Agent::Passthrough { args: a, exec: true, .. } if a == args
     ));
 }

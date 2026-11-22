@@ -1,0 +1,108 @@
+use super::*;
+use std::ffi::OsString;
+
+fn args(values: &[&str]) -> Vec<OsString> {
+    values.iter().map(|value| OsString::from(*value)).collect()
+}
+
+fn parse(values: &[&str], stdin_is_tty: bool) -> Launch {
+    Launch::parse(&args(values), stdin_is_tty, false).unwrap()
+}
+
+#[test]
+fn invocations_that_are_not_the_interactive_tui_pass_through() {
+    for values in [
+        vec!["run", "hi"],
+        vec!["serve"],
+        vec!["auth", "login"],
+        vec!["--help"],
+        vec!["-v"],
+        vec!["--pure"],
+        vec!["--bogus"],
+        vec!["-z"],
+        vec!["--agent", "--help"],
+        vec!["--model", "-v"],
+        vec!["--model", "--pure"],
+        vec!["--yolo", "false", "run", "hi"],
+    ] {
+        assert!(parse(&values, true).passthrough, "{values:?}");
+    }
+    for values in [
+        vec![],
+        vec!["--model", "a/b", "--agent", "build"],
+        vec!["--model=a/b"],
+        vec!["../proj"],
+        vec!["-c", "-s", "ses_1", "--fork", "--prompt", "fix it"],
+        vec!["--cors", "a", "--cors", "b"],
+        vec!["--", "--help"],
+    ] {
+        assert!(!parse(&values, true).passthrough, "{values:?}");
+    }
+}
+
+#[test]
+fn non_tty_stdin_or_a_blocked_plugin_passes_through() {
+    assert!(parse(&[], false).passthrough);
+    assert!(
+        Launch::parse(&args(&[]), true, true).unwrap().passthrough,
+        "a user OPENCODE_TUI_CONFIG or OPENCODE_PURE blocks the plugin"
+    );
+}
+
+#[test]
+fn persistent_options_keep_their_original_token_form() {
+    for (values, persistent) in [
+        (vec![], vec![]),
+        (
+            vec!["--model", "a/b", "--agent", "build"],
+            vec!["--model", "a/b", "--agent", "build"],
+        ),
+        (vec!["--model=a/b"], vec!["--model=a/b"]),
+        (vec!["../proj"], vec![]),
+        (
+            vec!["-c", "-s", "ses_1", "--fork", "--prompt", "fix it"],
+            vec![],
+        ),
+        (
+            vec!["--cors", "a", "--cors", "b"],
+            vec!["--cors", "a", "--cors", "b"],
+        ),
+        (vec!["--", "--help"], vec![]),
+        (vec!["--model", "--fork"], vec!["--model"]),
+        (vec!["--agent", "--yolo"], vec!["--agent", "--yolo"]),
+        (vec!["--yolo", "false"], vec!["--yolo", "false"]),
+        (
+            vec!["--dangerously-skip-permissions", "false"],
+            vec!["--dangerously-skip-permissions", "false"],
+        ),
+        (
+            vec!["--session=ses_1", "--prompt=x", "--fork", "--model=a/b"],
+            vec!["--model=a/b"],
+        ),
+        (
+            vec!["--model", "a/b", "--", "--agent", "ignored"],
+            vec!["--model", "a/b"],
+        ),
+    ] {
+        let launch = parse(&values, true);
+        assert!(!launch.passthrough, "{values:?}");
+        assert_eq!(launch.persistent, args(&persistent), "{values:?}");
+        assert_eq!(launch.initial, args(&values), "{values:?}");
+    }
+}
+
+#[test]
+fn a_value_option_keeps_its_following_token_out_of_classification() {
+    let launch = parse(&["--agent", "run", "hi"], true);
+    assert!(!launch.passthrough);
+    assert_eq!(launch.persistent, args(&["--agent", "run"]));
+}
+
+#[test]
+fn launch_auth_is_32_random_bytes_as_hex() {
+    let first = launch_auth().unwrap();
+    let second = launch_auth().unwrap();
+    assert_eq!(first.len(), 64);
+    assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_ne!(first, second);
+}
