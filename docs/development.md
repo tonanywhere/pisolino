@@ -26,6 +26,9 @@ It checks the current working tree, including uncommitted edits, and requires
 the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
 not require a version increase against any other branch.
 
+`just verify` runs the same script; `just verify BRANCH [required|none]` runs
+the integration merge described below.
+
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
 release build, the OMP and opencode TypeScript runtime checks through Bun, the
 pi TypeScript runtime checks through Node, Zsh checks, and the fake agent PTY

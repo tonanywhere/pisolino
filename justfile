@@ -15,6 +15,25 @@ install:
 version:
     @sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1
 
+# Verify this checkout, or an isolated merge of BRANCH into HEAD (`none` skips the version bump).
+verify branch="" bump="required":
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    usage="usage: just verify [BRANCH [required|none]]"
+    if [[ -z "{{branch}}" ]]; then
+        if [[ "{{bump}}" != "required" ]]; then
+            echo "$usage" >&2
+            exit 2
+        fi
+        exec sh scripts/verify.sh
+    fi
+    case "{{bump}}" in
+        required|none) ;;
+        *) echo "$usage" >&2; exit 2 ;;
+    esac
+    exec sh scripts/verify.sh --merge "{{branch}}" --bump "{{bump}}"
+
 # Bump the patch version on the candidate branch and commit it.
 bump-patch:
     @just bump patch
@@ -33,7 +52,7 @@ bump level:
         *) echo "usage: just bump patch|minor (ask the maintainer about breaking changes)" >&2; exit 2 ;;
     esac
     if [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]]; then
-        echo "bump the candidate branch, not main; the integrator verifies it with verify.sh --merge" >&2
+        echo "bump the candidate branch, not main; the integrator verifies it with 'just verify BRANCH'" >&2
         exit 1
     fi
     if [[ -n "$(git status --porcelain)" ]]; then
