@@ -175,7 +175,16 @@ class MergeVerificationTests(unittest.TestCase):
         tests.mkdir()
         for name in ("version_check.py", "verify_merge.py", "pty_harness.py"):
             (tests / name).write_text("pass\n")
-        (tests / "plugin.zsh").write_text(":\n")
+        shell_tests = tests / "shells"
+        shell_tests.mkdir()
+        (shell_tests / "zsh.zsh").write_text(":\n")
+        (shell_tests / "bash.bash").write_text(":\n")
+        (tests / "install.sh").write_text(":\n")
+        shell_plugins = self.root / "shells"
+        (shell_plugins / "zsh").mkdir(parents=True)
+        (shell_plugins / "bash").mkdir(parents=True)
+        (shell_plugins / "zsh" / "pisolino.plugin.zsh").write_text(":\n")
+        (shell_plugins / "bash" / "pisolino.bash").write_text(":\n")
         (self.root / "pisolino.plugin.zsh").write_text(":\n")
         self.commit("install verification tools fixture")
         bins = self.root.parent / "bin"
@@ -205,8 +214,8 @@ class MergeVerificationTests(unittest.TestCase):
         env = self.install_cli_fixture()
         (self.root / "shells/example").mkdir(parents=True)
         (self.root / "shells/example/pisolino.zsh").write_text(":\n")
-        (self.root / "tests/shells").mkdir()
         (self.root / "tests/shells/example.zsh").write_text(":\n")
+        (self.root / "tests/plugin.zsh").write_text(":\n")
         log = self.root.parent / "zsh.log"
         env["ZSH_LOG"] = str(log)
         (self.root.parent / "bin/zsh").write_text(
