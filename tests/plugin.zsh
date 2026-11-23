@@ -1,13 +1,22 @@
 #!/usr/bin/env zsh
 
-if (( $# > 0 )) && [[ $1 == --minutes ]]; then
+if [[ ${PISOLINO_TEST_STUB-} == 1 ]]; then
+  if [[ ${1-} != -- ]]; then
+    print -u2 -- "pisolino test failed: helper must be called as -- <agent> <args…>: $*"
+    exit 1
+  fi
   printf '%s\0' "$@" > "$PISOLINO_TEST_RECORD"
   print -rn -- "${HERDR_AGENT-}" > "$PISOLINO_TEST_AGENT"
+  printf '%s\0' \
+    "${PISOLINO_MINUTES-<unset>}" \
+    "${PISOLINO_SHELLSAVER-<unset>}" \
+    "${PISOLINO_SCENE-<unset>}" \
+    "${PISOLINO_SHELLSAVER_ROOT-<unset>}" \
+    "${ZSH-<unset>}" > "$PISOLINO_TEST_ENV"
   exit 0
 fi
 
 set -eu
-unset PISOLINO_SHELLSAVER_ROOT
 
 test_dir="${0:A:h}"
 plugin="${test_dir:h}/pisolino.plugin.zsh"
@@ -16,142 +25,46 @@ trap 'command rm -rf -- "$temporary_dir"' EXIT
 
 export PISOLINO_TEST_RECORD="$temporary_dir/actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/agent"
+export PISOLINO_TEST_ENV="$temporary_dir/env"
+export PISOLINO_TEST_STUB=1
 unset HERDR_ENV HERDR_AGENT
 export PISOLINO_BIN="$0"
 export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
 export PISOLINO_SHELLSAVER=false
 export PISOLINO_SCENE='quiet room'
+export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
 
 source "$plugin"
-codex -m 'two words' 'semi; $HOME `tick`'
 
-printf '%s\0' \
-  --minutes '7 minutes' \
-  --shellsaver false \
-  --scene 'quiet room' \
-  --zsh-root "$ZSH" \
-  -- codex -m 'two words' 'semi; $HOME `tick`' > "$temporary_dir/expected"
-if ! command cmp -s "$temporary_dir/expected" "$PISOLINO_TEST_RECORD"; then
-  print -u2 -- 'pisolino test failed: helper arguments did not match'
-  exit 1
-fi
-export PISOLINO_TEST_RECORD="$temporary_dir/omp-actual"
-export PISOLINO_TEST_AGENT="$temporary_dir/omp-agent"
-omp --model 'value with spaces' 'quoted "value"' '' '--version'
-printf '%s\0' \
-  --minutes '7 minutes' \
-  --shellsaver false \
-  --scene 'quiet room' \
-  --zsh-root "$ZSH" \
-  -- omp --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/omp-expected"
-if ! command cmp -s "$temporary_dir/omp-expected" "$PISOLINO_TEST_RECORD"; then
-  print -u2 -- 'pisolino test failed: OMP helper arguments did not match'
-  exit 1
-fi
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != omp ]]; then
-  print -u2 -- "pisolino test failed: OMP Herdr agent hint was $agent_hint"
-  exit 1
-fi
+# The wrappers pass only the agent and its arguments; settings reach the
+# binary through the environment.
+hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')
+for agent in codex omp claude pi opencode; do
+  export PISOLINO_TEST_RECORD="$temporary_dir/$agent-actual"
+  export PISOLINO_TEST_AGENT="$temporary_dir/$agent-agent"
+  export PISOLINO_TEST_ENV="$temporary_dir/$agent-env"
+  "$agent" "${hostile_args[@]}"
 
-export PISOLINO_TEST_RECORD="$temporary_dir/pi-actual"
-export PISOLINO_TEST_AGENT="$temporary_dir/pi-agent"
-pi --model 'value with spaces' 'quoted "value"' '' '--version'
-printf '%s\0' \
-  --minutes '7 minutes' \
-  --shellsaver false \
-  --scene 'quiet room' \
-  --zsh-root "$ZSH" \
-  -- pi --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/pi-expected"
-if ! command cmp -s "$temporary_dir/pi-expected" "$PISOLINO_TEST_RECORD"; then
-  print -u2 -- 'pisolino test failed: pi helper arguments did not match'
-  exit 1
-fi
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != pi ]]; then
-  print -u2 -- "pisolino test failed: pi Herdr agent hint was $agent_hint"
-  exit 1
-fi
+  printf '%s\0' -- "$agent" "${hostile_args[@]}" > "$temporary_dir/$agent-expected"
+  if ! command cmp -s "$temporary_dir/$agent-expected" "$PISOLINO_TEST_RECORD"; then
+    print -u2 -- "pisolino test failed: $agent helper arguments did not match"
+    exit 1
+  fi
 
-export PISOLINO_TEST_RECORD="$temporary_dir/opencode-actual"
-export PISOLINO_TEST_AGENT="$temporary_dir/opencode-agent"
-opencode --model 'value with spaces' 'quoted "value"' '' '--version'
-printf '%s\0' \
-  --minutes '7 minutes' \
-  --shellsaver false \
-  --scene 'quiet room' \
-  --zsh-root "$ZSH" \
-  -- opencode --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/opencode-expected"
-if ! command cmp -s "$temporary_dir/opencode-expected" "$PISOLINO_TEST_RECORD"; then
-  print -u2 -- 'pisolino test failed: opencode helper arguments did not match'
-  exit 1
-fi
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != opencode ]]; then
-  print -u2 -- "pisolino test failed: opencode Herdr agent hint was $agent_hint"
-  exit 1
-fi
+  agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+  if [[ "$agent_hint" != "$agent" ]]; then
+    print -u2 -- "pisolino test failed: $agent Herdr agent hint was $agent_hint"
+    exit 1
+  fi
 
-export PISOLINO_TEST_RECORD="$temporary_dir/claude-actual"
-export PISOLINO_TEST_AGENT="$temporary_dir/claude-agent"
-claude --model 'value with spaces' 'quoted "value"' '' '--version'
-printf '%s\0' \
-  --minutes '7 minutes' \
-  --shellsaver false \
-  --scene 'quiet room' \
-  --zsh-root "$ZSH" \
-  -- claude --model 'value with spaces' 'quoted "value"' '' '--version' > "$temporary_dir/claude-expected"
-if ! command cmp -s "$temporary_dir/claude-expected" "$PISOLINO_TEST_RECORD"; then
-  print -u2 -- 'pisolino test failed: Claude helper arguments did not match'
-  exit 1
-fi
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != claude ]]; then
-  print -u2 -- "pisolino test failed: Claude Herdr agent hint was $agent_hint"
-  exit 1
-fi
-
-export HERDR_ENV=1
-omp --version
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != omp ]]; then
-  print -u2 -- "pisolino test failed: OMP metadata was $agent_hint"
-  exit 1
-fi
-unset HERDR_ENV
-export HERDR_ENV=1
-pi --version
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != pi ]]; then
-  print -u2 -- "pisolino test failed: pi metadata was $agent_hint"
-  exit 1
-fi
-unset HERDR_ENV
-export HERDR_ENV=1
-opencode --version
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != opencode ]]; then
-  print -u2 -- "pisolino test failed: opencode metadata was $agent_hint"
-  exit 1
-fi
-unset HERDR_ENV
-export HERDR_ENV=1
-claude --version
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != claude ]]; then
-  print -u2 -- "pisolino test failed: Claude metadata was $agent_hint"
-  exit 1
-fi
-unset HERDR_ENV
-export HERDR_ENV=1
-codex -m 'two words'
-agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-if [[ "$agent_hint" != codex ]]; then
-  print -u2 -- "pisolino test failed: Herdr agent hint was $agent_hint"
-  exit 1
-fi
-unset HERDR_ENV
+  printf '%s\0' "$PISOLINO_MINUTES" "$PISOLINO_SHELLSAVER" "$PISOLINO_SCENE" \
+    "$PISOLINO_SHELLSAVER_ROOT" "$ZSH" > "$temporary_dir/$agent-expected-env"
+  if ! command cmp -s "$temporary_dir/$agent-expected-env" "$PISOLINO_TEST_ENV"; then
+    print -u2 -- "pisolino test failed: $agent environment did not reach the helper"
+    exit 1
+  fi
+done
 
 path_dir="$temporary_dir/bin"
 command mkdir -p "$path_dir"
@@ -220,6 +133,51 @@ fi
 path=("${saved_path[@]}")
 if (( result_status != 127 )) || ! command grep -q 'set PISOLINO_BIN or put pisolino on PATH' "$error_file"; then
   print -u2 -- 'pisolino test failed: missing helper error was unclear'
+  exit 1
+fi
+
+export PISOLINO_BIN="$temporary_dir/not executable"
+: > "$PISOLINO_BIN"
+error_file="$temporary_dir/not-executable-error"
+if codex > /dev/null 2> "$error_file"; then
+  print -u2 -- 'pisolino test failed: non-executable helper returned success'
+  exit 1
+else
+  result_status=$?
+fi
+if (( result_status != 127 )) || ! command grep -q 'helper is not executable' "$error_file"; then
+  print -u2 -- 'pisolino test failed: non-executable helper error was unclear'
+  exit 1
+fi
+
+release_binary="${test_dir:h}/target/release/pisolino"
+if [[ ! -x "$release_binary" ]]; then
+  print -u2 -- "pisolino test failed: build the release binary first: $release_binary"
+  exit 1
+fi
+fixture_dir="$temporary_dir/codex-bin"
+command mkdir -p "$fixture_dir"
+command ln -s "${test_dir:h}/tests/fake-bin/codex-0.166.0" "$fixture_dir/codex"
+codex_started="$temporary_dir/codex-started"
+error_file="$temporary_dir/scene-error"
+result_status=0
+(
+  unset PISOLINO_MINUTES PISOLINO_SHELLSAVER PISOLINO_SHELLSAVER_ROOT ZSH HERDR_ENV
+  export PISOLINO_BIN="$release_binary"
+  export FAKE_RECORD_ARGS="$codex_started"
+  export PATH="$fixture_dir:$PATH"
+  PISOLINO_SCENE=nope codex > /dev/null 2> "$error_file"
+) || result_status=$?
+if (( result_status != 2 )); then
+  print -u2 -- "pisolino test failed: invalid PISOLINO_SCENE exited with $result_status"
+  exit 1
+fi
+if ! command grep -q 'PISOLINO_SCENE: unknown Shellsaver scene' "$error_file"; then
+  print -u2 -- 'pisolino test failed: invalid PISOLINO_SCENE did not name the variable'
+  exit 1
+fi
+if [[ -e "$codex_started" ]]; then
+  print -u2 -- 'pisolino test failed: invalid PISOLINO_SCENE started the client'
   exit 1
 fi
 

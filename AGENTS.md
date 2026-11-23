@@ -34,7 +34,7 @@ wrappers.
 Run from the repository root:
 
 ```sh
-cargo build --release              # Build the executable used by Python tests.
+cargo build --release              # Build the executable used by Zsh and Python tests.
 cargo test                         # Run Rust unit and integration tests.
 cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
