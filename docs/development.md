@@ -156,7 +156,7 @@ After the version bump lands on `main` and is pushed, run from a clean `main`
 that matches `origin/main`:
 
 ```zsh
-just release
+just tag
 ```
 
 It tags `v$(just version)` and pushes only that tag. It refuses an existing

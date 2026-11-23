@@ -77,7 +77,7 @@ bump level:
     git commit -m "chore(release): bump version to $next"
 
 # Tag the version on main and push the tag; the release workflow publishes it.
-release:
+tag:
     #!/usr/bin/env bash
     set -euo pipefail
 
