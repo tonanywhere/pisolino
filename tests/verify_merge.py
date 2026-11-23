@@ -195,6 +195,39 @@ class MergeVerificationTests(unittest.TestCase):
             env=env, text=True, capture_output=True, timeout=30,
         )
 
+    def run_checks(self, env):
+        return subprocess.run(
+            ["sh", "scripts/verify_checks.sh", "."], cwd=self.root,
+            env=env, text=True, capture_output=True, timeout=30,
+        )
+
+    def test_checks_discover_shell_plugins_tests_and_legacy_zsh_test(self):
+        env = self.install_cli_fixture()
+        (self.root / "shells/example").mkdir(parents=True)
+        (self.root / "shells/example/pisolino.zsh").write_text(":\n")
+        (self.root / "tests/shells").mkdir()
+        (self.root / "tests/shells/example.zsh").write_text(":\n")
+        log = self.root.parent / "zsh.log"
+        env["ZSH_LOG"] = str(log)
+        (self.root.parent / "bin/zsh").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "$*" >> "$ZSH_LOG"\n'
+        )
+        result = self.run_checks(env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = log.read_text()
+        self.assertIn("-n pisolino.plugin.zsh", calls)
+        self.assertIn("-n shells/example/pisolino.zsh", calls)
+        self.assertIn("tests/plugin.zsh", calls)
+        self.assertIn("tests/shells/example.zsh", calls)
+
+    def test_checks_require_a_test_for_each_shell_plugin(self):
+        env = self.install_cli_fixture()
+        (self.root / "shells/example").mkdir(parents=True)
+        (self.root / "shells/example/pisolino.bash").write_text(":\n")
+        result = self.run_checks(env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing shell test: tests/shells/example.bash", result.stderr)
+
     def test_cli_runs_cargo_offline(self):
         env = self.install_cli_fixture()
         cargo = self.root.parent / "bin/cargo"

@@ -37,6 +37,49 @@ if [ -f tests/opencode_plugin_runtime.ts ]; then
 		exit 1
 	fi
 fi
-zsh -n pisolino.plugin.zsh
-zsh tests/plugin.zsh
+for plugin in shells/*/*; do
+	[ -f "$plugin" ] || continue
+	shell=$(basename "$(dirname "$plugin")")
+	extension=${plugin##*.}
+	case $extension in
+	zsh|bash) ;;
+	*)
+		echo "unsupported shell plugin: $plugin" >&2
+		exit 1
+		;;
+	esac
+	test_file="tests/shells/$shell.$extension"
+	if [ ! -f "$test_file" ]; then
+		echo "missing shell test: $test_file" >&2
+		exit 1
+	fi
+done
+if command -v zsh >/dev/null 2>&1; then
+	zsh -n pisolino.plugin.zsh
+	for plugin in shells/*/*.zsh; do
+		[ -f "$plugin" ] || continue
+		zsh -n "$plugin"
+	done
+	for test_file in tests/*.zsh tests/shells/*.zsh; do
+		[ -f "$test_file" ] || continue
+		zsh "$test_file"
+	done
+else
+	echo "skipping zsh checks: zsh not installed" >&2
+fi
+if command -v bash >/dev/null 2>&1; then
+	for plugin in shells/*/*.bash; do
+		[ -f "$plugin" ] || continue
+		bash -n "$plugin"
+	done
+	for test_file in tests/*.bash tests/shells/*.bash; do
+		[ -f "$test_file" ] || continue
+		bash "$test_file"
+	done
+else
+	echo "skipping bash checks: bash not installed" >&2
+fi
+if [ -f tests/install.sh ]; then
+	sh tests/install.sh
+fi
 python3 tests/pty_harness.py
