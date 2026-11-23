@@ -1,3 +1,30 @@
+# Shell plugins
+
+Shell wrappers live under `shells/`, one folder per shell. Every wrapper
+defines `codex`, `omp`, `claude`, `pi` and `opencode` as separate functions and
+meets one contract:
+
+- each agent runs `HERDR_AGENT=<agent> <binary> -- <agent> "$@"`, passing no
+  settings flags and its arguments unchanged;
+- `<binary>` is `PISOLINO_BIN`, else `pisolino` on `PATH`;
+- a missing binary prints `pisolino: set PISOLINO_BIN or put pisolino on PATH`;
+  a non-executable one prints `pisolino: helper is not executable: <path>`;
+  both return 127.
+
+Current plugins:
+
+- `shells/zsh/pisolino.plugin.zsh` — the Oh My Zsh plugin. The root
+  `pisolino.plugin.zsh` loads it, so Oh My Zsh, source installs, and
+  `scripts/prepare-shell.zsh` keep working.
+- `shells/bash/pisolino.bash` — sourced from `~/.bashrc`.
+
+Each file owns one binary lookup shared by its five functions. Nothing is
+shared across shells: each copy follows its shell's syntax. To add a shell,
+create `shells/<shell>/` meeting the contract and add
+`tests/shells/<shell>.<ext>` with the same scenarios plus a binary lookup for
+every agent; the gate discovers both by extension. A shell missing on the
+machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests).
+
 # Add support for another agent
 
 Terminal handling, idle timing, Shellsaver, and wake behavior are shared. Agent

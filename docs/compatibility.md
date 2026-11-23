@@ -2,7 +2,7 @@
 
 ## Verified environment
 
-- Linux, Zsh 5.9.
+- Linux, Zsh 5.9 or bash.
 - Codex CLI and shared server shapes covered by the fixtures in
   `tests/fake-bin/`.
 - OMP.
@@ -12,7 +12,8 @@
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
-- The optional Shellsaver needs Zsh and its normal terminal capabilities.
+- The optional Shellsaver needs `zsh`, an Oh My Zsh checkout, and its normal
+  terminal capabilities; see [configuration.md](configuration.md#settings).
 
 ## Codex command handling
 

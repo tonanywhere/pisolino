@@ -8,14 +8,23 @@ managed terminal session; the agents' shared services keep running.
 codex   # supervised: hibernates after 15 idle minutes, Enter or a printable key wakes it
 ```
 
-Requires Linux, Zsh, and Oh My Zsh. Install the latest release:
+Requires Linux, with bash or Zsh. For the optional animated idle screen, see
+[docs/configuration.md](docs/configuration.md#settings). Install the latest
+release:
 
-```zsh
+```sh
 curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
-Then add `pisolino` to `plugins=(...)` in `~/.zshrc`; see
-[docs/install.md](docs/install.md).
+Then load the plugin for your shell; see [docs/install.md](docs/install.md).
+
+bash, add this line to `~/.bashrc`:
+
+```bash
+source "$HOME/.local/share/pisolino/pisolino.bash"
+```
+
+Zsh, add `pisolino` to `plugins=(...)` in `~/.zshrc`.
 
 ## Tasks
 

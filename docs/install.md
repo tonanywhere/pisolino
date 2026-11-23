@@ -2,13 +2,15 @@
 
 ## Prerequisites
 
-- Linux (x86_64 or aarch64) with Zsh 5.9 and an Oh My Zsh checkout.
+- Linux (x86_64 or aarch64).
+- bash for the bash plugin, or Zsh 5.9 with an Oh My Zsh checkout for the Zsh
+  plugin. Either shell can run supervised agents on its own.
 - `curl`, `tar`, and `sha256sum`.
-- Optional: `tools/shellsaver.zsh` inside `$ZSH` for the animated idle screen.
+- Optional: Shellsaver; see [configuration.md](configuration.md#settings).
 
 ## Quick install
 
-```zsh
+```sh
 curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
@@ -16,10 +18,32 @@ The script downloads the latest release for your architecture, verifies its
 checksum, and installs:
 
 - the `pisolino` binary to `~/.local/bin`, which must be on `PATH`;
-- the plugin to `${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino`.
+- the bash plugin to `~/.local/share/pisolino/pisolino.bash`;
+- when an Oh My Zsh checkout is found, the plugin to
+  `${ZSH_CUSTOM:-<checkout>/custom}/plugins/pisolino`.
 
-It does not edit `~/.zshrc`. Add `pisolino` to the existing `plugins=(...)`
-list, keeping the entries already there, then start a new shell:
+A checkout is `$ZSH` when set, else `~/.oh-my-zsh`.
+
+It never requires Zsh and does not edit `~/.bashrc` or `~/.zshrc`.
+
+`PISOLINO_VERSION` must name a release that includes bash support. An older
+archive is rejected before anything is installed.
+
+### bash
+
+Add the source line, then start a new shell:
+
+```bash
+echo 'source "$HOME/.local/share/pisolino/pisolino.bash"' >> ~/.bashrc
+exec bash
+```
+
+Shellsaver is optional; see [configuration.md](configuration.md#settings).
+
+### Zsh
+
+Add `pisolino` to the existing `plugins=(...)` list, keeping the entries
+already there, then start a new shell:
 
 ```zsh
 plugins=(... pisolino)
@@ -29,27 +53,38 @@ plugins=(... pisolino)
 exec zsh
 ```
 
-The plugin compiles nothing and starts no supervisor during shell startup.
+Both plugins compile nothing and start no supervisor during shell startup.
 
 Installer settings, passed as environment variables to `sh`:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `PISOLINO_VERSION` | latest | Release tag to install, such as `v0.4.2` |
+| `PISOLINO_VERSION` | latest | Release tag to install; must include bash support |
 | `PISOLINO_BIN_DIR` | `~/.local/bin` | Binary destination |
-| `ZSH_CUSTOM` | `$ZSH/custom` | Oh My Zsh custom directory |
+| `PISOLINO_BASH_PLUGIN` | `~/.local/share/pisolino/pisolino.bash` | bash plugin destination |
+| `ZSH_CUSTOM` | `<checkout>/custom` | Oh My Zsh custom directory, used when the checkout exists |
+| `PISOLINO_RELEASE_URL` | GitHub release URL | Base URL override for mirrors and tests; takes precedence over `PISOLINO_VERSION` |
 
-```zsh
-curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | PISOLINO_VERSION=v0.4.2 sh
+```sh
+curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | PISOLINO_BIN_DIR="$HOME/bin" sh
 ```
 
 ## Verify
+
+bash:
+
+```bash
+bash -ic 'type -t codex omp claude pi opencode; command -v pisolino'
+```
+
+Zsh:
 
 ```zsh
 zsh -ic 'whence -w codex omp claude pi opencode; whence -p pisolino'
 ```
 
-Expected output: `function` for each wrapper, then the installed binary path.
+Each command prints `function` for every wrapper, then the installed binary
+path.
 
 ## Update
 
@@ -62,18 +97,37 @@ Needs Rust and Cargo. From the repository root:
 
 ```zsh
 just install   # or: cargo install --path . --locked --force
-ln -s "$PWD" "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"
 ```
 
-The binary lands in `~/.cargo/bin`. Enable the plugin as in the quick install.
-Rerun `just install` after pulling; rebuilding alone does not update the
-installed copy.
+The binary lands in `~/.cargo/bin`. Then load one of the plugins:
+
+bash (`~/.bashrc`):
+
+```bash
+source /path/to/pisolino/shells/bash/pisolino.bash
+```
+
+Zsh:
+
+```zsh
+ln -s "$PWD" "${ZSH_CUSTOM:-${ZSH:-$HOME/.oh-my-zsh}/custom}/plugins/pisolino"
+```
+
+Enable the Zsh plugin as in the quick install. Rerun `just install` after
+pulling; rebuilding alone does not update the installed copy.
 
 ## Uninstall
 
 ```zsh
-rm -rf "${ZSH_CUSTOM:-$ZSH/custom}/plugins/pisolino"   # use unlink for a source-install symlink
-rm -f ~/.local/bin/pisolino                              # or: cargo uninstall pisolino
+rm -f ~/.local/bin/pisolino
+cargo uninstall pisolino 2>/dev/null || true   # source install
+rm -f ~/.local/share/pisolino/pisolino.bash
+rmdir ~/.local/share/pisolino 2>/dev/null || true
+rm -rf "${ZSH_CUSTOM:-${ZSH:-$HOME/.oh-my-zsh}/custom}/plugins/pisolino"   # use unlink for a source-install symlink
 ```
 
-Then remove `pisolino` from `plugins=(...)` in `~/.zshrc`.
+If you overrode `PISOLINO_BIN_DIR` or `PISOLINO_BASH_PLUGIN`, remove those
+paths instead of the defaults above.
+
+Then remove the `source` line from `~/.bashrc` and `pisolino` from
+`plugins=(...)` in `~/.zshrc`.

@@ -3,8 +3,8 @@
 ## Project Structure & Module Organization
 
 `pisolino` supervises idle Codex, OMP, Claude, pi, and opencode clients and
-resumes saved conversations. `pisolino.plugin.zsh` provides the agent shell
-wrappers.
+resumes saved conversations. `shells/` provides the Zsh and bash agent shell
+wrappers; the root `pisolino.plugin.zsh` loads the Zsh one.
 
 - `src/adapter/`: agent-specific launch, configuration, and protocol handling.
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
@@ -12,8 +12,8 @@ wrappers.
   WebSocket transport, and interrupted I/O handling.
 - `src/**/*_tests.rs`: Rust unit tests, one sibling file per tested module,
   mounted with `#[cfg(test)] #[path = …] mod tests;`.
-- `tests/`: Rust integration tests, Zsh assertions, Python PTY tests, and fake
-  agent fixtures.
+- `tests/`: Rust integration tests, shell wrapper tests, Python PTY tests, and
+  fake agent fixtures.
 - `docs/`: human documentation intended for publication in the repository.
 - `.agents/`: all agent work artifacts, including plans, research, reviews,
   verification evidence, scratch files, and handoff notes. Apply this rule
@@ -21,8 +21,10 @@ wrappers.
 
 ## External integrations
 
-- Shell: Zsh wrapper in `pisolino.plugin.zsh`. Shellsaver comes from an Oh My
-  Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`).
+- Shell: wrappers in `shells/zsh/pisolino.plugin.zsh` (loaded by the root
+  `pisolino.plugin.zsh`) and `shells/bash/pisolino.bash`. Shellsaver comes from
+  an Oh My Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh>
+  (`tools/shellsaver.zsh`).
 - Adapters: Codex (`src/adapter/codex.rs`, upstream
   <https://github.com/openai/codex>), Claude, OMP, pi, and opencode under
   `src/adapter/`. Supported protocol shapes are the fixtures under
@@ -40,8 +42,12 @@ cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
 bun run tests/omp_extension_runtime.ts     # OMP TypeScript runtime checks.
 bun run tests/opencode_plugin_runtime.ts   # opencode TypeScript runtime checks.
-zsh -n pisolino.plugin.zsh        # Check plugin syntax.
-zsh tests/plugin.zsh               # Verify wrapper arguments and errors.
+zsh -n pisolino.plugin.zsh        # Check root plugin syntax.
+zsh -n shells/zsh/pisolino.plugin.zsh
+zsh tests/shells/zsh.zsh          # Verify Zsh wrapper arguments and errors.
+bash -n shells/bash/pisolino.bash
+bash tests/shells/bash.bash       # Verify bash wrapper arguments and errors.
+sh tests/install.sh               # Verify installer without zsh and with Oh My Zsh.
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
 ```
 
@@ -80,7 +86,9 @@ See [AGENTS.local.md](AGENTS.local.md) for live tests.
 ## Coding Style & Naming Conventions
 
 Use rustfmt for Rust formatting and snake_case for functions and modules.
-Match existing indentation: four spaces in Rust and Python, two in Zsh.
+Match existing indentation: four spaces in Rust, Python, `install.sh`, and
+`tests/install.sh`; two in the shell plugins, `tests/shells/*`, and
+`scripts/prepare-shell.zsh`; tabs in `scripts/verify_checks.sh`.
 Keep agent-specific behavior in adapters. Keep terminal and lifecycle behavior
 shared. Add comments that explain non-obvious constraints, not routine actions.
 
@@ -99,11 +107,13 @@ Build the release binary before running PTY tests. Set
 automatic discovery fails. Use fake fixtures for routine verification. Run live
 Codex tests only with explicit authorization; they can create model requests.
 
-For manual end-to-end verification, source the wrapper in Zsh and launch
-`pisolino` cannot hibernate a new empty conversation: Codex must
-complete its first response and save a resumable turn. Wait for that response
-before testing the idle timeout, hibernation, or wake/resume path. Set
-`PISOLINO_MINUTES=0` when testing wrapper startup without hibernation.
+For manual end-to-end verification, source a wrapper in Zsh or bash and launch
+an agent through it.
+
+`pisolino` cannot hibernate a new empty conversation: Codex must complete its
+first response and save a resumable turn. Wait for that response before testing
+the idle timeout, hibernation, or wake/resume path. Set `PISOLINO_MINUTES=0`
+when testing wrapper startup without hibernation.
 
 ## Commit & Pull Request Guidelines
 

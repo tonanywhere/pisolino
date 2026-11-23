@@ -28,6 +28,27 @@ PISOLINO_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 The same variable applies to `sh scripts/verify.sh`. The Shellsaver-dependent
 lifecycle tests fail if the checkout is missing; they do not silently skip.
 
+## Shell wrapper tests
+
+Each shell plugin has a contract test. The gate syntax-checks each plugin and
+runs its test; a shell not installed is reported as skipped, never as passed.
+
+```zsh
+zsh tests/shells/zsh.zsh
+```
+
+```bash
+bash tests/shells/bash.bash
+```
+
+The installer test builds a local release archive in a temporary directory,
+checks both installer paths with and without an Oh My Zsh checkout, and checks
+that a pre-bash archive is rejected before anything is installed:
+
+```sh
+sh tests/install.sh
+```
+
 ## Terminal lifecycle tests
 
 ```zsh

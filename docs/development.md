@@ -6,8 +6,10 @@ Run every command from the repository root.
 
 - Rust and Cargo, with the locked dependency cache already provisioned. Cargo
   runs offline; missing dependencies fail instead of downloading.
-- Zsh.
+- Zsh and bash; a missing shell is skipped by the gate (see
+  [testing.md](testing.md#shell-wrapper-tests)).
 - Python 3.11+.
+- `curl`, for the installer test.
 - Bun, for the OMP and opencode TypeScript runtime checks
   (`tests/omp_extension_runtime.ts`, `tests/opencode_plugin_runtime.ts`). The
   gate fails when Bun is missing.
@@ -31,9 +33,9 @@ the integration merge described below.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
 release build, the OMP and opencode TypeScript runtime checks through Bun, the
-pi TypeScript runtime checks through Node, Zsh checks, and the fake agent PTY
-tests. It stops at the first failure and never runs live Codex, OMP, pi, or
-Claude tests.
+pi TypeScript runtime checks through Node, Zsh and bash wrapper checks, the
+installer test, and the fake agent PTY tests. It stops at the first failure and
+never runs live Codex, OMP, pi, or Claude tests.
 
 ## Test a worktree in this shell
 
@@ -61,10 +63,13 @@ cargo fmt --manifest-path Cargo.toml --check &&
   cargo test --manifest-path Cargo.toml
 ```
 
-Zsh wrapper checks:
+Shell wrapper checks:
 
 ```zsh
-zsh -n pisolino.plugin.zsh && zsh tests/plugin.zsh
+zsh -n pisolino.plugin.zsh && zsh -n shells/zsh/pisolino.plugin.zsh &&
+  zsh tests/shells/zsh.zsh
+bash -n shells/bash/pisolino.bash && bash tests/shells/bash.bash
+sh tests/install.sh
 ```
 
 Terminal integration tests, after `cargo build --release`:
