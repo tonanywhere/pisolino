@@ -44,7 +44,8 @@ source scripts/prepare-shell.zsh
 
 The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
 `PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, `claude`,
-`pi`, and `opencode` wrappers.
+`pi`, and `opencode` wrappers. Unset or override `PISOLINO_MINUTES` when a
+test needs the built-in 15-minute default.
 It launches no agent and changes no global configuration.
 
 Launch an agent yourself when ready. An eligible saved session must be idle
