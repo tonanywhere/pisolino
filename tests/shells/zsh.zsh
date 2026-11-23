@@ -19,7 +19,7 @@ fi
 set -eu
 
 test_dir="${0:A:h}"
-plugin="${test_dir:h}/pisolino.plugin.zsh"
+plugin="${test_dir:h:h}/pisolino.plugin.zsh"
 temporary_dir="$(mktemp -d)"
 trap 'command rm -rf -- "$temporary_dir"' EXIT
 
@@ -65,6 +65,11 @@ for agent in codex omp claude pi opencode; do
     exit 1
   fi
 done
+
+if [[ -n "${HERDR_AGENT-}" ]]; then
+  print -u2 -- 'pisolino test failed: HERDR_AGENT leaked into the caller shell'
+  exit 1
+fi
 
 path_dir="$temporary_dir/bin"
 command mkdir -p "$path_dir"
@@ -150,14 +155,14 @@ if (( result_status != 127 )) || ! command grep -q 'helper is not executable' "$
   exit 1
 fi
 
-release_binary="${test_dir:h}/target/release/pisolino"
+release_binary="${test_dir:h:h}/target/release/pisolino"
 if [[ ! -x "$release_binary" ]]; then
   print -u2 -- "pisolino test failed: build the release binary first: $release_binary"
   exit 1
 fi
 fixture_dir="$temporary_dir/codex-bin"
 command mkdir -p "$fixture_dir"
-command ln -s "${test_dir:h}/tests/fake-bin/codex-0.166.0" "$fixture_dir/codex"
+command ln -s "${test_dir:h:h}/tests/fake-bin/codex-0.166.0" "$fixture_dir/codex"
 codex_started="$temporary_dir/codex-started"
 error_file="$temporary_dir/scene-error"
 result_status=0
@@ -182,7 +187,7 @@ if [[ -e "$codex_started" ]]; then
 fi
 
 (
-  cd -- "${test_dir:h}"
+  cd -- "${test_dir:h:h}"
   emulate -L zsh
   set +eu
   source scripts/prepare-shell.zsh > /dev/null
@@ -190,7 +195,7 @@ fi
     print -u2 -- 'pisolino test failed: prepare-shell changed caller shell options'
     exit 1
   fi
-  if [[ "${commands[pisolino]:-}" != "${test_dir:h}/target/release/pisolino" ]]; then
+  if [[ "${commands[pisolino]:-}" != "${test_dir:h:h}/target/release/pisolino" ]]; then
     print -u2 -- 'pisolino test failed: prepare-shell did not prioritize the worktree binary'
     exit 1
   fi
