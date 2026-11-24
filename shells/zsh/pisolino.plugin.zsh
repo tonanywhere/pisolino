@@ -2,6 +2,10 @@
 # plugins=(...) in ~/.zshrc (docs/install.md). For local development, set
 # PISOLINO_BIN and source the root pisolino.plugin.zsh directly.
 
+if [[ -z "${PISOLINO_SHELLSAVER_ROOT-}" && -n "${ZSH-}" ]]; then
+  export PISOLINO_SHELLSAVER_ROOT="$ZSH"
+fi
+
 function _pisolino_binary() {
   local binary="${PISOLINO_BIN:-${commands[pisolino]:-}}"
   if [[ -z "$binary" ]]; then

@@ -31,9 +31,20 @@ export PISOLINO_BIN="$0"
 export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
 export PISOLINO_SHELLSAVER=static
-export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
 
+unset PISOLINO_SHELLSAVER_ROOT
 source "$plugin"
+if [[ "${PISOLINO_SHELLSAVER_ROOT-}" != "$ZSH" ]]; then
+  print -u2 -- 'plugin did not export PISOLINO_SHELLSAVER_ROOT from ZSH'
+  exit 1
+fi
+
+export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
+source "$plugin"
+if [[ "$PISOLINO_SHELLSAVER_ROOT" != "$temporary_dir/shellsaver root" ]]; then
+  print -u2 -- 'plugin replaced an explicit PISOLINO_SHELLSAVER_ROOT'
+  exit 1
+fi
 
 hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')
 for agent in codex omp claude pi opencode; do
