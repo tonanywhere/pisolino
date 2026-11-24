@@ -21,8 +21,15 @@ pub enum Readiness {
     NotReady(&'static str),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputMode {
+    DrawOnly,
+    OwnKeys,
+}
+
 pub struct Spec {
     pub name: &'static str,
+    pub input: InputMode,
     pub readiness: fn(&Options) -> Readiness,
     pub command: Option<fn(&Options) -> Command>,
 }

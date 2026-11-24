@@ -17,7 +17,15 @@ fn table_lists_every_builtin_once() {
 fn static_is_ready_and_draws_itself() {
     let spec = lookup("static").unwrap();
     assert_eq!((spec.readiness)(&Options::default()), Readiness::Ready);
+    assert_eq!(spec.input, InputMode::OwnKeys);
     assert!(spec.command.is_none());
+}
+
+#[test]
+fn ohmyzsh_scenes_read_own_keys() {
+    for name in ["aquarium", "logo", "hermit", "party"] {
+        assert_eq!(lookup(name).unwrap().input, InputMode::OwnKeys);
+    }
 }
 
 #[test]

@@ -2,27 +2,25 @@
 import os
 import signal
 import sys
-import termios
 import time
 
-mode = os.environ.get('FAKE_CMATRIX_MODE', 'key')
+mode = os.environ.get('FAKE_CMATRIX_MODE', 'draw')
 
 if mode == 'fail':
     sys.exit(1)
 
-if mode == 'sigint':
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    print('\033[?1049hFAKE_CMATRIX sigint', end='', flush=True)
-    while True:
-        time.sleep(0.05)
-
-saved = termios.tcgetattr(0)
-cbreak = termios.tcgetattr(0)
-cbreak[3] &= ~(termios.ICANON | termios.ECHO)
-termios.tcsetattr(0, termios.TCSANOW, cbreak)
+os.set_blocking(0, False)
 try:
-    print('\033[?1049hFAKE_CMATRIX key', end='', flush=True)
-    os.read(0, 1)
-finally:
-    termios.tcsetattr(0, termios.TCSANOW, saved)
-print('\033[?1049l', end='', flush=True)
+    stdin = 'null' if os.read(0, 1) == b'' else 'tty'
+except BlockingIOError:
+    stdin = 'tty'
+
+if mode == 'resize-exit':
+    signal.signal(signal.SIGWINCH, lambda *_: sys.exit(0))
+else:
+    signal.signal(signal.SIGWINCH, signal.SIG_IGN)
+
+print(f'\033[?1049hFAKE_CMATRIX {mode} stdin={stdin}', end='', flush=True)
+while True:
+    print('.', end='', flush=True)
+    time.sleep(0.1)

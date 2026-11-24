@@ -27,8 +27,13 @@ fn cmatrix_ready_when_program_is_on_path() {
 }
 
 #[test]
-fn cmatrix_command_uses_screensaver_mode() {
+fn cmatrix_command_draws_only() {
     let command = (SPEC.command.unwrap())(&Options::default());
     assert_eq!(command.get_program(), "cmatrix");
-    assert_eq!(command.get_args().collect::<Vec<_>>(), ["-s"]);
+    assert_eq!(command.get_args().count(), 0);
+}
+
+#[test]
+fn cmatrix_is_draw_only() {
+    assert_eq!(SPEC.input, InputMode::DrawOnly);
 }

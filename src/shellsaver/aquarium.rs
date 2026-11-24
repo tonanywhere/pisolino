@@ -1,4 +1,6 @@
-use super::{ohmyzsh_command, ohmyzsh_readiness, Options, Readiness, Spec};
+use super::{
+    ohmyzsh_command, ohmyzsh_readiness, InputMode, Options, Readiness, Spec,
+};
 use std::process::Command;
 
 fn readiness(options: &Options) -> Readiness {
@@ -11,6 +13,7 @@ fn command(options: &Options) -> Command {
 
 pub const SPEC: Spec = Spec {
     name: "aquarium",
+    input: InputMode::OwnKeys,
     readiness,
     command: Some(command),
 };
