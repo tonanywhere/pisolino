@@ -32,22 +32,26 @@ The idle screen selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
 built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and `cmatrix`.
 
 `src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
-with its name, a readiness check (`Ready`, or `NotReady` naming the missing
-piece), and an optional command builder. Callers run the readiness check first
-and call the command builder only when it returns `Ready`. `build.rs` discovers
-the files and generates the table, so adding a shellsaver adds one file and
-edits no list.
+with its name, an input mode, a readiness check (`Ready`, or `NotReady` naming
+the missing piece), and an optional command builder. Callers run the readiness
+check first and call the command builder only when it returns `Ready`.
+`build.rs` discovers the files and generates the table, so adding a shellsaver
+adds one file and edits no list.
 
-`src/idle_screen.rs` runs the selected shellsaver on the real terminal with the
-shellsaver's own program. Exit 0 wakes the session. A SIGINT that pisolino
-receives while the shellsaver runs exits the supervisor, whatever the
-shellsaver's own exit status. Any other exit, a launch failure, or a not-ready
-shellsaver falls back to `static` with a message. The terminal is restored on
-every path.
+A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
+stdin; pisolino reads the keys with the same wake filter as the static screen,
+stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal reports and
+SIGWINCH are ignored, and a shellsaver that exits on its own falls back to
+`static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes) reads its
+own keys: exit 0 wakes, and a SIGINT that pisolino receives while it runs exits
+the supervisor, whatever the shellsaver's exit status. Any other exit, launch
+failure, or not-ready shellsaver falls back to `static` with a message. The
+terminal is restored on every path.
 
-To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC`. Readiness
-may inspect `Options::path` and `Options::zsh_root`. The setting holds only a
-name; pisolino never executes command text from a setting.
+To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC` that
+declares `InputMode::DrawOnly` or `InputMode::OwnKeys`. Readiness may inspect
+`Options::path` and `Options::zsh_root`. The setting holds only a name;
+pisolino never executes command text from a setting.
 
 # Add support for another agent
 

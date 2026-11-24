@@ -115,11 +115,11 @@ See [compatibility.md](compatibility.md#hibernation-blockers) for the full list.
 
 ## Wake a hibernated session
 
-With `static`, press Enter, Space, or any printable key (a lone Esc also
-wakes). Escape sequences such as arrows, function keys, and terminal reports do
-not wake. With a shellsaver, the shellsaver decides which keys wake: the Oh My
-Zsh scenes (`aquarium`, `logo`, `hermit`, `party`) wake on any key, and
-`cmatrix` on Enter, a letter, or Esc. The exact session resumes and the wake key
+With `static` and `cmatrix`, pisolino reads the keys: press Enter, Space, or any
+printable key (a lone Esc also wakes). Escape sequences such as arrows, function
+keys, terminal reports, and mouse reports do not wake. The Oh My Zsh scenes
+(`aquarium`, `logo`, `hermit`, `party`) read their own keys and wake on any key.
+Resizes and tab switches never wake. The exact session resumes and the wake key
 is consumed.
 
 - Unsent text may be discarded.

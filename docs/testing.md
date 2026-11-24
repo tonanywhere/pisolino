@@ -133,8 +133,9 @@ wire-identical to a present shape adds no file: keep shapes, not versions.
 Every agent fixture name must parse as `<agent>-<shape>`; a malformed, missing,
 or non-file agent entry is a suite error before any test runs.
 `tests/fake-bin/cmatrix` is a bare-name shellsaver program exempt from that
-rule; `FAKE_CMATRIX_MODE` defaults to `key` and selects `key` (exit 0 after one
-key), `sigint` (exit 0 on SIGINT), or `fail` (exit 1 without drawing).
+rule; `FAKE_CMATRIX_MODE` defaults to `draw` and selects `draw` (keeps drawing
+through SIGWINCH), `resize-exit` (exits 0 on SIGWINCH), or `fail` (exits 1
+without drawing).
 
 `tests/fake-app-server/codex` is not a protocol shape: it stands in for
 `codex app-server --listen …`. `tests/profile_server.rs` pins the owned
