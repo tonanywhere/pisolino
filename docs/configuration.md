@@ -5,8 +5,8 @@ agent configuration.
 
 ## Settings
 
-`pisolino` reads `PISOLINO_MINUTES`, `PISOLINO_SHELLSAVER`, `PISOLINO_SCENE`
-and `PISOLINO_SHELLSAVER_ROOT` itself, so they take effect for a direct
+`pisolino` reads `PISOLINO_MINUTES`, `PISOLINO_SHELLSAVER` and
+`PISOLINO_SHELLSAVER_ROOT` itself, so they take effect for a direct
 `pisolino -- codex` launch from any shell, and through either the Zsh or bash
 plugin. A command-line flag wins over its variable, and an empty variable
 counts as unset.
@@ -14,21 +14,23 @@ counts as unset.
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
 | `PISOLINO_MINUTES` | `--minutes N` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
-| `PISOLINO_SHELLSAVER` | `--shellsaver VALUE` | `true` | Use Shellsaver; `no`, `No`, `false`, `FALSE`, or `0` uses a static idle message. |
-| `PISOLINO_SCENE` | `--scene NAME` | `aquarium` | `aquarium`, `logo`, `hermit`, or `party`. |
-| `PISOLINO_SHELLSAVER_ROOT` | `--zsh-root DIR` | `$ZSH` when `PISOLINO_SHELLSAVER_ROOT` is unset or empty; none if both are unset | Oh My Zsh directory containing `tools/shellsaver.zsh`. |
+| `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static` | Idle screen shellsaver: `static`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
+| `PISOLINO_SHELLSAVER_ROOT` | `--zsh-root DIR` | `$ZSH` when `PISOLINO_SHELLSAVER_ROOT` is unset or empty; none if both are unset | Oh My Zsh directory containing `tools/shellsaver.zsh`; used by the `aquarium`, `logo`, `hermit`, and `party` shellsavers. |
 | `PISOLINO_BIN` | | `pisolino` on `PATH` | Optional helper executable override, read by the shell plugins; see [architecture.md](architecture.md#shell-plugins). |
 | `PISOLINO_DEBUG` | | Unset | Append state diagnostics to the named file (for example `/tmp/pisolino.log`). `1` or `0` prints to stderr only when stderr is not the client's terminal. An unopenable file disables diagnostics and warns only on a non-terminal stderr. Unset to disable. It has no flag; export it for the helper. |
 
-An invalid `PISOLINO_MINUTES` or `PISOLINO_SCENE` fails with its variable name
-in front of the same error as its flag, such as
-`PISOLINO_SCENE: unknown Shellsaver scene`. `--help` and `--version` do not
-read the variables.
+An invalid `PISOLINO_MINUTES` or `PISOLINO_SHELLSAVER` fails with its variable
+name in front of the same error as its flag, such as
+`PISOLINO_SHELLSAVER: unknown shellsaver`. `--help` and `--version` do not
+read the variables. Any old boolean-ish value is rejected: use `static` instead
+of `false`, `no`, `No`, `FALSE`, or `0`, and a scene name or `cmatrix` instead
+of `true`, `yes`, or `1`.
 
-Missing or failed Shellsaver falls back to the static idle message. Bash users
-get that static message unless `zsh` is installed and
-`PISOLINO_SHELLSAVER_ROOT` (or `ZSH`) points to an Oh My Zsh checkout with
-`tools/shellsaver.zsh`.
+The `aquarium`, `logo`, `hermit`, and `party` shellsavers need `zsh` and an Oh
+My Zsh checkout with `tools/shellsaver.zsh`. `cmatrix` needs its program on
+`PATH`. If the chosen shellsaver is not ready, or exits without waking the
+session, pisolino falls back to the static idle message with a message naming
+the cause.
 
 ## Shell plugins
 
@@ -38,7 +40,7 @@ Shell wrappers and the wrapper contract live under `shells/`; see
 ## Set values for one launch
 
 ```zsh
-PISOLINO_MINUTES=5 PISOLINO_SCENE=logo codex
+PISOLINO_MINUTES=5 PISOLINO_SHELLSAVER=logo codex
 ```
 
 ```zsh
@@ -46,7 +48,7 @@ PISOLINO_DEBUG=/tmp/pisolino.log claude
 ```
 
 ```zsh
-PISOLINO_MINUTES=30 PISOLINO_SHELLSAVER=false omp
+PISOLINO_MINUTES=30 PISOLINO_SHELLSAVER=cmatrix omp
 ```
 
 ## Set values for the rest of the shell

@@ -22,14 +22,17 @@ wrappers; the root `pisolino.plugin.zsh` loads the Zsh one.
 ## External integrations
 
 - Shell: wrappers in `shells/zsh/pisolino.plugin.zsh` (loaded by the root
-  `pisolino.plugin.zsh`) and `shells/bash/pisolino.bash`. Shellsaver comes from
-  an Oh My Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh>
-  (`tools/shellsaver.zsh`).
+  `pisolino.plugin.zsh`) and `shells/bash/pisolino.bash`. The Oh My Zsh scene
+  shellsavers come from an Oh My Zsh checkout:
+  <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`); `cmatrix`
+  comes from its own program.
 - Adapters: Codex (`src/adapter/codex.rs`, upstream
   <https://github.com/openai/codex>), Claude, OMP, pi, and opencode under
-  `src/adapter/`. Supported protocol shapes are the fixtures under
-  `tests/fake-bin/`; that directory is the policy. Check upstream docs for
-  current protocol/resume behavior when adding a shape.
+  `src/adapter/`. Supported agent protocol shapes are the `<agent>-<shape>`
+  fixtures under `tests/fake-bin/`; that directory is the policy.
+  `tests/fake-bin/cmatrix` is the bare-name shellsaver fixture, not an agent
+  shape. Check upstream docs for current protocol/resume behavior when adding
+  a shape.
 
 ## Build, Test, and Development Commands
 

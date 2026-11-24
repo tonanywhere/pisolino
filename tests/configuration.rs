@@ -277,9 +277,9 @@ fn bare_resume_picker_is_supervised_and_reparsable_for_preparation() {
 }
 
 #[test]
-fn unknown_agents_and_invalid_scenes_produce_clear_errors() {
+fn unknown_agents_and_invalid_shellsavers_produce_clear_errors() {
     assert!(adapter::agent("other", &[]).is_err());
-    let args = ["--scene", "unknown", "--", "codex"]
+    let args = ["--shellsaver", "unknown", "--", "codex"]
         .map(Into::into)
         .to_vec();
     assert!(Config::parse(args).is_err());

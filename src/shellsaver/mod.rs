@@ -1,0 +1,86 @@
+use std::{ffi::OsString, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub zsh_root: Option<PathBuf>,
+    pub path: Option<OsString>,
+}
+
+impl Options {
+    pub fn new(zsh_root: Option<PathBuf>) -> Self {
+        Self {
+            zsh_root,
+            path: std::env::var_os("PATH"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    NotReady(&'static str),
+}
+
+pub struct Spec {
+    pub name: &'static str,
+    pub readiness: fn(&Options) -> Readiness,
+    pub command: Option<fn(&Options) -> Command>,
+}
+
+include!(concat!(env!("OUT_DIR"), "/shellsavers.rs"));
+
+pub fn lookup(name: &str) -> Option<&'static Spec> {
+    BUILTINS.iter().find(|spec| spec.name == name)
+}
+
+pub fn names() -> impl Iterator<Item = &'static str> {
+    BUILTINS.iter().map(|spec| spec.name)
+}
+
+fn on_path(options: &Options, program: &str) -> bool {
+    let Some(path) = options.path.as_deref() else {
+        return false;
+    };
+    std::env::split_paths(path).any(|directory| {
+        let candidate = directory.join(program);
+        candidate.is_file()
+            && candidate
+                .metadata()
+                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+    })
+}
+
+fn ohmyzsh_script(options: &Options) -> Option<PathBuf> {
+    options
+        .zsh_root
+        .as_ref()
+        .map(|root| root.join("tools/shellsaver.zsh"))
+        .filter(|script| script.is_file())
+}
+
+fn ohmyzsh_readiness(options: &Options) -> Readiness {
+    if options.zsh_root.is_none() {
+        return Readiness::NotReady("needs an Oh My Zsh root with tools/shellsaver.zsh");
+    }
+    if ohmyzsh_script(options).is_none() {
+        return Readiness::NotReady("needs tools/shellsaver.zsh in the root");
+    }
+    Readiness::Ready
+}
+
+fn ohmyzsh_command(options: &Options, scene: &str) -> Command {
+    let root = options
+        .zsh_root
+        .as_ref()
+        .expect("readiness requires an Oh My Zsh root");
+    let mut command = Command::new("zsh");
+    command
+        .arg("-f")
+        .arg(root.join("tools/shellsaver.zsh"))
+        .arg(scene);
+    command
+}
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

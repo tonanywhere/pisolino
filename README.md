@@ -33,7 +33,7 @@ Zsh, add `pisolino` to `plugins=(...)` in `~/.zshrc`.
 | Install the plugin | [docs/install.md](docs/install.md) |
 | Update after pulling or merging | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |
-| Change timeouts, scene, or Shellsaver | [docs/configuration.md](docs/configuration.md) |
+| Change timeouts or the shellsaver | [docs/configuration.md](docs/configuration.md) |
 | Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
 | Fix a session that never hibernates | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Build and run local CI from a checkout | [docs/development.md](docs/development.md) |

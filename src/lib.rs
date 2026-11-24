@@ -4,6 +4,7 @@ mod debug;
 mod idle_screen;
 mod interrupt;
 pub mod lifecycle;
+pub mod shellsaver;
 pub mod supervisor;
 pub mod terminal;
 pub mod transport;

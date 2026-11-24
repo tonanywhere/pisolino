@@ -10,7 +10,6 @@ if [[ ${PISOLINO_TEST_STUB-} == 1 ]]; then
   printf '%s\0' \
     "${PISOLINO_MINUTES-<unset>}" \
     "${PISOLINO_SHELLSAVER-<unset>}" \
-    "${PISOLINO_SCENE-<unset>}" \
     "${PISOLINO_SHELLSAVER_ROOT-<unset>}" \
     "${ZSH-<unset>}" > "$PISOLINO_TEST_ENV"
   exit 0
@@ -31,8 +30,7 @@ unset HERDR_ENV HERDR_AGENT
 export PISOLINO_BIN="$0"
 export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
-export PISOLINO_SHELLSAVER=false
-export PISOLINO_SCENE='quiet room'
+export PISOLINO_SHELLSAVER=static
 export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
 
 source "$plugin"
@@ -56,7 +54,7 @@ for agent in codex omp claude pi opencode; do
     exit 1
   fi
 
-  printf '%s\0' "$PISOLINO_MINUTES" "$PISOLINO_SHELLSAVER" "$PISOLINO_SCENE" \
+  printf '%s\0' "$PISOLINO_MINUTES" "$PISOLINO_SHELLSAVER" \
     "$PISOLINO_SHELLSAVER_ROOT" "$ZSH" > "$temporary_dir/$agent-expected-env"
   if ! command cmp -s "$temporary_dir/$agent-expected-env" "$PISOLINO_TEST_ENV"; then
     print -u2 -- "pisolino test failed: $agent environment did not reach the helper"
@@ -162,25 +160,25 @@ fixture_dir="$temporary_dir/codex-bin"
 command mkdir -p "$fixture_dir"
 command ln -s "${test_dir:h:h}/tests/fake-bin/codex-0.166.0" "$fixture_dir/codex"
 codex_started="$temporary_dir/codex-started"
-error_file="$temporary_dir/scene-error"
+error_file="$temporary_dir/shellsaver-error"
 result_status=0
 (
-  unset PISOLINO_MINUTES PISOLINO_SHELLSAVER PISOLINO_SHELLSAVER_ROOT ZSH HERDR_ENV
+  unset PISOLINO_MINUTES PISOLINO_SHELLSAVER_ROOT ZSH HERDR_ENV
   export PISOLINO_BIN="$release_binary"
   export FAKE_RECORD_ARGS="$codex_started"
   export PATH="$fixture_dir:$PATH"
-  PISOLINO_SCENE=nope codex > /dev/null 2> "$error_file"
+  PISOLINO_SHELLSAVER=nope codex > /dev/null 2> "$error_file"
 ) || result_status=$?
 if (( result_status != 2 )); then
-  print -u2 -- "pisolino test failed: invalid PISOLINO_SCENE exited with $result_status"
+  print -u2 -- "pisolino test failed: invalid PISOLINO_SHELLSAVER exited with $result_status"
   exit 1
 fi
-if ! command grep -q 'PISOLINO_SCENE: unknown Shellsaver scene' "$error_file"; then
-  print -u2 -- 'pisolino test failed: invalid PISOLINO_SCENE did not name the variable'
+if ! command grep -q 'PISOLINO_SHELLSAVER: unknown shellsaver' "$error_file"; then
+  print -u2 -- 'pisolino test failed: invalid PISOLINO_SHELLSAVER did not name the variable'
   exit 1
 fi
 if [[ -e "$codex_started" ]]; then
-  print -u2 -- 'pisolino test failed: invalid PISOLINO_SCENE started the client'
+  print -u2 -- 'pisolino test failed: invalid PISOLINO_SHELLSAVER started the client'
   exit 1
 fi
 

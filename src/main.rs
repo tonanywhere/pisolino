@@ -1,6 +1,11 @@
-use pisolino::{config::Config, supervisor, Result};
+use pisolino::{config::Config, shellsaver, supervisor, Result};
 
-const USAGE: &str = "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver VALUE] [--scene NAME] [--zsh-root DIR] -- codex|omp|claude|pi|opencode [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, Claude, pi, and opencode commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or any letter to resume; Ctrl-C leaves the idle screen.\n\nSettings fall back to the environment: PISOLINO_MINUTES, PISOLINO_SHELLSAVER, PISOLINO_SCENE, and PISOLINO_SHELLSAVER_ROOT or ZSH. Flags win; an empty variable counts as unset.";
+fn usage() -> String {
+    let names = shellsaver::names().collect::<Vec<_>>().join("|");
+    format!(
+        "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver {names}] [--zsh-root DIR] -- codex|omp|claude|pi|opencode [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, Claude, pi, and opencode commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or a key the chosen shellsaver accepts to resume; Ctrl-C leaves the idle screen.\n\nSettings fall back to the environment: PISOLINO_MINUTES, PISOLINO_SHELLSAVER, and PISOLINO_SHELLSAVER_ROOT or ZSH. Flags win; an empty variable counts as unset."
+    )
+}
 
 fn main() {
     if let Err(error) = run() {
@@ -35,7 +40,7 @@ fn run() -> Result<()> {
         return helper();
     }
     if wants_help(&args) {
-        println!("{USAGE}");
+        println!("{}", usage());
         return Ok(());
     }
     if wants_version(&args) {
@@ -43,7 +48,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let config = Config::parse(args).unwrap_or_else(|error| {
-        eprintln!("pisolino: {error}\n\n{USAGE}");
+        eprintln!("pisolino: {error}\n\n{}", usage());
         std::process::exit(2);
     });
     supervisor::run(config)

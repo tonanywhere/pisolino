@@ -76,8 +76,10 @@ began, including modes and screen contents.
 _Avoid_: cleanup, teardown
 
 **Shellsaver**:
-The Oh My Zsh mechanism that captures and restores terminal screen state
-across client exits.
+The named idle-screen mode selected by `PISOLINO_SHELLSAVER`. `static` is
+drawn by pisolino; the Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
+`party`) and `cmatrix` run their own programs while the conversation is
+hibernated.
 _Avoid_: snapshot (reserved for test assertions)
 
 ### Testing

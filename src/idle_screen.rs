@@ -1,5 +1,6 @@
 use crate::{
     config::Config,
+    shellsaver::{self, Options, Readiness},
     supervisor::descriptor,
     terminal::{self, Signals, Terminal},
     wake_key::{classify, Verdict},
@@ -8,11 +9,11 @@ use crate::{
 use std::{
     io::{self, Write},
     os::fd::AsRawFd,
-    process::{Command, Stdio},
+    process::{Child, Stdio},
     time::{Duration, Instant},
 };
 
-fn terminate_shellsaver(child: &mut std::process::Child) {
+fn terminate_shellsaver(child: &mut Child) {
     unsafe {
         libc::kill(child.id() as i32, libc::SIGTERM);
     }
@@ -30,19 +31,23 @@ fn terminate_shellsaver(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result<Option<bool>> {
+fn exit_requested(signals: &[u8]) -> bool {
+    signals
+        .iter()
+        .any(|signal| !matches!(*signal as i32, libc::SIGCHLD | libc::SIGWINCH))
+}
+
+fn wait_shellsaver(child: &mut Child, signals: &Signals) -> Result<Option<bool>> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                return Ok(if status.success() {
-                    Some(true)
-                } else if status.code() == Some(130) {
-                    Some(false)
-                } else {
-                    None
-                });
+                if exit_requested(&signals.drain()?) {
+                    return Ok(Some(false));
+                }
+                return Ok(if status.success() { Some(true) } else { None });
             }
             Ok(None) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => {
                 terminate_shellsaver(child);
                 return Err(error.into());
@@ -62,17 +67,61 @@ fn wait_shellsaver(child: &mut std::process::Child, signals: &Signals) -> Result
                 return Err(error);
             }
         };
-        if pending
-            .iter()
-            .any(|signal| !matches!(*signal as i32, libc::SIGCHLD | libc::SIGWINCH))
-        {
+        if exit_requested(&pending) {
             terminate_shellsaver(child);
             return Ok(Some(false));
         }
     }
 }
 
-/// Show the idle screen until the user wakes the session. `false` means exit.
+fn run_shellsaver(
+    spec: &shellsaver::Spec,
+    options: &Options,
+    signals: &Signals,
+    terminal: &mut Terminal,
+) -> Result<Option<bool>> {
+    let command = match (spec.readiness)(options) {
+        Readiness::Ready => spec.command.map(|build| build(options)),
+        Readiness::NotReady(reason) => {
+            eprintln!(
+                "pisolino: shellsaver {} is not ready: {reason}; using static idle screen",
+                spec.name
+            );
+            return Ok(None);
+        }
+    };
+    let Some(mut command) = command else {
+        return Ok(None);
+    };
+    let child = command
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!(
+                "pisolino: could not launch shellsaver {}: {error}; using static idle screen",
+                spec.name
+            );
+            return Ok(None);
+        }
+    };
+    let result = wait_shellsaver(&mut child, signals);
+    terminal.restore();
+    let _ = terminal::reset_emulator();
+    let _ = terminal::clear_screen();
+    let result = result?;
+    if result.is_none() {
+        eprintln!(
+            "pisolino: shellsaver {} exited without waking; using static idle screen",
+            spec.name
+        );
+    }
+    Ok(result)
+}
+
 pub fn wait_for_wake(
     config: &Config,
     signals: &Signals,
@@ -90,36 +139,10 @@ pub fn wait_for_wake(
     unsafe {
         libc::tcflush(0, libc::TCIFLUSH);
     }
-    if config.shellsaver {
-        if let Some(script) = config
-            .zsh_root
-            .as_ref()
-            .map(|root| root.join("tools/shellsaver.zsh"))
-            .filter(|path| path.is_file())
-        {
-            let child = Command::new("zsh")
-                .arg("-f")
-                .arg(script)
-                .arg(&config.scene)
-                .stdin(Stdio::inherit())
-                .stdout(Stdio::inherit())
-                .stderr(Stdio::inherit())
-                .spawn();
-            let Ok(mut child) = child else {
-                eprintln!("pisolino: could not launch Shellsaver; using static idle screen");
-                return static_wake(signals, terminal, label);
-            };
-            let result = wait_shellsaver(&mut child, signals);
-            terminal.restore();
-            let _ = terminal::reset_emulator();
-            let _ = terminal::clear_screen();
-            match result {
-                Ok(Some(resume)) => return Ok(resume),
-                Ok(None) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        eprintln!("pisolino: Shellsaver unavailable; using static idle screen");
+    let options = Options::new(config.zsh_root.clone());
+    let spec = shellsaver::lookup(&config.shellsaver).expect("config validates shellsaver names");
+    if let Some(resume) = run_shellsaver(spec, &options, signals, terminal)? {
+        return Ok(resume);
     }
     static_wake(signals, terminal, label)
 }

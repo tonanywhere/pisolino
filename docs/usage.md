@@ -115,14 +115,16 @@ See [compatibility.md](compatibility.md#hibernation-blockers) for the full list.
 
 ## Wake a hibernated session
 
-Press Enter, Space, or any printable key (a lone Esc also wakes). Escape
-sequences such as arrows, function keys, and terminal reports do not wake. With
-Shellsaver, the saver decides which keys wake. The exact session resumes and the
-wake key is consumed.
+With `static`, press Enter, Space, or any printable key (a lone Esc also
+wakes). Escape sequences such as arrows, function keys, and terminal reports do
+not wake. With a shellsaver, the shellsaver decides which keys wake: the Oh My
+Zsh scenes (`aquarium`, `logo`, `hermit`, `party`) wake on any key, and
+`cmatrix` on Enter, a letter, or Esc. The exact session resumes and the wake key
+is consumed.
 
 - Unsent text may be discarded.
 - Ctrl-C on the idle screen exits the supervisor instead of waking. This holds
-  on both the static screen and the Shellsaver scene.
+  on the static screen and on every shellsaver.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
   it. For Codex and Claude a client that ignores the interrupt ends the run
