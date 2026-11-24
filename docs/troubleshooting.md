@@ -44,7 +44,7 @@ PISOLINO_BIN=/absolute/path/to/pisolino codex
 ## The idle screen is plain instead of animated
 
 The chosen shellsaver was not ready or exited without waking, so pisolino uses
-the static message. The fallback message names the cause. Force the static
+the static message. The fallback message names the reason. Force the static
 screen deliberately:
 
 ```zsh

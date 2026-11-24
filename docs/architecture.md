@@ -32,9 +32,10 @@ The idle screen selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
 built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and `cmatrix`.
 
 `src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
-with its name, an input mode, a readiness check (`Ready`, or `NotReady` naming
-the missing piece), and an optional command builder. Callers run the readiness
-check first and call the command builder only when it returns `Ready`.
+with its name, an optional input mode (`None` for static), a readiness check
+(`Ready`, or `NotReady` naming the missing piece), and an optional command
+builder. Callers run the readiness check first and call the command builder
+only when it returns `Ready`.
 `build.rs` discovers the files and generates the table, so adding a shellsaver
 adds one file and edits no list.
 

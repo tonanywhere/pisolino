@@ -134,8 +134,8 @@ Every agent fixture name must parse as `<agent>-<shape>`; a malformed, missing,
 or non-file agent entry is a suite error before any test runs.
 `tests/fake-bin/cmatrix` is a bare-name shellsaver program exempt from that
 rule; `FAKE_CMATRIX_MODE` defaults to `draw` and selects `draw` (keeps drawing
-through SIGWINCH), `resize-exit` (exits 0 on SIGWINCH), or `fail` (exits 1
-without drawing).
+through SIGWINCH), `draw-isig` (re-enables ISIG after startup), `resize-exit`
+(exits 0 on SIGWINCH), or `fail` (exits 1 without drawing).
 
 `tests/fake-app-server/codex` is not a protocol shape: it stands in for
 `codex app-server --listen …`. `tests/profile_server.rs` pins the owned
@@ -143,7 +143,7 @@ per-profile server — one start per driver, reused across prepare cycles for th
 same profile, and its process group and socket directory gone on drop — and the
 `-p` PTY scenario proves the client reaches its session through that server.
 
-The harness never runs `tests/fake-bin` directly. For each test it copies each
+The harness never runs the agent fixtures directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
 under the bare names `codex`, `omp`, `claude`, `pi`, and `opencode`, then
 prepends that directory to `PATH`.
