@@ -37,8 +37,6 @@ export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
 
 source "$plugin"
 
-# The wrappers pass only the agent and its arguments; settings reach the
-# binary through the environment.
 hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')
 for agent in codex omp claude pi opencode; do
   export PISOLINO_TEST_RECORD="$temporary_dir/$agent-actual"

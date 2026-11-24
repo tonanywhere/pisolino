@@ -1,4 +1,3 @@
-"""Measure several idle supervisors using existing, saved test conversations."""
 import argparse
 import json
 import os

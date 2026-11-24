@@ -1,4 +1,3 @@
-"""Fake agent fixtures: tests/fake-bin/<agent>-<shape> is the support policy."""
 import os
 import re
 import shutil
@@ -14,7 +13,6 @@ class FixtureError(RuntimeError):
 
 
 def discover(directory=FIXTURE_DIR):
-    """Return each agent's present shapes, lowest first. Raises FixtureError."""
     shapes = {agent: [] for agent in AGENTS}
     for path in sorted(Path(directory).iterdir()):
         match = NAME.fullmatch(path.name)
@@ -37,7 +35,6 @@ def shape_key(shape):
 
 
 def staged_shapes(shapes=None, source=FIXTURE_DIR):
-    """Map each agent to the shape `stage` copies: the requested or latest one."""
     chosen = {}
     for agent, found in discover(source).items():
         shape = (shapes or {}).get(agent, found[-1])
@@ -48,7 +45,6 @@ def staged_shapes(shapes=None, source=FIXTURE_DIR):
 
 
 def stage(bin_dir, source=FIXTURE_DIR, shapes=None):
-    """Copy each agent's chosen fixture into bin_dir under its bare name."""
     chosen = staged_shapes(shapes, source)
     bin_dir = Path(bin_dir)
     bin_dir.mkdir()
@@ -58,7 +54,6 @@ def stage(bin_dir, source=FIXTURE_DIR, shapes=None):
 
 
 def launch_env(bin_root, shapes=None):
-    """Environment that launches the staged bare-name fixtures."""
     return {'PATH': f'{stage(bin_root, shapes=shapes)}:{os.environ["PATH"]}',
             'PYTHONPATH': str(Path(__file__).resolve().parent),
             'FIXTURE_SHAPES': ','.join(

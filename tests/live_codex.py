@@ -1,4 +1,3 @@
-"""Explicit live verification with one minimal turn in its own Codex conversation."""
 import json
 import argparse
 import os

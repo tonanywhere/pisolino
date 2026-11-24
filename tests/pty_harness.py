@@ -232,7 +232,7 @@ class TerminalSession:
 def cpu_ticks(process):
     stat = Path(f'/proc/{process.pid}/stat').read_text()
     fields = stat.rsplit(')', 1)[1].split()
-    return int(fields[11]) + int(fields[12])  # utime + stime
+    return int(fields[11]) + int(fields[12])
 
 
 SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
@@ -244,12 +244,10 @@ CLAUDE_SOCKET_PREFIX = 'pisolino-claude-'
 
 
 def claude_socket_dirs(root):
-    """Return the live Claude relay temp dirs; each launch generation owns one."""
     return set(Path(root).glob(CLAUDE_SOCKET_PREFIX + '*'))
 
 
 def tree_snapshot(root):
-    """Map every entry below root to its bytes, so a foreign writer is visible."""
     root = Path(root)
     return {
         str(path.relative_to(root)): path.read_bytes() if path.is_file() else None
@@ -498,8 +496,6 @@ class FixtureTests(unittest.TestCase):
 
 
 class ClaudeRelayTests(unittest.TestCase):
-    """A13: the hook relay must never disturb Claude's UI or exit status."""
-
     @classmethod
     def setUpClass(cls):
         require_fresh_binary()

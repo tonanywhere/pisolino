@@ -38,8 +38,6 @@ export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
 
 source "$plugin"
 
-# The wrappers pass only the agent and its arguments; settings reach the
-# binary through the environment.
 hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')
 for agent in codex omp claude pi opencode; do
   export PISOLINO_TEST_RECORD="$temporary_dir/$agent-actual"
@@ -72,7 +70,6 @@ if [ -n "${HERDR_AGENT-}" ]; then
   exit 1
 fi
 
-# Agent aliases must not break the function definitions when the plugin loads.
 if ! bash --noprofile --norc -ic '
   alias codex="echo C" omp="echo O" claude="echo L" pi="echo P" opencode="echo X"
   source "$1"
