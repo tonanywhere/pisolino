@@ -82,13 +82,16 @@ enum IdleEvent {
 
 fn wait_idle_event(
     signals: &Signals,
+    timeout: i32,
     mut shellsaver_done: impl FnMut() -> Result<bool>,
+    mut refresh: impl FnMut() -> Result<()>,
 ) -> Result<IdleEvent> {
     const PENDING_LIMIT: usize = 4096;
     let mut pending: Vec<u8> = Vec::new();
     let mut bytes = [0u8; 4096];
     let mut discarding = false;
     loop {
+        refresh()?;
         if shellsaver_done()? {
             return Ok(IdleEvent::ShellsaverDone);
         }
@@ -96,7 +99,7 @@ fn wait_idle_event(
             descriptor(0, libc::POLLIN),
             descriptor(signals.read.as_raw_fd(), libc::POLLIN),
         ];
-        terminal::poll(&mut fds, -1)?;
+        terminal::poll(&mut fds, timeout)?;
         if fds[1].revents != 0 && exit_requested(&signals.drain()?) {
             return Ok(IdleEvent::Exit);
         }
@@ -218,12 +221,17 @@ fn wait_draw_only_shellsaver(
         terminate_shellsaver(child);
         return Err(error);
     }
-    let event = wait_idle_event(signals, || match child.try_wait() {
-        Ok(Some(_)) => Ok(true),
-        Ok(None) => Ok(false),
-        Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(false),
-        Err(error) => Err(error.into()),
-    });
+    let event = wait_idle_event(
+        signals,
+        100,
+        || match child.try_wait() {
+            Ok(Some(_)) => Ok(true),
+            Ok(None) => Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(false),
+            Err(error) => Err(error.into()),
+        },
+        || terminal.ensure_raw(),
+    );
     let event = match event {
         Ok(event) => event,
         Err(error) => {
@@ -240,7 +248,13 @@ fn wait_draw_only_shellsaver(
             terminate_shellsaver(child);
             Ok(Some(false))
         }
-        IdleEvent::ShellsaverDone => Ok(None),
+        IdleEvent::ShellsaverDone => {
+            if exit_requested(&signals.drain()?) {
+                Ok(Some(false))
+            } else {
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -260,12 +274,13 @@ fn run_shellsaver(
             return Ok(None);
         }
     };
-    let Some(mut command) = command else {
+    let (Some(mut command), Some(input)) = (command, spec.input) else {
         return Ok(None);
     };
-    if spec.input == InputMode::OwnKeys {
-        command.stdin(Stdio::inherit());
-    }
+    command.stdin(match input {
+        InputMode::DrawOnly => Stdio::null(),
+        InputMode::OwnKeys => Stdio::inherit(),
+    });
     let child = command
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -280,7 +295,7 @@ fn run_shellsaver(
             return Ok(None);
         }
     };
-    let result = match spec.input {
+    let result = match input {
         InputMode::DrawOnly => wait_draw_only_shellsaver(&mut child, signals, terminal),
         InputMode::OwnKeys => wait_shellsaver(&mut child, signals),
     };
@@ -347,7 +362,7 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
     );
     io::stdout().flush()?;
     terminal.raw()?;
-    match wait_idle_event(signals, || Ok(false))? {
+    match wait_idle_event(signals, -1, || Ok(false), || Ok(()))? {
         IdleEvent::Wake => finish_static_wake(terminal, true),
         IdleEvent::Exit => finish_static_wake(terminal, false),
         IdleEvent::ShellsaverDone => unreachable!("static wake has no shellsaver"),

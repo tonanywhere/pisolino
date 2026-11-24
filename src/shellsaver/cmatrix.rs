@@ -1,5 +1,5 @@
 use super::{on_path, InputMode, Options, Readiness, Spec};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 fn readiness(options: &Options) -> Readiness {
     if on_path(options, "cmatrix") {
@@ -10,14 +10,12 @@ fn readiness(options: &Options) -> Readiness {
 }
 
 fn command(_: &Options) -> Command {
-    let mut command = Command::new("cmatrix");
-    command.stdin(Stdio::null());
-    command
+    Command::new("cmatrix")
 }
 
 pub const SPEC: Spec = Spec {
     name: "cmatrix",
-    input: InputMode::DrawOnly,
+    input: Some(InputMode::DrawOnly),
     readiness,
     command: Some(command),
 };

@@ -29,7 +29,7 @@ pub enum InputMode {
 
 pub struct Spec {
     pub name: &'static str,
-    pub input: InputMode,
+    pub input: Option<InputMode>,
     pub readiness: fn(&Options) -> Readiness,
     pub command: Option<fn(&Options) -> Command>,
 }

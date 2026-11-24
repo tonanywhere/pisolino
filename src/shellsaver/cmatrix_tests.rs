@@ -27,7 +27,7 @@ fn cmatrix_ready_when_program_is_on_path() {
 }
 
 #[test]
-fn cmatrix_command_draws_only() {
+fn cmatrix_command_has_no_arguments() {
     let command = (SPEC.command.unwrap())(&Options::default());
     assert_eq!(command.get_program(), "cmatrix");
     assert_eq!(command.get_args().count(), 0);
@@ -35,5 +35,5 @@ fn cmatrix_command_draws_only() {
 
 #[test]
 fn cmatrix_is_draw_only() {
-    assert_eq!(SPEC.input, InputMode::DrawOnly);
+    assert_eq!(SPEC.input, Some(InputMode::DrawOnly));
 }

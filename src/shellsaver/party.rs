@@ -13,7 +13,7 @@ fn command(options: &Options) -> Command {
 
 pub const SPEC: Spec = Spec {
     name: "party",
-    input: InputMode::OwnKeys,
+    input: Some(InputMode::OwnKeys),
     readiness,
     command: Some(command),
 };

@@ -592,6 +592,11 @@ class LifecycleTests(unittest.TestCase):
         self.env['PATH'] = f'{directory}:{self.env["PATH"]}'
         self.env['FAKE_CMATRIX_MODE'] = mode
 
+    def assert_saver_reset(self, session):
+        start = session.output.rfind(b'\x1b[?1049h')
+        self.assertNotEqual(start, -1)
+        self.assertIn(b'\x1b[?1049l', session.output[start:])
+
     def path_without_cmatrix(self):
         directory = Path(self.directory.name) / 'without-cmatrix'
         directory.mkdir()
@@ -1393,6 +1398,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(marker)
         session.send(b'\x03')
         session.finish()
+        self.assert_saver_reset(session)
 
     def test_cmatrix_shellsaver_ctrl_c_exits_without_wake(self):
         self.cmatrix_saver('draw')
@@ -1401,6 +1407,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
         self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_saver_reset(session)
 
     def test_cmatrix_shellsaver_ignores_resize(self):
         self.cmatrix_saver('draw')
@@ -1410,12 +1417,14 @@ class LifecycleTests(unittest.TestCase):
         os.killpg(session.process.pid, signal.SIGWINCH)
         session.read(.5)
         self.assertGreater(len(bytes(session.output)), before)
+        self.assertNotIn(b'exited without waking', session.output)
         self.assertIsNone(session.process.poll())
         self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
         self.assert_wakes(session, b'x')
         session.wait(b'FAKE_CMATRIX draw stdin=null')
         session.send(b'\x03')
         session.finish()
+        self.assert_saver_reset(session)
 
     def test_cmatrix_shellsaver_resize_exit_does_not_wake(self):
         self.cmatrix_saver('resize-exit')
@@ -1430,18 +1439,41 @@ class LifecycleTests(unittest.TestCase):
         session.wait(marker)
         session.send(b'\x03')
         session.finish()
+        self.assert_saver_reset(session)
 
     def test_cmatrix_shellsaver_ignores_terminal_reports(self):
         self.cmatrix_saver('draw')
         session = self.session(extra=('--shellsaver', 'cmatrix'))
         session.wait(b'FAKE_CMATRIX draw stdin=null')
+        before = len(bytes(session.output))
         session.send(b'\x1b[I\x1b[12;40R')
+        session.read(.5)
+        self.assertGreater(len(bytes(session.output)), before)
+        self.assertNotIn(b'exited without waking', session.output)
         self.assert_still_asleep(session)
         self.assertIsNone(session.process.poll())
         self.assert_wakes(session, b'x')
         session.wait(b'FAKE_CMATRIX draw stdin=null')
         session.send(b'\x03')
         session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_keeps_terminal_raw(self):
+        self.cmatrix_saver('draw-isig')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw-isig stdin=null'
+        session.wait(marker)
+        time.sleep(.6)
+        mode = termios.tcgetattr(session.slave)
+        self.assertEqual(mode[3] & (termios.ISIG | termios.ICANON | termios.ECHO), 0)
+        session.send(b'\x1a')
+        session.read(.5)
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_wakes(session, b'x')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
 
     def test_cmatrix_shellsaver_failure_falls_back_to_static(self):
         self.cmatrix_saver('fail')

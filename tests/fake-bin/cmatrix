@@ -20,6 +20,18 @@ if mode == 'resize-exit':
 else:
     signal.signal(signal.SIGWINCH, signal.SIG_IGN)
 
+if mode == 'draw-isig':
+    import termios
+    import threading
+
+    def enable_isig():
+        time.sleep(0.3)
+        attributes = termios.tcgetattr(1)
+        attributes[3] |= termios.ISIG | termios.ICANON | termios.ECHO
+        termios.tcsetattr(1, termios.TCSANOW, attributes)
+
+    threading.Thread(target=enable_isig, daemon=True).start()
+
 print(f'\033[?1049hFAKE_CMATRIX {mode} stdin={stdin}', end='', flush=True)
 while True:
     print('.', end='', flush=True)
