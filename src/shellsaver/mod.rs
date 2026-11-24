@@ -36,10 +36,44 @@ pub struct Spec {
     pub command: Option<fn(&Options) -> Command>,
 }
 
+pub enum IdleScreen {
+    Static,
+    Program {
+        name: &'static str,
+        command: Box<Command>,
+        input: InputMode,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    Unknown,
+    NotReady(&'static str),
+}
+
 include!(concat!(env!("OUT_DIR"), "/shellsavers.rs"));
 
 pub fn lookup(name: &str) -> Option<&'static Spec> {
     BUILTINS.iter().find(|spec| spec.name == name)
+}
+
+pub fn resolve(name: &str, options: &Options) -> Result<IdleScreen, ResolveError> {
+    let spec = lookup(name).ok_or(ResolveError::Unknown)?;
+    let Some(input) = spec.input else {
+        return Ok(IdleScreen::Static);
+    };
+    match (spec.readiness)(options) {
+        Readiness::Ready => {}
+        Readiness::NotReady(reason) => return Err(ResolveError::NotReady(reason)),
+    }
+    let command = spec
+        .command
+        .expect("a program shellsaver declares a command");
+    Ok(IdleScreen::Program {
+        name: spec.name,
+        command: Box::new(command(options)),
+        input,
+    })
 }
 
 pub fn names() -> impl Iterator<Item = &'static str> {

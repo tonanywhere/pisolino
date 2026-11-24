@@ -4,6 +4,7 @@ use crate::{
     debug::DebugTarget,
     idle_screen,
     lifecycle::{Hibernation, IdleTimer},
+    shellsaver::{self, IdleScreen, ResolveError},
     terminal::{self, Client, Signals, Terminal},
     Result,
 };
@@ -67,6 +68,20 @@ pub fn run(mut config: Config) -> Result<()> {
         adapter::Agent::Supervised(driver) => driver,
     };
     drop(agent_args);
+    let mut idle_screen = match shellsaver::resolve(
+        &config.shellsaver,
+        &shellsaver::Options::new(config.zsh_root.clone()),
+    ) {
+        Ok(idle_screen) => idle_screen,
+        Err(ResolveError::NotReady(reason)) => {
+            eprintln!(
+                "pisolino: shellsaver {} is not ready: {reason}; using static idle screen",
+                config.shellsaver
+            );
+            IdleScreen::Static
+        }
+        Err(ResolveError::Unknown) => unreachable!("config validates shellsaver names"),
+    };
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     let mut args = driver.initial_args();
@@ -140,7 +155,7 @@ pub fn run(mut config: Config) -> Result<()> {
             libc::malloc_trim(0);
         }
         if !idle_screen::wait_for_wake(
-            &config,
+            &mut idle_screen,
             &signals,
             &mut terminal,
             driver.label(),

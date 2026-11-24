@@ -1,6 +1,5 @@
 use crate::{
-    config::Config,
-    shellsaver::{self, InputMode, Options, Readiness},
+    shellsaver::{IdleScreen, InputMode},
     supervisor::descriptor,
     terminal::{self, Signals, Terminal},
     wake_key::{classify, Verdict},
@@ -9,7 +8,7 @@ use crate::{
 use std::{
     io::{self, Write},
     os::fd::AsRawFd,
-    process::{Child, Stdio},
+    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -262,24 +261,15 @@ enum ShellsaverRunResult {
     WakeRequested,
     QuitRequested,
     EndedOnItsOwn,
-    ProgramUnavailable,
-    NotReady(&'static str),
     LaunchFailed(io::Error),
 }
 
 fn run_shellsaver(
-    spec: &shellsaver::Spec,
-    options: &Options,
+    command: &mut Command,
+    input: InputMode,
     signals: &Signals,
     terminal: &mut Terminal,
 ) -> Result<ShellsaverRunResult> {
-    let command = match (spec.readiness)(options) {
-        Readiness::Ready => spec.command.map(|build| build(options)),
-        Readiness::NotReady(reason) => return Ok(ShellsaverRunResult::NotReady(reason)),
-    };
-    let (Some(mut command), Some(input)) = (command, spec.input) else {
-        return Ok(ShellsaverRunResult::ProgramUnavailable);
-    };
     command.stdin(match input {
         InputMode::DrawOnly => Stdio::null(),
         InputMode::OwnKeys => Stdio::inherit(),
@@ -306,7 +296,7 @@ fn run_shellsaver(
 }
 
 pub fn wait_for_wake(
-    config: &Config,
+    idle_screen: &mut IdleScreen,
     signals: &Signals,
     terminal: &mut Terminal,
     label: &str,
@@ -322,9 +312,15 @@ pub fn wait_for_wake(
     unsafe {
         libc::tcflush(0, libc::TCIFLUSH);
     }
-    let options = Options::new(config.zsh_root.clone());
-    let spec = shellsaver::lookup(&config.shellsaver).expect("config validates shellsaver names");
-    match run_shellsaver(spec, &options, signals, terminal)? {
+    let IdleScreen::Program {
+        name,
+        command,
+        input,
+    } = idle_screen
+    else {
+        return static_wake(signals, terminal, label);
+    };
+    match run_shellsaver(command, *input, signals, terminal)? {
         ShellsaverRunResult::WakeRequested => {
             let _ = terminal::clear_screen();
             Ok(true)
@@ -336,55 +332,45 @@ pub fn wait_for_wake(
         ShellsaverRunResult::EndedOnItsOwn => {
             let _ = terminal::clear_screen();
             eprintln!(
-                "pisolino: shellsaver {} exited without waking; using static idle screen",
-                spec.name
-            );
-            static_wake(signals, terminal, label)
-        }
-        ShellsaverRunResult::NotReady(reason) => {
-            eprintln!(
-                "pisolino: shellsaver {} is not ready: {reason}; using static idle screen",
-                spec.name
+                "pisolino: shellsaver {name} exited without waking; using static idle screen"
             );
             static_wake(signals, terminal, label)
         }
         ShellsaverRunResult::LaunchFailed(error) => {
             eprintln!(
-                "pisolino: could not launch shellsaver {}: {error}; using static idle screen",
-                spec.name
+                "pisolino: could not launch shellsaver {name}: {error}; using static idle screen"
             );
             static_wake(signals, terminal, label)
         }
-        ShellsaverRunResult::ProgramUnavailable => static_wake(signals, terminal, label),
     }
 }
 
-pub fn preview(spec: &shellsaver::Spec, options: &Options) -> Result<()> {
+pub fn preview(mut idle_screen: IdleScreen) -> Result<()> {
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     unsafe {
         libc::tcflush(0, libc::TCIFLUSH);
     }
-    match run_shellsaver(spec, options, &signals, &mut terminal)? {
-        ShellsaverRunResult::ProgramUnavailable => {
-            wait_static_screen(
-                &signals,
-                &mut terminal,
-                &format!(
-                    "pisolino: previewing {}. Press Enter or any letter to finish; Ctrl-C exits.",
-                    spec.name
-                ),
-            )?;
-            finish_static_wake(&mut terminal, false)?;
-        }
+    let IdleScreen::Program {
+        name,
+        command,
+        input,
+    } = &mut idle_screen
+    else {
+        wait_static_screen(
+            &signals,
+            &mut terminal,
+            "pisolino: previewing static. Press Enter or any letter to finish; Ctrl-C exits.",
+        )?;
+        finish_static_wake(&mut terminal, false)?;
+        return Ok(());
+    };
+    match run_shellsaver(command, *input, &signals, &mut terminal)? {
         ShellsaverRunResult::WakeRequested
         | ShellsaverRunResult::QuitRequested
         | ShellsaverRunResult::EndedOnItsOwn => {}
-        ShellsaverRunResult::NotReady(reason) => {
-            return Err(format!("shellsaver {} is not ready: {reason}", spec.name).into());
-        }
         ShellsaverRunResult::LaunchFailed(error) => {
-            return Err(format!("could not launch shellsaver {}: {error}", spec.name).into());
+            return Err(format!("could not launch shellsaver {name}: {error}").into());
         }
     }
     Ok(())

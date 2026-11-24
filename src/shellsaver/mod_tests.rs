@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 #[test]
 fn table_lists_every_builtin_once() {
@@ -110,4 +111,51 @@ fn ohmyzsh_command_passes_scene() {
         command.get_args().collect::<Vec<_>>(),
         ["-f", script.to_str().unwrap(), "logo"]
     );
+}
+
+#[test]
+fn static_resolves_to_static() {
+    assert!(matches!(
+        resolve("static", &Options::default()),
+        Ok(IdleScreen::Static)
+    ));
+}
+
+#[test]
+fn ready_program_resolves_to_program() {
+    let directory = tempfile::tempdir().unwrap();
+    let program = directory.path().join("cmatrix");
+    std::fs::write(&program, "").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let options = Options {
+        path: Some(directory.path().as_os_str().to_owned()),
+        ..Options::default()
+    };
+
+    let IdleScreen::Program {
+        name,
+        command,
+        input,
+    } = resolve("cmatrix", &options).unwrap()
+    else {
+        panic!("cmatrix resolved to the static idle screen");
+    };
+    assert_eq!(name, "cmatrix");
+    assert_eq!(command.get_program(), "cmatrix");
+    assert_eq!(input, InputMode::DrawOnly);
+}
+
+#[test]
+fn not_ready_returns_reason() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = Options {
+        path: Some(directory.path().as_os_str().to_owned()),
+        ..Options::default()
+    };
+
+    match resolve("cmatrix", &options) {
+        Err(ResolveError::NotReady(reason)) => assert_eq!(reason, "needs cmatrix on PATH"),
+        Ok(_) => panic!("cmatrix resolved without its program on PATH"),
+        Err(other) => panic!("unexpected resolver error: {other:?}"),
+    }
 }

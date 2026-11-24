@@ -1,7 +1,7 @@
 use crate::{config, idle_screen, Result};
 use std::{ffi::OsString, process::exit};
 
-use super::{listing, lookup, Options, Readiness, Spec};
+use super::{listing, resolve, IdleScreen, Options, ResolveError};
 
 pub fn run(args: &[OsString], usage: &str) -> Result<()> {
     let action = action(args, &|name| std::env::var_os(name)).unwrap_or_else(|error| {
@@ -22,7 +22,7 @@ pub fn run(args: &[OsString], usage: &str) -> Result<()> {
             }
             Ok(())
         }
-        Action::Preview { spec, options } => idle_screen::preview(spec, &options),
+        Action::Preview { idle_screen } => idle_screen::preview(idle_screen),
     }
 }
 
@@ -33,8 +33,7 @@ enum Action {
         warning: Option<String>,
     },
     Preview {
-        spec: &'static Spec,
-        options: Options,
+        idle_screen: IdleScreen,
     },
 }
 
@@ -74,11 +73,13 @@ fn action(args: &[OsString], env: &impl Fn(&str) -> Option<OsString>) -> Result<
         }
         (Some("preview"), 2) => {
             let name = words[1].to_str().ok_or("unknown shellsaver")?;
-            let spec = lookup(name).ok_or_else(|| format!("unknown shellsaver: {name}"))?;
-            if let Readiness::NotReady(reason) = (spec.readiness)(&options) {
-                return Err(format!("shellsaver {name} is not ready: {reason}").into());
+            match resolve(name, &options) {
+                Ok(idle_screen) => Ok(Action::Preview { idle_screen }),
+                Err(ResolveError::Unknown) => Err(format!("unknown shellsaver: {name}").into()),
+                Err(ResolveError::NotReady(reason)) => {
+                    Err(format!("shellsaver {name} is not ready: {reason}").into())
+                }
             }
-            Ok(Action::Preview { spec, options })
         }
         _ => Err("expected shellsaver list or shellsaver preview NAME".into()),
     }

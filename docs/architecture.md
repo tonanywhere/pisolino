@@ -27,24 +27,31 @@ machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests)
 
 # Shellsavers
 
-The idle screen selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
+pisolino selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
 `--shellsaver`. `static` draws pisolino's message and is the default. The
 built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and `cmatrix`.
 
 `src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
 with its name, an optional input mode (`None` for static), a readiness check
 (`Ready`, or `NotReady` naming the missing piece), and an optional command
-builder. Callers run the readiness check first and call the command builder
-only when it returns `Ready`.
-`build.rs` discovers the files and generates the table, so adding a shellsaver
-adds one file and edits no list.
+builder. `build.rs` discovers the files and generates the table, so adding a
+shellsaver adds one file and edits no list.
+
+`resolve` in `src/shellsaver/` is the one place that looks up a name, checks
+readiness, and builds the command. It returns an `IdleScreen` (`Static`, or a
+ready `Program` command with its input mode) or the resolution error (an
+unknown name or the not-ready reason). The supervisor resolves once at launch;
+a not-ready choice prints the reason there and continues with `static`, never
+exiting with an error. The idle screen receives only the resolved `IdleScreen`,
+so it never looks up names or checks readiness, and hibernation does not
+recheck the choice.
 
 `pisolino shellsaver list` prints the built-ins with their readiness and marks
 the selected one; it warns and marks none when the selected name is invalid.
-`pisolino shellsaver preview NAME` runs one through the same runner without the
-static fallback, so it returns when the shellsaver ends. `src/main.rs`
-dispatches both commands to `src/shellsaver/cli/`; the runner lives in
-`src/idle_screen.rs`.
+`pisolino shellsaver preview NAME` resolves the same way and prints a not-ready
+reason before touching the terminal. It runs the shellsaver without the static
+fallback, so it returns when the shellsaver ends. `src/main.rs` dispatches both
+commands to `src/shellsaver/cli/`; the runner lives in `src/idle_screen.rs`.
 
 A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
 stdin; pisolino reads the keys with the same wake filter as the static screen,
@@ -52,9 +59,9 @@ stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal reports and
 SIGWINCH are ignored, and a shellsaver that exits on its own falls back to
 `static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes) reads its
 own keys: exit 0 wakes, and a SIGINT that pisolino receives while it runs exits
-the supervisor, whatever the shellsaver's exit status. Any other exit, launch
-failure, or not-ready shellsaver falls back to `static` with a message. The
-terminal is restored on every path.
+the supervisor, whatever the shellsaver's exit status. Any other exit or launch
+failure falls back to `static` with a message. The terminal is restored on
+every path.
 
 To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC` that
 declares `InputMode::DrawOnly` or `InputMode::OwnKeys`. Readiness may inspect

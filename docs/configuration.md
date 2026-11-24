@@ -29,12 +29,14 @@ of `true`, `yes`, or `1`.
 
 The `aquarium`, `logo`, `hermit`, and `party` shellsavers need `zsh` and an Oh
 My Zsh checkout with `tools/shellsaver.zsh`. `cmatrix` needs its program on
-`PATH`. If the chosen shellsaver is not ready, or exits without waking the
-session, pisolino falls back to the static idle message with a message naming
-the cause. The Zsh plugin exports `PISOLINO_SHELLSAVER_ROOT` from `$ZSH` when
-that variable is unset, so an interactive Oh My Zsh shell finds its checkout
-without exporting `ZSH`. To check readiness and try a shellsaver without a
-session, see [usage.md](usage.md#try-shellsavers).
+`PATH`. pisolino resolves the choice once at launch: if the chosen shellsaver
+is not ready, it prints the reason at launch and uses the static idle message
+instead of failing. A shellsaver that exits without waking the session also
+falls back to the static idle message, which names the cause. The Zsh plugin
+exports `PISOLINO_SHELLSAVER_ROOT` from `$ZSH` when that variable is unset, so
+an interactive Oh My Zsh shell finds its checkout without exporting `ZSH`. To
+check readiness and try a shellsaver without a session, see
+[usage.md](usage.md#try-shellsavers).
 
 ## Shell plugins
 

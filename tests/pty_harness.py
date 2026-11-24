@@ -1569,12 +1569,16 @@ class LifecycleTests(unittest.TestCase):
     def test_cmatrix_shellsaver_not_ready_falls_back_to_static(self):
         self.path_without_cmatrix()
         session = self.session(extra=('--shellsaver', 'cmatrix'))
+        reason = b'shellsaver cmatrix is not ready: needs cmatrix on PATH'
+        self.assertIn(reason, session.output)
+        self.assertLess(session.output.find(reason),
+                        session.output.find(b'READY fixture-session'))
         session.wait(b'Codex client closed')
-        self.assertIn(b'shellsaver cmatrix is not ready: needs cmatrix on PATH', session.output)
         self.assert_wakes(session, b'\r')
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
+        self.assertEqual(bytes(session.output).count(reason), 1)
 
     def test_omp_shellsaver_wake_clears_stale_main_screen(self):
         session = TerminalSession(
