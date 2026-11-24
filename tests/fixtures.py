@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 AGENTS = ('codex', 'omp', 'claude', 'opencode', 'pi')
+SHELLSAVERS = ('cmatrix',)
 FIXTURE_DIR = Path(__file__).resolve().parent / 'fake-bin'
 NAME = re.compile(r'(' + '|'.join(AGENTS) + r')-(.+)\Z')
 
@@ -15,6 +16,8 @@ class FixtureError(RuntimeError):
 def discover(directory=FIXTURE_DIR):
     shapes = {agent: [] for agent in AGENTS}
     for path in sorted(Path(directory).iterdir()):
+        if path.name in SHELLSAVERS:
+            continue
         match = NAME.fullmatch(path.name)
         if match is None:
             raise FixtureError(

@@ -19,12 +19,6 @@ fn parse_minutes(minutes: &str) -> Result<Config> {
     parse(&["--minutes", minutes, "--", "codex"])
 }
 
-fn shellsaver(value: &str) -> bool {
-    parse(&["--shellsaver", value, "--", "codex"])
-        .unwrap()
-        .shellsaver
-}
-
 #[test]
 fn unrecognized_supervisor_words_report_command_or_option() {
     fn error(args: &[&str]) -> String {
@@ -54,22 +48,83 @@ fn arguments_remain_literal() {
 }
 
 #[test]
-fn shellsaver_defaults_true_and_falsy_values_disable() {
-    assert!(parse(&["--", "codex"]).unwrap().shellsaver);
-    for value in ["true", "yes", "1", "anything-else"] {
-        assert!(shellsaver(value), "{value}");
+fn shellsaver_defaults_to_static() {
+    assert_eq!(parse(&["--", "codex"]).unwrap().shellsaver, "static");
+}
+
+#[test]
+fn shellsaver_accepts_every_builtin_name() {
+    for name in ["static", "aquarium", "logo", "hermit", "party", "cmatrix"] {
+        assert_eq!(
+            parse(&["--shellsaver", name, "--", "codex"])
+                .unwrap()
+                .shellsaver,
+            name
+        );
     }
-    for value in ["no", "No", "false", "FALSE", "0"] {
-        assert!(!shellsaver(value), "{value}");
+}
+
+#[test]
+fn shellsaver_flag_beats_variable() {
+    let config = parse_with(
+        &["--shellsaver", "static", "--", "codex"],
+        &[("PISOLINO_SHELLSAVER", "cmatrix")],
+    )
+    .unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn unknown_shellsaver_names_the_variable() {
+    assert_eq!(
+        parse_with(&["--", "codex"], &[("PISOLINO_SHELLSAVER", "nope")])
+            .unwrap_err()
+            .to_string(),
+        "PISOLINO_SHELLSAVER: unknown shellsaver"
+    );
+    assert_eq!(
+        parse(&["--shellsaver", "nope", "--", "codex"])
+            .unwrap_err()
+            .to_string(),
+        "unknown shellsaver"
+    );
+}
+
+#[test]
+fn boolean_shellsaver_values_are_rejected() {
+    for value in ["true", "false"] {
+        assert_eq!(
+            parse_with(&["--", "codex"], &[("PISOLINO_SHELLSAVER", value)])
+                .unwrap_err()
+                .to_string(),
+            "PISOLINO_SHELLSAVER: unknown shellsaver",
+            "{value}"
+        );
+        assert_eq!(
+            parse(&["--shellsaver", value, "--", "codex"])
+                .unwrap_err()
+                .to_string(),
+            "unknown shellsaver",
+            "{value}"
+        );
     }
+}
+
+#[test]
+fn scene_flag_is_unknown() {
+    assert_eq!(
+        parse(&["--scene", "aquarium", "--", "codex"])
+            .unwrap_err()
+            .to_string(),
+        "unknown option: --scene"
+    );
 }
 
 #[test]
 fn defaults_apply_without_flags_or_environment() {
     let config = parse(&["--", "codex"]).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(15 * 60));
-    assert!(config.shellsaver);
-    assert_eq!(config.scene, "aquarium");
+    assert_eq!(config.shellsaver, "static");
     assert_eq!(config.zsh_root, None);
 }
 
@@ -79,15 +134,13 @@ fn environment_settings_apply_without_flags() {
         &["--", "codex"],
         &[
             ("PISOLINO_MINUTES", "2.5"),
-            ("PISOLINO_SHELLSAVER", "false"),
-            ("PISOLINO_SCENE", "logo"),
+            ("PISOLINO_SHELLSAVER", "cmatrix"),
             ("PISOLINO_SHELLSAVER_ROOT", "/tmp/zsh root"),
         ],
     )
     .unwrap();
     assert_eq!(config.timeout, Duration::from_secs(150));
-    assert!(!config.shellsaver);
-    assert_eq!(config.scene, "logo");
+    assert_eq!(config.shellsaver, "cmatrix");
     assert_eq!(config.zsh_root, Some("/tmp/zsh root".into()));
 }
 
@@ -95,34 +148,24 @@ fn environment_settings_apply_without_flags() {
 fn flags_win_over_environment_per_setting() {
     let environment = [
         ("PISOLINO_MINUTES", "5"),
-        ("PISOLINO_SHELLSAVER", "false"),
-        ("PISOLINO_SCENE", "logo"),
+        ("PISOLINO_SHELLSAVER", "cmatrix"),
         ("PISOLINO_SHELLSAVER_ROOT", "/env/zsh"),
         ("ZSH", "/zsh"),
     ];
 
     let config = parse_with(&["--minutes", "2", "--", "codex"], &environment).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(120));
-    assert!(!config.shellsaver);
-    assert_eq!(config.scene, "logo");
+    assert_eq!(config.shellsaver, "cmatrix");
     assert_eq!(config.zsh_root, Some("/env/zsh".into()));
 
-    let config = parse_with(&["--shellsaver", "true", "--", "codex"], &environment).unwrap();
+    let config = parse_with(&["--shellsaver", "aquarium", "--", "codex"], &environment).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(300));
-    assert!(config.shellsaver);
-    assert_eq!(config.scene, "logo");
-    assert_eq!(config.zsh_root, Some("/env/zsh".into()));
-
-    let config = parse_with(&["--scene", "party", "--", "codex"], &environment).unwrap();
-    assert_eq!(config.timeout, Duration::from_secs(300));
-    assert!(!config.shellsaver);
-    assert_eq!(config.scene, "party");
+    assert_eq!(config.shellsaver, "aquarium");
     assert_eq!(config.zsh_root, Some("/env/zsh".into()));
 
     let config = parse_with(&["--zsh-root", "/flag/zsh", "--", "codex"], &environment).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(300));
-    assert!(!config.shellsaver);
-    assert_eq!(config.scene, "logo");
+    assert_eq!(config.shellsaver, "cmatrix");
     assert_eq!(config.zsh_root, Some("/flag/zsh".into()));
 }
 
@@ -142,10 +185,10 @@ fn environment_values_fail_with_their_variable_name() {
         );
     }
     assert_eq!(
-        error(&["--", "codex"], &[("PISOLINO_SCENE", "nope")]),
+        error(&["--", "codex"], &[("PISOLINO_SHELLSAVER", "nope")]),
         format!(
-            "PISOLINO_SCENE: {}",
-            error(&["--scene", "nope", "--", "codex"], &[])
+            "PISOLINO_SHELLSAVER: {}",
+            error(&["--shellsaver", "nope", "--", "codex"], &[])
         )
     );
 }
@@ -157,9 +200,7 @@ fn ignored_environment_values_are_not_validated() {
             "--minutes",
             "2",
             "--shellsaver",
-            "true",
-            "--scene",
-            "party",
+            "aquarium",
             "--zsh-root",
             "/flag/zsh",
             "--",
@@ -167,16 +208,15 @@ fn ignored_environment_values_are_not_validated() {
         ],
         &[
             ("PISOLINO_MINUTES", "nope"),
+            ("PISOLINO_SHELLSAVER", "nope"),
             ("PISOLINO_SCENE", "nope"),
-            ("PISOLINO_SHELLSAVER", "no"),
             ("PISOLINO_SHELLSAVER_ROOT", "/env/zsh"),
             ("ZSH", "/zsh"),
         ],
     )
     .unwrap();
     assert_eq!(config.timeout, Duration::from_secs(120));
-    assert!(config.shellsaver);
-    assert_eq!(config.scene, "party");
+    assert_eq!(config.shellsaver, "aquarium");
     assert_eq!(config.zsh_root, Some("/flag/zsh".into()));
 }
 
@@ -187,14 +227,12 @@ fn empty_environment_values_count_as_unset() {
         &[
             ("PISOLINO_MINUTES", ""),
             ("PISOLINO_SHELLSAVER", ""),
-            ("PISOLINO_SCENE", ""),
             ("PISOLINO_SHELLSAVER_ROOT", ""),
         ],
     )
     .unwrap();
     assert_eq!(config.timeout, Duration::from_secs(15 * 60));
-    assert!(config.shellsaver);
-    assert_eq!(config.scene, "aquarium");
+    assert_eq!(config.shellsaver, "static");
     assert_eq!(config.zsh_root, None);
 }
 
@@ -241,21 +279,23 @@ fn non_utf8_values_match_between_flags_and_environment() {
     assert_eq!(environment_error, format!("PISOLINO_MINUTES: {flag_error}"));
 
     let environment_error = Config::parse_with(vec!["--".into(), "codex".into()], |name| {
-        (name == "PISOLINO_SCENE").then(invalid)
+        (name == "PISOLINO_SHELLSAVER").then(invalid)
     })
     .unwrap_err()
     .to_string();
     let flag_error = Config::parse_with(
-        vec!["--scene".into(), invalid(), "--".into(), "codex".into()],
+        vec![
+            "--shellsaver".into(),
+            invalid(),
+            "--".into(),
+            "codex".into(),
+        ],
         |_| None,
     )
     .unwrap_err()
     .to_string();
-    assert_eq!(environment_error, format!("PISOLINO_SCENE: {flag_error}"));
-
-    let config = Config::parse_with(vec!["--".into(), "codex".into()], |name| {
-        (name == "PISOLINO_SHELLSAVER").then(invalid)
-    })
-    .unwrap();
-    assert!(config.shellsaver);
+    assert_eq!(
+        environment_error,
+        format!("PISOLINO_SHELLSAVER: {flag_error}")
+    );
 }

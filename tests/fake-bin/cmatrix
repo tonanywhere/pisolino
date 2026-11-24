@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+import os
+import signal
+import sys
+import time
+
+mode = os.environ.get('FAKE_CMATRIX_MODE', 'draw')
+
+if mode == 'fail':
+    sys.exit(1)
+
+os.set_blocking(0, False)
+try:
+    stdin = 'null' if os.read(0, 1) == b'' else 'tty'
+except BlockingIOError:
+    stdin = 'tty'
+
+if mode == 'resize-exit':
+    signal.signal(signal.SIGWINCH, lambda *_: sys.exit(0))
+else:
+    signal.signal(signal.SIGWINCH, signal.SIG_IGN)
+
+if mode == 'draw-isig':
+    import termios
+    import threading
+
+    def enable_isig():
+        time.sleep(0.3)
+        attributes = termios.tcgetattr(1)
+        attributes[3] |= termios.ISIG | termios.ICANON | termios.ECHO
+        termios.tcsetattr(1, termios.TCSANOW, attributes)
+
+    threading.Thread(target=enable_isig, daemon=True).start()
+
+print(f'\033[?1049hFAKE_CMATRIX {mode} stdin={stdin}', end='', flush=True)
+while True:
+    print('.', end='', flush=True)
+    time.sleep(0.1)

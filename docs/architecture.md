@@ -25,6 +25,35 @@ create `shells/<shell>/` meeting the contract and add
 every agent; the gate discovers both by extension. A shell missing on the
 machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests).
 
+# Shellsavers
+
+The idle screen selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
+`--shellsaver`. `static` draws pisolino's message and is the default. The
+built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and `cmatrix`.
+
+`src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
+with its name, an optional input mode (`None` for static), a readiness check
+(`Ready`, or `NotReady` naming the missing piece), and an optional command
+builder. Callers run the readiness check first and call the command builder
+only when it returns `Ready`.
+`build.rs` discovers the files and generates the table, so adding a shellsaver
+adds one file and edits no list.
+
+A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
+stdin; pisolino reads the keys with the same wake filter as the static screen,
+stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal reports and
+SIGWINCH are ignored, and a shellsaver that exits on its own falls back to
+`static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes) reads its
+own keys: exit 0 wakes, and a SIGINT that pisolino receives while it runs exits
+the supervisor, whatever the shellsaver's exit status. Any other exit, launch
+failure, or not-ready shellsaver falls back to `static` with a message. The
+terminal is restored on every path.
+
+To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC` that
+declares `InputMode::DrawOnly` or `InputMode::OwnKeys`. Readiness may inspect
+`Options::path` and `Options::zsh_root`. The setting holds only a name;
+pisolino never executes command text from a setting.
+
 # Add support for another agent
 
 Terminal handling, idle timing, Shellsaver, and wake behavior are shared. Agent
@@ -74,12 +103,12 @@ relay).
 
 On exit, pisolino restores termios and resets the client's emulator modes
 (alternate screen, mouse, focus, bracketed paste), then either prints the
-resume hint or hands over to Shellsaver.
+resume hint or hands over to the idle screen.
 
 - The resume hint is written without CSI 3J, so scrollback survives: native
   client output may already have left the alternate screen.
-- Shellsaver gets SIGTERM and one second to restore its alternate screen
-  before SIGKILL.
+- The selected shellsaver stops with SIGTERM, gets one second to restore its
+  alternate screen, then SIGKILL.
 
 ## What stays shared
 
@@ -87,7 +116,7 @@ resume hint or hands over to Shellsaver.
 - `src/lifecycle.rs` — idle timing and hibernation state (`Hibernation`: input
   queue, wake input, reported shutdown status).
 - `src/supervisor.rs` — event loop.
-- `src/idle_screen.rs` — idle screen: Shellsaver and static wake behavior.
+- `src/idle_screen.rs` — shellsaver runner and static wake behavior.
 
 Hibernation safety is a shared contract: an adapter that reports unknown state
 blocks hibernation. Keep that conservative unless the new agent proves

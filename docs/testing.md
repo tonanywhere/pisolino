@@ -9,14 +9,15 @@ cargo build --release
 Python is used only by test fixtures. They use the standard library plus
 vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
 Codex service; no live model calls happen unless you run the live test below.
-Shellsaver tests additionally need an external Oh My Zsh checkout; see
+The Oh My Zsh scene tests additionally need an external Oh My Zsh checkout; the
+`cmatrix` tests use `tests/fake-bin/cmatrix`. See
 [Shellsaver discovery](#shellsaver-discovery).
 
 ## Shellsaver discovery
 
-Shellsaver tests need an Oh My Zsh checkout with `tools/shellsaver.zsh`. The
-scripts use `PISOLINO_SHELLSAVER_ROOT` or `ZSH` when set. Otherwise they check
-`../ohmyzsh/`, then `~/.oh-my-zsh/`.
+The Oh My Zsh scene tests need an Oh My Zsh checkout with
+`tools/shellsaver.zsh`. The scripts use `PISOLINO_SHELLSAVER_ROOT` or `ZSH` when
+set. Otherwise they check `../ohmyzsh/`, then `~/.oh-my-zsh/`.
 
 To use another checkout:
 
@@ -25,8 +26,8 @@ To use another checkout:
 PISOLINO_SHELLSAVER_ROOT=/path/to/ohmyzsh python3 tests/pty_harness.py
 ```
 
-The same variable applies to `sh scripts/verify.sh`. The Shellsaver-dependent
-lifecycle tests fail if the checkout is missing; they do not silently skip.
+The same variable applies to `sh scripts/verify.sh`. The scene lifecycle tests
+fail if the checkout is missing; they do not silently skip.
 
 ## Shell wrapper tests
 
@@ -129,8 +130,12 @@ records the staged shape, so a new fixture forces a reviewed golden diff.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
-Every name must parse as `<agent>-<shape>`; a malformed, missing, or non-file
-entry is a suite error before any test runs.
+Every agent fixture name must parse as `<agent>-<shape>`; a malformed, missing,
+or non-file agent entry is a suite error before any test runs.
+`tests/fake-bin/cmatrix` is a bare-name shellsaver program exempt from that
+rule; `FAKE_CMATRIX_MODE` defaults to `draw` and selects `draw` (keeps drawing
+through SIGWINCH), `draw-isig` (re-enables ISIG after startup), `resize-exit`
+(exits 0 on SIGWINCH), or `fail` (exits 1 without drawing).
 
 `tests/fake-app-server/codex` is not a protocol shape: it stands in for
 `codex app-server --listen …`. `tests/profile_server.rs` pins the owned
@@ -138,7 +143,7 @@ per-profile server — one start per driver, reused across prepare cycles for th
 same profile, and its process group and socket directory gone on drop — and the
 `-p` PTY scenario proves the client reaches its session through that server.
 
-The harness never runs `tests/fake-bin` directly. For each test it copies each
+The harness never runs the agent fixtures directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
 under the bare names `codex`, `omp`, `claude`, `pi`, and `opencode`, then
 prepends that directory to `PATH`.
@@ -147,6 +152,10 @@ compares each dot-separated segment numerically when it is all digits, and
 labels sort before numeric releases. Staged copies still import the shared
 helper `tests/ws.py`; the harness exposes the tests
 directory through `PYTHONPATH` for that.
+
+The `cmatrix` scenarios prepend a directory holding a symlink to
+`tests/fake-bin/cmatrix`; the not-ready scenario instead builds a `PATH`
+without it.
 
 Adding a shape is purely additive: copy the closest fixture to `<agent>-X.Y.Z`,
 adjust its protocol messages and argv surface to the real release, and it

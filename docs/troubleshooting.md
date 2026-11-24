@@ -41,23 +41,31 @@ PISOLINO_BIN=/absolute/path/to/pisolino codex
 `PISOLINO_BIN` or the `pisolino` on `PATH` exists but cannot be run. Rerun the
 [install](install.md), and remove any stale link that shadows it.
 
-## The idle screen is blank instead of animated
+## The idle screen is plain instead of animated
 
-Shellsaver could not be loaded, so Pisolino falls back to the static message.
-Confirm the fallback deliberately:
+The chosen shellsaver was not ready or exited without waking, so pisolino uses
+the static message. The fallback message names the reason. Force the static
+screen deliberately:
 
 ```zsh
-PISOLINO_SHELLSAVER=false codex
+PISOLINO_SHELLSAVER=static codex
 ```
 
-Then check the checkout:
+Choose `cmatrix` for its rain, or an Oh My Zsh scene:
+
+```zsh
+PISOLINO_SHELLSAVER=cmatrix codex
+PISOLINO_SHELLSAVER=aquarium codex
+```
+
+`cmatrix` needs its program on `PATH`. The `aquarium`, `logo`, `hermit`, and
+`party` scenes need `zsh` and an Oh My Zsh checkout. Check the checkout:
 
 ```zsh
 test -f "${PISOLINO_SHELLSAVER_ROOT:-$ZSH}/tools/shellsaver.zsh" && print -r -- found
 ```
 
-Set `PISOLINO_SHELLSAVER_ROOT` if your Oh My Zsh checkout is elsewhere. Valid
-scenes: `aquarium`, `logo`, `hermit`, `party`. See
+Set `PISOLINO_SHELLSAVER_ROOT` if your Oh My Zsh checkout is elsewhere. See
 [configuration.md](configuration.md).
 
 ## A new directory asks for folder trust
@@ -76,10 +84,13 @@ reset
 
 ## Ctrl-C ended the session instead of waking it
 
-Ctrl-C on the idle screen exits the supervisor by design. To wake, press
-Enter, Space, or a printable key (a lone Esc also wakes). For OMP, pi, Claude,
-and opencode, Ctrl-C on the idle screen also replaces the wake message with the
-final `omp --resume ...`, `pi '--session' ...`, `claude --resume ...`, or
+Ctrl-C on the idle screen exits the supervisor by design. To wake, press the
+wake key your shellsaver accepts: with `static` or `cmatrix`, Enter or a
+printable key; the Oh My Zsh scenes wake on any key. See
+[usage.md](usage.md#wake-a-hibernated-session) for the exact keys. Resizes and
+tab switches never wake. For OMP, pi, Claude, and opencode, Ctrl-C on the idle
+screen also replaces the wake message with the final `omp --resume ...`,
+`pi '--session' ...`, `claude --resume ...`, or
 `opencode '<cwd>' '--session' ...` command.
 
 ## Text typed just before hibernation disappeared

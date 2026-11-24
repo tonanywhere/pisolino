@@ -109,6 +109,23 @@ impl Terminal {
         nonblocking(1)?;
         Ok(())
     }
+    pub fn ensure_raw(&mut self) -> Result<()> {
+        let mut current = MaybeUninit::uninit();
+        checked(unsafe { libc::tcgetattr(0, current.as_mut_ptr()) })?;
+        let current = unsafe { current.assume_init() };
+        let mut raw = self.saved;
+        unsafe {
+            libc::cfmakeraw(&mut raw);
+        }
+        if current.c_iflag != raw.c_iflag
+            || current.c_oflag != raw.c_oflag
+            || current.c_cflag != raw.c_cflag
+            || current.c_lflag != raw.c_lflag
+        {
+            self.raw()?;
+        }
+        Ok(())
+    }
     pub fn restore(&mut self) {
         unsafe {
             libc::tcsetattr(0, libc::TCSANOW, &self.saved);

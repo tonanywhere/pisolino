@@ -29,6 +29,7 @@ import ws
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / 'target/release/pisolino'
+SETSID = shutil.which('setsid')
 _BINARY_CHECKED = False
 
 
@@ -161,10 +162,10 @@ class TerminalSession:
         self.saved = termios.tcgetattr(slave)
         self.slave = slave
         require_fresh_binary()
-        if shutil.which('setsid') is None:
+        if SETSID is None:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
-        self.process = subprocess.Popen(['setsid', '--ctty', str(BINARY), '--minutes', minutes,
-                                         '--shellsaver', 'false', *extra, '--', agent, *agent_args],
+        self.process = subprocess.Popen([SETSID, '--ctty', str(BINARY), '--minutes', minutes,
+                                         '--shellsaver', 'static', *extra, '--', agent, *agent_args],
                                         stdin=slave, stdout=slave,
                                         stderr=slave if stderr is None else stderr,
                                         env=env)
@@ -570,7 +571,7 @@ class LifecycleTests(unittest.TestCase):
                     'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
         settings = {'PISOLINO_DEBUG', 'PISOLINO_MINUTES', 'PISOLINO_SHELLSAVER',
-                    'PISOLINO_SCENE', 'PISOLINO_SHELLSAVER_ROOT'}
+                    'PISOLINO_SHELLSAVER_ROOT'}
         for key in [key for key in self.env
                     if (key.startswith(('FAKE_CLAUDE_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
                         and key != 'FAKE_CLAUDE_DIR')
@@ -583,6 +584,26 @@ class LifecycleTests(unittest.TestCase):
         self.sessions.append(session)
         session.wait(b'READY fixture-session')
         return session
+
+    def cmatrix_saver(self, mode):
+        directory = Path(self.directory.name) / f'cmatrix-{mode}'
+        directory.mkdir()
+        (directory / 'cmatrix').symlink_to(ROOT / 'tests' / 'fake-bin' / 'cmatrix')
+        self.env['PATH'] = f'{directory}:{self.env["PATH"]}'
+        self.env['FAKE_CMATRIX_MODE'] = mode
+
+    def assert_saver_reset(self, session):
+        start = session.output.rfind(b'\x1b[?1049h')
+        self.assertNotEqual(start, -1)
+        self.assertIn(b'\x1b[?1049l', session.output[start:])
+
+    def path_without_cmatrix(self):
+        directory = Path(self.directory.name) / 'without-cmatrix'
+        directory.mkdir()
+        staged = Path(self.env['PATH'].split(':')[0])
+        (directory / 'codex').symlink_to(staged / 'codex')
+        (directory / 'python3').symlink_to(shutil.which('python3'))
+        self.env['PATH'] = str(directory)
 
     def tearDown(self):
         for session in self.sessions:
@@ -1353,18 +1374,124 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_missing_shellsaver_falls_back_to_static_screen(self):
-        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', self.directory.name))
+        session = self.session(extra=('--shellsaver', 'aquarium', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
         self.assert_screen(session, self._testMethodName)
         session.send(b'\x03')
         session.finish()
 
     def test_real_shellsaver_wakes_and_ctrl_c_exits_cleanly(self):
-        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
+        session = self.session(extra=('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())))
         session.wait(b'\x1b[?1049h')
         session.send(b'x')
         session.wait(b'READY fixture-session')
         session.wait(b'\x1b[?1049h')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_cmatrix_shellsaver_wakes_on_key(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw stdin=null'
+        session.wait(marker)
+        self.assert_wakes(session, b'x')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_ctrl_c_exits_without_wake(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_ignores_resize(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        before = len(bytes(session.output))
+        os.killpg(session.process.pid, signal.SIGWINCH)
+        session.read(.5)
+        self.assertGreater(len(bytes(session.output)), before)
+        self.assertNotIn(b'exited without waking', session.output)
+        self.assertIsNone(session.process.poll())
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_wakes(session, b'x')
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_resize_exit_does_not_wake(self):
+        self.cmatrix_saver('resize-exit')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX resize-exit stdin=null'
+        session.wait(marker)
+        os.killpg(session.process.pid, signal.SIGWINCH)
+        session.wait(b'Codex client closed')
+        self.assertIn(b'shellsaver cmatrix exited without waking', session.output)
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_wakes(session, b'\r')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_ignores_terminal_reports(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        before = len(bytes(session.output))
+        session.send(b'\x1b[I\x1b[12;40R')
+        session.read(.5)
+        self.assertGreater(len(bytes(session.output)), before)
+        self.assertNotIn(b'exited without waking', session.output)
+        self.assert_still_asleep(session)
+        self.assertIsNone(session.process.poll())
+        self.assert_wakes(session, b'x')
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_keeps_terminal_raw(self):
+        self.cmatrix_saver('draw-isig')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw-isig stdin=null'
+        session.wait(marker)
+        time.sleep(.6)
+        mode = termios.tcgetattr(session.slave)
+        self.assertEqual(mode[3] & (termios.ISIG | termios.ICANON | termios.ECHO), 0)
+        session.send(b'\x1a')
+        session.read(.5)
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_wakes(session, b'x')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_failure_falls_back_to_static(self):
+        self.cmatrix_saver('fail')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'Codex client closed')
+        self.assertIn(b'shellsaver cmatrix exited without waking', session.output)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
+    def test_cmatrix_shellsaver_not_ready_falls_back_to_static(self):
+        self.path_without_cmatrix()
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'Codex client closed')
+        self.assertIn(b'shellsaver cmatrix is not ready: needs cmatrix on PATH', session.output)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
 
@@ -1373,7 +1500,7 @@ class LifecycleTests(unittest.TestCase):
             self.env,
             minutes='.01',
             agent='omp',
-            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())),
+            extra=('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())),
         )
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
@@ -1418,7 +1545,7 @@ class LifecycleTests(unittest.TestCase):
         self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
         session = TerminalSession(
             self.env,
-            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())),
+            extra=('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())),
             agent_args=('resume',),
         )
         self.sessions.append(session)
@@ -1507,7 +1634,7 @@ class LifecycleTests(unittest.TestCase):
         survivor.finish()
 
     def test_shellsaver_wake_survives_signals_during_resume_configuration(self):
-        session = self.session(extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
+        session = self.session(extra=('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())))
         session.wait(b'\x1b[?1049h')
         self.daemon.config_delay = .3
         session.send(b'x')
@@ -1588,7 +1715,7 @@ class LifecycleTests(unittest.TestCase):
             }
             result = subprocess.run(
                 [
-                    str(BINARY), '--minutes', '0', '--shellsaver', 'false',
+                    str(BINARY), '--minutes', '0', '--shellsaver', 'static',
                     '--', 'codex', *args,
                 ],
                 stdin=subprocess.DEVNULL,
@@ -1953,7 +2080,7 @@ class LifecycleTests(unittest.TestCase):
     def test_claude_shellsaver_idle_screen_ctrl_c_exits(self):
         session = self.claude_session(
             minutes='.01',
-            extra=('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())))
+            extra=('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())))
         session.send(b'P')
         session.wait(b'CLAUDE_DONE')
         session.wait(b'\x1b[?1049h')
@@ -1975,7 +2102,7 @@ class LifecycleTests(unittest.TestCase):
                 record = Path(self.directory.name) / f'claude-passthrough-{index}.json'
                 env = {**self.env, 'FAKE_CLAUDE_RECORD_ARGS': str(record)}
                 result = subprocess.run(
-                    [str(BINARY), '--minutes', '0', '--shellsaver', 'false',
+                    [str(BINARY), '--minutes', '0', '--shellsaver', 'static',
                      '--', 'claude', *args],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,

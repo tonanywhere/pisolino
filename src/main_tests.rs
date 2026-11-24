@@ -1,4 +1,10 @@
-use super::{wants_help, wants_version};
+use super::{usage, wants_help, wants_version};
+
+#[test]
+fn usage_lists_every_builtin_shellsaver() {
+    let names = pisolino::shellsaver::names().collect::<Vec<_>>().join("|");
+    assert!(usage().contains(&format!("[--shellsaver {names}]")));
+}
 
 #[test]
 fn only_supervisor_arguments_request_supervisor_help() {

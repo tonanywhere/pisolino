@@ -44,7 +44,7 @@ parser.add_argument('--cwd', default=str(Path.cwd()))
 parser.add_argument('--shellsaver', action='store_true')
 parser.add_argument('--sessions', nargs='+', help='explicit saved verification conversation IDs')
 options = parser.parse_args()
-extra = ('--shellsaver', 'true', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
+extra = ('--shellsaver', 'aquarium', '--zsh-root', str(shellsaver_root())) if options.shellsaver else ()
 home = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex')))
 upstream = home / 'app-server-control/app-server-control.sock'
 observer = ws.connect(str(upstream))

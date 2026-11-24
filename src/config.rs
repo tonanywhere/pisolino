@@ -1,4 +1,4 @@
-use crate::Result;
+use crate::{shellsaver, Result};
 use std::{
     ffi::{OsStr, OsString},
     path::PathBuf,
@@ -6,15 +6,13 @@ use std::{
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-const DEFAULT_SHELLSAVER: bool = true;
-const DEFAULT_SCENE: &str = "aquarium";
+const DEFAULT_SHELLSAVER: &str = "static";
 
 #[derive(Clone, Debug)]
 pub struct Config {
     pub agent: String,
     pub timeout: Duration,
-    pub shellsaver: bool,
-    pub scene: String,
+    pub shellsaver: String,
     pub zsh_root: Option<PathBuf>,
     pub args: Vec<OsString>,
 }
@@ -27,7 +25,6 @@ impl Config {
     fn parse_with(args: Vec<OsString>, env: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
         let mut minutes_flag = None;
         let mut shellsaver_flag = None;
-        let mut scene_flag = None;
         let mut zsh_root_flag = None;
         let mut args = args.into_iter();
         while let Some(key) = args.next() {
@@ -38,10 +35,7 @@ impl Config {
                         .and_then(|name| name.into_string().ok())
                         .ok_or("expected -- AGENT [OPTIONS]")?,
                     timeout: resolve(minutes_flag, "PISOLINO_MINUTES", &env, timeout)?,
-                    shellsaver: resolve(shellsaver_flag, "PISOLINO_SHELLSAVER", &env, |value| {
-                        Ok(shellsaver(value))
-                    })?,
-                    scene: resolve(scene_flag, "PISOLINO_SCENE", &env, scene)?,
+                    shellsaver: resolve(shellsaver_flag, "PISOLINO_SHELLSAVER", &env, shellsaver)?,
                     zsh_root: zsh_root_flag
                         .or_else(|| environment(&env, "PISOLINO_SHELLSAVER_ROOT"))
                         .or_else(|| environment(&env, "ZSH"))
@@ -52,7 +46,6 @@ impl Config {
             match key.to_str() {
                 Some("--minutes") => minutes_flag = Some(option_value(&mut args)?),
                 Some("--shellsaver") => shellsaver_flag = Some(option_value(&mut args)?),
-                Some("--scene") => scene_flag = Some(option_value(&mut args)?),
                 Some("--zsh-root") => zsh_root_flag = Some(option_value(&mut args)?),
                 _ => return Err(unknown(&key).into()),
             }
@@ -96,20 +89,17 @@ fn timeout(minutes: Option<&OsStr>) -> Result<Duration> {
     Ok(timeout)
 }
 
-fn shellsaver(value: Option<&OsStr>) -> bool {
+fn shellsaver(value: Option<&OsStr>) -> Result<String> {
     match value {
-        None => DEFAULT_SHELLSAVER,
-        Some(value) => !matches!(value.to_str(), Some("no" | "No" | "false" | "FALSE" | "0")),
-    }
-}
-
-fn scene(value: Option<&OsStr>) -> Result<String> {
-    match value {
-        None => Ok(DEFAULT_SCENE.into()),
-        Some(value) => match value.to_str() {
-            Some(scene @ ("aquarium" | "logo" | "hermit" | "party")) => Ok(scene.into()),
-            _ => Err("unknown Shellsaver scene".into()),
-        },
+        None => Ok(DEFAULT_SHELLSAVER.into()),
+        Some(value) => {
+            let name = value.to_str().ok_or("unknown shellsaver")?;
+            if shellsaver::lookup(name).is_some() {
+                Ok(name.into())
+            } else {
+                Err("unknown shellsaver".into())
+            }
+        }
     }
 }
 
