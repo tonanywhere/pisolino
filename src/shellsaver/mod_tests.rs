@@ -14,6 +14,41 @@ fn table_lists_every_builtin_once() {
 }
 
 #[test]
+fn list_shows_every_builtin() {
+    let lines = listing(&Options::default(), "static");
+    assert_eq!(lines.len(), names().count());
+    for name in names() {
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains(&format!(" {name}: "))),
+            "{name} missing from {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn list_marks_selected() {
+    let lines = listing(&Options::default(), "cmatrix");
+    let marked: Vec<_> = lines.iter().filter(|line| line.starts_with('*')).collect();
+    assert_eq!(marked.len(), 1);
+    assert!(marked[0].contains(" cmatrix: "));
+}
+
+#[test]
+fn list_shows_reason_when_not_ready() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = Options {
+        path: Some(directory.path().as_os_str().to_owned()),
+        ..Options::default()
+    };
+    let lines = listing(&options, "static");
+    assert!(lines
+        .iter()
+        .any(|line| line.contains(" cmatrix: needs cmatrix on PATH")));
+}
+
+#[test]
 fn static_is_ready_and_draws_itself() {
     let spec = lookup("static").unwrap();
     assert_eq!((spec.readiness)(&Options::default()), Readiness::Ready);

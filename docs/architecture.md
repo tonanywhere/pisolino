@@ -39,6 +39,13 @@ only when it returns `Ready`.
 `build.rs` discovers the files and generates the table, so adding a shellsaver
 adds one file and edits no list.
 
+`pisolino shellsaver list` prints the built-ins with their readiness and marks
+the selected one; it warns and marks none when the selected name is invalid.
+`pisolino shellsaver preview NAME` runs one through the same runner without the
+static fallback, so it returns when the shellsaver ends. `src/main.rs`
+dispatches both commands to `src/shellsaver/cli/`; the runner lives in
+`src/idle_screen.rs`.
+
 A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
 stdin; pisolino reads the keys with the same wake filter as the static screen,
 stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal reports and

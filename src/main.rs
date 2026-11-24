@@ -3,7 +3,7 @@ use pisolino::{config::Config, shellsaver, supervisor, Result};
 fn usage() -> String {
     let names = shellsaver::names().collect::<Vec<_>>().join("|");
     format!(
-        "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver {names}] [--zsh-root DIR] -- codex|omp|claude|pi|opencode [OPTIONS]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, Claude, pi, and opencode commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or a key the chosen shellsaver accepts to resume; Ctrl-C leaves the idle screen.\n\nSettings fall back to the environment: PISOLINO_MINUTES, PISOLINO_SHELLSAVER, and PISOLINO_SHELLSAVER_ROOT or ZSH. Flags win; an empty variable counts as unset."
+        "Usage: pisolino [-v|-V|--version] [--minutes N] [--shellsaver {names}] [--zsh-root DIR] -- codex|omp|claude|pi|opencode [OPTIONS]\n       pisolino shellsaver list [--zsh-root DIR]\n       pisolino shellsaver preview NAME [--zsh-root DIR]\n\nOne Rust supervisor per terminal session. Interactive Codex, OMP, Claude, pi, and opencode commands are supervised; non-interactive commands pass through unchanged. Zero minutes disables hibernation. An unsent draft can be discarded. Press Enter or a key the chosen shellsaver accepts to resume; Ctrl-C leaves the idle screen. shellsaver list shows every built-in and whether it is ready, marking the selected one; shellsaver preview NAME runs one until it ends.\n\nSettings fall back to the environment: PISOLINO_MINUTES, PISOLINO_SHELLSAVER, and PISOLINO_SHELLSAVER_ROOT or ZSH. Flags win; an empty variable counts as unset."
     )
 }
 
@@ -38,6 +38,12 @@ fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(helper) = args.first().and_then(|arg| pisolino::adapter::helper(arg)) {
         return helper();
+    }
+    if args
+        .first()
+        .is_some_and(|arg| arg.to_str() == Some("shellsaver"))
+    {
+        return shellsaver::cli::run(&args[1..], &usage());
     }
     if wants_help(&args) {
         println!("{}", usage());

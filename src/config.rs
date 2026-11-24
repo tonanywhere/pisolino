@@ -36,10 +36,7 @@ impl Config {
                         .ok_or("expected -- AGENT [OPTIONS]")?,
                     timeout: resolve(minutes_flag, "PISOLINO_MINUTES", &env, timeout)?,
                     shellsaver: resolve(shellsaver_flag, "PISOLINO_SHELLSAVER", &env, shellsaver)?,
-                    zsh_root: zsh_root_flag
-                        .or_else(|| environment(&env, "PISOLINO_SHELLSAVER_ROOT"))
-                        .or_else(|| environment(&env, "ZSH"))
-                        .map(PathBuf::from),
+                    zsh_root: zsh_root(zsh_root_flag, &env),
                     args: args.collect(),
                 });
             }
@@ -54,7 +51,7 @@ impl Config {
     }
 }
 
-fn resolve<T>(
+pub(crate) fn resolve<T>(
     flag: Option<OsString>,
     name: &str,
     env: &impl Fn(&str) -> Option<OsString>,
@@ -73,6 +70,15 @@ fn environment(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<Os
     env(name).filter(|value| !value.is_empty())
 }
 
+pub(crate) fn zsh_root(
+    flag: Option<OsString>,
+    env: &impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    flag.or_else(|| environment(env, "PISOLINO_SHELLSAVER_ROOT"))
+        .or_else(|| environment(env, "ZSH"))
+        .map(PathBuf::from)
+}
+
 fn timeout(minutes: Option<&OsStr>) -> Result<Duration> {
     let Some(value) = minutes else {
         return Ok(DEFAULT_TIMEOUT);
@@ -89,7 +95,7 @@ fn timeout(minutes: Option<&OsStr>) -> Result<Duration> {
     Ok(timeout)
 }
 
-fn shellsaver(value: Option<&OsStr>) -> Result<String> {
+pub(crate) fn shellsaver(value: Option<&OsStr>) -> Result<String> {
     match value {
         None => Ok(DEFAULT_SHELLSAVER.into()),
         Some(value) => {

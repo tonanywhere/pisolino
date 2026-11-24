@@ -1,5 +1,7 @@
 use std::{ffi::OsString, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
+pub mod cli;
+
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub zsh_root: Option<PathBuf>,
@@ -42,6 +44,20 @@ pub fn lookup(name: &str) -> Option<&'static Spec> {
 
 pub fn names() -> impl Iterator<Item = &'static str> {
     BUILTINS.iter().map(|spec| spec.name)
+}
+
+pub fn listing(options: &Options, selected: &str) -> Vec<String> {
+    BUILTINS
+        .iter()
+        .map(|spec| {
+            let marker = if spec.name == selected { '*' } else { ' ' };
+            let status = match (spec.readiness)(options) {
+                Readiness::Ready => "ready".to_owned(),
+                Readiness::NotReady(reason) => reason.to_owned(),
+            };
+            format!("{marker} {}: {status}", spec.name)
+        })
+        .collect()
 }
 
 fn on_path(options: &Options, program: &str) -> bool {

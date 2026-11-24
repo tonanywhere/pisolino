@@ -7,6 +7,12 @@ fn usage_lists_every_builtin_shellsaver() {
 }
 
 #[test]
+fn usage_lists_shellsaver_commands() {
+    assert!(usage().contains("pisolino shellsaver list"));
+    assert!(usage().contains("pisolino shellsaver preview NAME"));
+}
+
+#[test]
 fn only_supervisor_arguments_request_supervisor_help() {
     assert!(wants_help(&["--help", "--", "codex"].map(Into::into)));
     assert!(!wants_help(&["--", "codex", "--help"].map(Into::into)));

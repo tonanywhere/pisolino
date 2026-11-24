@@ -151,7 +151,7 @@ class Daemon:
 
 class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex',
-                 stderr=None):
+                 stderr=None, command=None):
         self.agent = agent
         self.shapes = dict(
             entry.split('=', 1) for entry in env.get('FIXTURE_SHAPES', '').split(',')
@@ -164,8 +164,9 @@ class TerminalSession:
         require_fresh_binary()
         if SETSID is None:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
-        self.process = subprocess.Popen([SETSID, '--ctty', str(BINARY), '--minutes', minutes,
-                                         '--shellsaver', 'static', *extra, '--', agent, *agent_args],
+        argv = command if command is not None else [
+            '--minutes', minutes, '--shellsaver', 'static', *extra, '--', agent, *agent_args]
+        self.process = subprocess.Popen([SETSID, '--ctty', str(BINARY), *argv],
                                         stdin=slave, stdout=slave,
                                         stderr=slave if stderr is None else stderr,
                                         env=env)
@@ -228,6 +229,11 @@ class TerminalSession:
         os.close(self.slave)
         if self.process.stderr is not None:
             self.process.stderr.close()
+
+
+class PreviewSession(TerminalSession):
+    def __init__(self, env, args, stderr=None):
+        super().__init__(env, command=('shellsaver', *args), stderr=stderr)
 
 
 def cpu_ticks(process):
@@ -591,6 +597,11 @@ class LifecycleTests(unittest.TestCase):
         (directory / 'cmatrix').symlink_to(ROOT / 'tests' / 'fake-bin' / 'cmatrix')
         self.env['PATH'] = f'{directory}:{self.env["PATH"]}'
         self.env['FAKE_CMATRIX_MODE'] = mode
+
+    def preview(self, *args):
+        session = PreviewSession(self.env, args)
+        self.sessions.append(session)
+        return session
 
     def assert_saver_reset(self, session):
         start = session.output.rfind(b'\x1b[?1049h')
@@ -1484,6 +1495,76 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
+
+    def assert_preview_returns(self, key):
+        self.cmatrix_saver('draw')
+        session = self.preview('preview', 'cmatrix')
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        children = Path(
+            f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split()
+        self.assertEqual(len(children), 1)
+        session.send(key)
+        session.finish()
+        self.assert_saver_reset(session)
+        self.assertNotIn(b'using static idle screen', session.output)
+        self.assertNotIn(b'previewing', session.output)
+        self.assertNotIn(b'\x1b[2J', session.output)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_shellsaver_preview_returns_after_key(self):
+        self.assert_preview_returns(b'x')
+
+    def test_shellsaver_preview_ctrl_c_returns(self):
+        self.assert_preview_returns(b'\x03')
+
+    def assert_static_preview_returns(self, key):
+        session = self.preview('preview', 'static')
+        session.wait(b'pisolino: previewing static.')
+        session.send(key)
+        session.finish()
+        self.assertNotIn(b'\x1b[?1049h', session.output)
+        self.assertIn(b'\x1b[1A\r\x1b[2K', session.output)
+
+    def test_shellsaver_preview_static_returns_after_key(self):
+        self.assert_static_preview_returns(b'x')
+
+    def test_shellsaver_preview_static_ctrl_c_returns(self):
+        self.assert_static_preview_returns(b'\x03')
+
+    def test_shellsaver_usage_and_help_exit_codes(self):
+        for values in (['bogus'], ['preview', 'nope']):
+            result = subprocess.run(
+                [str(BINARY), 'shellsaver', *values], env=self.env,
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stderr.count('Usage:'), 1)
+        for values in (['--help'], ['--help', '--bogus'], ['--bogus', '--help']):
+            result = subprocess.run(
+                [str(BINARY), 'shellsaver', *values], env=self.env,
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Usage: pisolino', result.stdout)
+
+    def test_shellsaver_list_prints_every_builtin(self):
+        result = subprocess.run(
+            [str(BINARY), 'shellsaver', 'list'],
+            env={**self.env, 'PISOLINO_SHELLSAVER': 'static'},
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertIn('* static: ready', lines)
+
+    def test_shellsaver_list_warns_about_an_invalid_selection(self):
+        result = subprocess.run(
+            [str(BINARY), 'shellsaver', 'list'],
+            env={**self.env, 'PISOLINO_SHELLSAVER': 'nope'},
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('PISOLINO_SHELLSAVER: unknown shellsaver', result.stderr)
+        self.assertFalse(any(
+            line.startswith('*') for line in result.stdout.splitlines()))
 
     def test_cmatrix_shellsaver_not_ready_falls_back_to_static(self):
         self.path_without_cmatrix()

@@ -258,24 +258,27 @@ fn wait_draw_only_shellsaver(
     }
 }
 
+enum ShellsaverRunResult {
+    WakeRequested,
+    QuitRequested,
+    EndedOnItsOwn,
+    ProgramUnavailable,
+    NotReady(&'static str),
+    LaunchFailed(io::Error),
+}
+
 fn run_shellsaver(
     spec: &shellsaver::Spec,
     options: &Options,
     signals: &Signals,
     terminal: &mut Terminal,
-) -> Result<Option<bool>> {
+) -> Result<ShellsaverRunResult> {
     let command = match (spec.readiness)(options) {
         Readiness::Ready => spec.command.map(|build| build(options)),
-        Readiness::NotReady(reason) => {
-            eprintln!(
-                "pisolino: shellsaver {} is not ready: {reason}; using static idle screen",
-                spec.name
-            );
-            return Ok(None);
-        }
+        Readiness::NotReady(reason) => return Ok(ShellsaverRunResult::NotReady(reason)),
     };
     let (Some(mut command), Some(input)) = (command, spec.input) else {
-        return Ok(None);
+        return Ok(ShellsaverRunResult::ProgramUnavailable);
     };
     command.stdin(match input {
         InputMode::DrawOnly => Stdio::null(),
@@ -287,13 +290,7 @@ fn run_shellsaver(
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => {
-            eprintln!(
-                "pisolino: could not launch shellsaver {}: {error}; using static idle screen",
-                spec.name
-            );
-            return Ok(None);
-        }
+        Err(error) => return Ok(ShellsaverRunResult::LaunchFailed(error)),
     };
     let result = match input {
         InputMode::DrawOnly => wait_draw_only_shellsaver(&mut child, signals, terminal),
@@ -301,15 +298,11 @@ fn run_shellsaver(
     };
     terminal.restore();
     let _ = terminal::reset_emulator();
-    let _ = terminal::clear_screen();
-    let result = result?;
-    if result.is_none() {
-        eprintln!(
-            "pisolino: shellsaver {} exited without waking; using static idle screen",
-            spec.name
-        );
-    }
-    Ok(result)
+    Ok(match result? {
+        Some(true) => ShellsaverRunResult::WakeRequested,
+        Some(false) => ShellsaverRunResult::QuitRequested,
+        None => ShellsaverRunResult::EndedOnItsOwn,
+    })
 }
 
 pub fn wait_for_wake(
@@ -331,10 +324,70 @@ pub fn wait_for_wake(
     }
     let options = Options::new(config.zsh_root.clone());
     let spec = shellsaver::lookup(&config.shellsaver).expect("config validates shellsaver names");
-    if let Some(resume) = run_shellsaver(spec, &options, signals, terminal)? {
-        return Ok(resume);
+    match run_shellsaver(spec, &options, signals, terminal)? {
+        ShellsaverRunResult::WakeRequested => {
+            let _ = terminal::clear_screen();
+            Ok(true)
+        }
+        ShellsaverRunResult::QuitRequested => {
+            let _ = terminal::clear_screen();
+            Ok(false)
+        }
+        ShellsaverRunResult::EndedOnItsOwn => {
+            let _ = terminal::clear_screen();
+            eprintln!(
+                "pisolino: shellsaver {} exited without waking; using static idle screen",
+                spec.name
+            );
+            static_wake(signals, terminal, label)
+        }
+        ShellsaverRunResult::NotReady(reason) => {
+            eprintln!(
+                "pisolino: shellsaver {} is not ready: {reason}; using static idle screen",
+                spec.name
+            );
+            static_wake(signals, terminal, label)
+        }
+        ShellsaverRunResult::LaunchFailed(error) => {
+            eprintln!(
+                "pisolino: could not launch shellsaver {}: {error}; using static idle screen",
+                spec.name
+            );
+            static_wake(signals, terminal, label)
+        }
+        ShellsaverRunResult::ProgramUnavailable => static_wake(signals, terminal, label),
     }
-    static_wake(signals, terminal, label)
+}
+
+pub fn preview(spec: &shellsaver::Spec, options: &Options) -> Result<()> {
+    let signals = Signals::install()?;
+    let mut terminal = Terminal::capture()?;
+    unsafe {
+        libc::tcflush(0, libc::TCIFLUSH);
+    }
+    match run_shellsaver(spec, options, &signals, &mut terminal)? {
+        ShellsaverRunResult::ProgramUnavailable => {
+            wait_static_screen(
+                &signals,
+                &mut terminal,
+                &format!(
+                    "pisolino: previewing {}. Press Enter or any letter to finish; Ctrl-C exits.",
+                    spec.name
+                ),
+            )?;
+            finish_static_wake(&mut terminal, false)?;
+        }
+        ShellsaverRunResult::WakeRequested
+        | ShellsaverRunResult::QuitRequested
+        | ShellsaverRunResult::EndedOnItsOwn => {}
+        ShellsaverRunResult::NotReady(reason) => {
+            return Err(format!("shellsaver {} is not ready: {reason}", spec.name).into());
+        }
+        ShellsaverRunResult::LaunchFailed(error) => {
+            return Err(format!("could not launch shellsaver {}: {error}", spec.name).into());
+        }
+    }
+    Ok(())
 }
 
 fn clear_static_wake() -> Result<()> {
@@ -356,15 +409,28 @@ fn finish_static_wake(terminal: &mut Terminal, wake: bool) -> Result<bool> {
     Ok(wake)
 }
 
-fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
-    println!(
-        "\r\npisolino: {label} client closed. Press Enter or any letter to resume; Ctrl-C exits."
-    );
+fn wait_static_screen(signals: &Signals, terminal: &mut Terminal, message: &str) -> Result<bool> {
+    println!("\r\n{message}");
     io::stdout().flush()?;
     terminal.raw()?;
     match wait_idle_event(signals, -1, || Ok(false), || Ok(()))? {
-        IdleEvent::Wake => finish_static_wake(terminal, true),
-        IdleEvent::Exit => finish_static_wake(terminal, false),
-        IdleEvent::ShellsaverDone => unreachable!("static wake has no shellsaver"),
+        IdleEvent::Wake => Ok(true),
+        IdleEvent::Exit => Ok(false),
+        IdleEvent::ShellsaverDone => unreachable!("static screen has no shellsaver"),
     }
+}
+
+fn static_screen(signals: &Signals, terminal: &mut Terminal, message: &str) -> Result<bool> {
+    let wake = wait_static_screen(signals, terminal, message)?;
+    finish_static_wake(terminal, wake)
+}
+
+fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Result<bool> {
+    static_screen(
+        signals,
+        terminal,
+        &format!(
+            "pisolino: {label} client closed. Press Enter or any letter to resume; Ctrl-C exits."
+        ),
+    )
 }

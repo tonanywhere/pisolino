@@ -21,8 +21,9 @@ counts as unset.
 
 An invalid `PISOLINO_MINUTES` or `PISOLINO_SHELLSAVER` fails with its variable
 name in front of the same error as its flag, such as
-`PISOLINO_SHELLSAVER: unknown shellsaver`. `--help` and `--version` do not
-read the variables. Any old boolean-ish value is rejected: use `static` instead
+`PISOLINO_SHELLSAVER: unknown shellsaver`. `pisolino shellsaver list` warns
+about that name instead of failing. `--help` and `--version` do not read the
+variables. Any old boolean-ish value is rejected: use `static` instead
 of `false`, `no`, `No`, `FALSE`, or `0`, and a scene name or `cmatrix` instead
 of `true`, `yes`, or `1`.
 
@@ -30,7 +31,10 @@ The `aquarium`, `logo`, `hermit`, and `party` shellsavers need `zsh` and an Oh
 My Zsh checkout with `tools/shellsaver.zsh`. `cmatrix` needs its program on
 `PATH`. If the chosen shellsaver is not ready, or exits without waking the
 session, pisolino falls back to the static idle message with a message naming
-the cause.
+the cause. The Zsh plugin exports `PISOLINO_SHELLSAVER_ROOT` from `$ZSH` when
+that variable is unset, so an interactive Oh My Zsh shell finds its checkout
+without exporting `ZSH`. To check readiness and try a shellsaver without a
+session, see [usage.md](usage.md#try-shellsavers).
 
 ## Shell plugins
 

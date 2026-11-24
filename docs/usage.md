@@ -132,6 +132,38 @@ is consumed.
   instead cancels hibernation and leaves the session supervised. For OMP, pi,
   and opencode, input after they accept shutdown is kept as the wake key.
 
+## Try shellsavers
+
+List every built-in shellsaver and whether this machine can run it:
+
+```zsh
+pisolino shellsaver list
+```
+
+Each line names one shellsaver and says `ready`, or what it needs, such as
+`needs cmatrix on PATH`. A `*` marks the selected one
+(`PISOLINO_SHELLSAVER`). An invalid selected name prints a warning and marks
+nothing; the list still exits 0.
+
+Watch one without starting a session:
+
+```zsh
+pisolino shellsaver preview cmatrix
+```
+
+The shellsaver takes over the terminal and the preview ends when the shellsaver
+does: any key for an Oh My Zsh scene, a wake key or Ctrl-C for `cmatrix`, and
+Enter, Space, or a printable key on `static` (Ctrl-C also ends it). A
+shellsaver that exits on its own ends the preview without the hibernation
+fallback message. Usage and readiness errors print the reason and exit with
+status 2; failures after startup, such as no interactive terminal or a
+shellsaver that cannot start, exit with status 1. The Oh My Zsh root option
+works here too:
+
+```zsh
+pisolino shellsaver preview aquarium --zsh-root ~/.oh-my-zsh
+```
+
 ## Read the resume hint
 
 After a normal exit with a confirmed saved session, each agent gets a `Resume
