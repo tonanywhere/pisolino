@@ -1,4 +1,8 @@
 .env*
+.envrc
 /target/
 __pycache__/
 **/__pycache__/
+.agents/
+AGENTS.local.md
+.ai-memory.toml
