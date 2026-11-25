@@ -4,6 +4,11 @@ version = "0.13.1"
 edition = "2021"
 description = "Hibernate idle terminal agents and resume their saved conversations"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/tonanywhere/pisolino"
+homepage = "https://github.com/tonanywhere/pisolino"
+keywords = ["agents", "cli", "hibernation", "terminal", "codex"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 libc = "0.2"
