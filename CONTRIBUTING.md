@@ -13,8 +13,8 @@ cargo build --release
 sh scripts/verify.sh
 ```
 
-`verify.sh` is the full gate. The hosted CI workflow runs the build, lint, Rust
-and TypeScript, shell, installer, and terminal checks on a pull request.
+`verify.sh` is the full gate. Hosted CI runs most of it on a pull request;
+`.github/workflows/ci.yml` lists the exact steps.
 Live tests against real agents are maintainer-only and never part of the gate.
 
 ## Commits

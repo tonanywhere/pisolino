@@ -105,9 +105,9 @@ _Avoid_: VCR, cassette
 
 **Gate**:
 The assembled verification (`verify.sh`) that must pass before work is
-accepted; includes format, lint, unit, fixture, and end-to-end suites. The
-hosted workflow in `.github/workflows/ci.yml` runs the build, lint, Rust and
-TypeScript, shell, installer, and terminal checks on pull requests and `main`.
+accepted; includes format, lint, unit, fixture, and end-to-end suites, and the
+dependency license policy. The hosted workflow in `.github/workflows/ci.yml`
+runs most of it on pull requests and `main`; see that file for its exact steps.
 _Avoid_: pipeline
 
 **Live test**:
