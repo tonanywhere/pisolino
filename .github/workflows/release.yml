@@ -62,6 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum pisolino-*.tar.gz > SHA256SUMS
+          cp ../install.sh .
+          sha256sum pisolino-*.tar.gz install.sh > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --generate-notes \
-            pisolino-*.tar.gz SHA256SUMS ../install.sh
+            pisolino-*.tar.gz SHA256SUMS install.sh
