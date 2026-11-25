@@ -177,10 +177,11 @@ reconnection are outside this version.
 
 ## Herdr sessions
 
-Pisolino supervises one live client and keeps no state for a pane that is not
-running, so a Herdr server restart cannot restore a hibernated session through
-pisolino; Herdr restores the layout and, for supported agents, the session
-reference its integration reported.
+Herdr is a terminal multiplexer that keeps agent panes running across app
+closes and restarts. Pisolino supervises one live client and keeps no state for
+a pane that is not running, so a Herdr server restart cannot restore a
+hibernated session through pisolino; Herdr restores the layout and, for
+supported agents, the session reference its integration reported.
 
 Codex reports that reference only at the first turn, and Herdr's built-in
 resume command omits the launch's `-p/--profile`, so profile-backed

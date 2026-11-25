@@ -11,6 +11,11 @@ meets one contract:
   a non-executable one prints `pisolino: helper is not executable: <path>`;
   both return 127.
 
+`HERDR_AGENT` is the hint that lets Herdr, a terminal multiplexer for coding
+agents, label the pane: pisolino is the foreground process, so without it
+Herdr's process-name detection would see `pisolino` instead of the wrapped
+agent.
+
 Current plugins:
 
 - `shells/zsh/pisolino.plugin.zsh` — the Oh My Zsh plugin. The root
