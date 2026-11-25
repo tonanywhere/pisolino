@@ -1,0 +1,15 @@
+# `cargo deny check licenses` policy.
+#
+# Each license below is one the current dependency tree actually uses, from
+# `cargo metadata`. Adding a dependency whose license is not listed fails the
+# check, so a new license needs a deliberate decision here.
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "MIT",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.9

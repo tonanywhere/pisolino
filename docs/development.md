@@ -63,6 +63,14 @@ cargo fmt --manifest-path Cargo.toml --check &&
   cargo test --manifest-path Cargo.toml
 ```
 
+Dependency licenses, using the policy in `deny.toml`. The gate runs this check
+when `cargo-deny` is installed:
+
+```zsh
+cargo install cargo-deny --locked   # once
+cargo deny check licenses
+```
+
 Shell wrapper checks:
 
 ```zsh

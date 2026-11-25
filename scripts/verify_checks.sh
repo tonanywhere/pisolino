@@ -11,6 +11,13 @@ python3 tests/version_check.py
 python3 tests/verify_merge.py
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+if [ -f deny.toml ]; then
+	if command -v cargo-deny >/dev/null 2>&1; then
+		cargo-deny check licenses
+	else
+		echo "skipping license checks: cargo-deny not installed" >&2
+	fi
+fi
 cargo test --locked
 cargo build --locked --release
 if [ -f tests/omp_extension_runtime.ts ]; then
