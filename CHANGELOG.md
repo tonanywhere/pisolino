@@ -11,8 +11,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - MIT license, contributor guide, security policy, issue and pull request
   templates, and a changelog.
-- Hosted CI running the same suites as the local gate on pull requests and
-  `main`.
+- Hosted CI running the build, lint, Rust and TypeScript, shell, installer, and
+  terminal checks on pull requests and `main`.
+- crates.io packaging metadata.
+- A dependency license policy checked by `cargo deny` in the gate and hosted
+  CI.
 
 ### Changed
 
