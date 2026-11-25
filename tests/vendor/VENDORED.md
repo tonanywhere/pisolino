@@ -1,5 +1,10 @@
 # Vendored test-only Python packages
 
+pisolino itself is MIT licensed (root `LICENSE`). These packages are test-only:
+no release binary links or ships them. Only `tests/pty_harness.py` imports
+them. pyte is LGPL-3.0 and wcwidth is MIT; each package directory keeps its
+upstream `LICENSE`.
+
 The gate (`sh scripts/verify.sh`) runs Python 3.11+ with the standard library
 only. No pip, no PyPI. `tests/pty_harness.py` prepends this directory to
 `sys.path`. Policy: [docs/testing.md](../../docs/testing.md).

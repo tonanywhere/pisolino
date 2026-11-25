@@ -130,9 +130,8 @@ Link relevant issues and identify compatibility limits or omitted checks.
 
 ## Safety & Configuration
 
-Support only the current release. The project is closed source, so release
-archives, plugins, and settings from older pisolino versions get no
-compatibility code.
+Support only the latest release. Release archives, plugins, and settings from
+older pisolino versions get no compatibility code.
 
 Hibernate only confirmed idle sessions with saved history. Preserve the exact
 resume ID and permission profile. Never replay initial prompts or attachments.

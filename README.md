@@ -1,5 +1,8 @@
 # pisolino
 
+[![CI](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml/badge.svg)](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Closes an idle Codex, OMP, Claude, pi, or opencode terminal client and resumes
 its saved conversation with a keypress. One small Rust supervisor runs per
 managed terminal session; the agents' shared services keep running.
@@ -40,4 +43,16 @@ Zsh, add `pisolino` to `plugins=(...)` in `~/.zshrc`.
 | Build and run local CI from a checkout | [docs/development.md](docs/development.md) |
 | Run the memory, terminal, or live test suites | [docs/testing.md](docs/testing.md) |
 | Add support for another agent | [docs/architecture.md](docs/architecture.md) |
-| Read past verification records | [docs/verification/](docs/verification/) |
+
+## Disclaimer
+
+pisolino is an independent project. It is not affiliated with, endorsed by, or
+sponsored by OpenAI (Codex), Anthropic (Claude), or the maintainers of OMP, pi,
+and opencode. Those names identify the agents whose protocols pisolino
+supervises.
+
+## License
+
+pisolino is MIT licensed; see [LICENSE](LICENSE). The test-only packages under
+`tests/vendor/` keep their upstream licenses — pyte LGPL-3.0, wcwidth MIT — see
+[VENDORED.md](tests/vendor/VENDORED.md).
