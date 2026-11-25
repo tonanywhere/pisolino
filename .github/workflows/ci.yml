@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh curl
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Oh My Zsh shellsaver scenes
+        run: git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh "$HOME/.oh-my-zsh"
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --locked --release
+
+      - name: TypeScript runtime checks
+        run: |
+          bun run tests/omp_extension_runtime.ts
+          bun run tests/opencode_plugin_runtime.ts
+
+      - name: Shell syntax and wrapper checks
+        run: |
+          zsh -n pisolino.plugin.zsh
+          zsh -n shells/zsh/pisolino.plugin.zsh
+          zsh tests/shells/zsh.zsh
+          bash -n shells/bash/pisolino.bash
+          bash tests/shells/bash.bash
+
+      - name: Installer test
+        run: sh tests/install.sh
+
+      - name: Terminal lifecycle tests
+        run: python3 tests/pty_harness.py

@@ -9,6 +9,12 @@ cargo build --release
 Python is used only by test fixtures. They use the standard library plus
 vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
 Codex service; no live model calls happen unless you run the live test below.
+
+Live tests against real agents are optional and maintainer-only: they create
+real model requests and never run in the gate. The fixtures are the gate: they
+are what `scripts/verify.sh` and hosted CI run, and what a pull request must
+pass. See [Fake agent fixtures](#fake-agent-fixtures).
+
 The Oh My Zsh scene tests additionally need an external Oh My Zsh checkout; the
 `cmatrix` tests use `tests/fake-bin/cmatrix`. See
 [Shellsaver discovery](#shellsaver-discovery).
