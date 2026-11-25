@@ -54,6 +54,13 @@ run_install() {
         sh "$root/install.sh" > "$output" 2>&1
 }
 
+agents_bin="$temporary_dir/agents-bin"
+mkdir -p "$agents_bin"
+for agent in codex omp claude pi opencode; do
+    printf '#!/bin/sh\n' > "$agents_bin/$agent"
+    chmod 755 "$agents_bin/$agent"
+done
+
 check_bash_plugin() {
     plugin=$1
     if ! command -v bash >/dev/null 2>&1; then
@@ -61,7 +68,7 @@ check_bash_plugin() {
         return 0
     fi
     for agent in codex omp claude pi opencode; do
-        bash -c 'source "$1"; declare -F "$2" > /dev/null' _ "$plugin" "$agent" ||
+        PATH="$agents_bin:$PATH" bash -c 'source "$1"; declare -F "$2" > /dev/null' _ "$plugin" "$agent" ||
             fail "installed bash plugin does not define $agent"
     done
 }
@@ -73,7 +80,7 @@ check_zsh_plugin() {
         return 0
     fi
     for agent in codex omp claude pi opencode; do
-        zsh -c 'source "$1"; (( ${+functions[$2]} ))' _ "$plugin" "$agent" ||
+        PATH="$agents_bin:$PATH" zsh -c 'source "$1"; (( ${+functions[$2]} ))' _ "$plugin" "$agent" ||
             fail "installed zsh plugin does not define $agent"
     done
 }

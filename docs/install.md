@@ -54,6 +54,10 @@ exec zsh
 ```
 
 Both plugins compile nothing and start no supervisor during shell startup.
+Wrappers are defined only for supported agents already on `PATH` when the plugin
+is sourced. Export any `PATH` entries that hold your agents (such as
+`~/.local/bin`, `nvm`, or `~/.bun/bin`) before sourcing the plugin (or loading
+Oh My Zsh); if you install a new agent later, start a new shell to wrap it.
 
 Installer settings, passed as environment variables to `sh`:
 
@@ -83,8 +87,9 @@ Zsh:
 zsh -ic 'whence -w codex omp claude pi opencode; whence -p pisolino'
 ```
 
-Each command prints `function` for every wrapper, then the installed binary
-path.
+Only installed agents on `PATH` print `function` (in Zsh, uninstalled agents
+print `<name>: none`; in bash, `type -t` omits them), followed by the installed
+binary path.
 
 ## Update
 

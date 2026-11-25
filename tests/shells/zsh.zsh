@@ -32,6 +32,14 @@ export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
 export PISOLINO_SHELLSAVER=static
 
+agents_bin="$temporary_dir/agents-bin"
+command mkdir -p "$agents_bin"
+for agent in codex omp claude pi opencode; do
+  printf '#!/bin/sh\n' > "$agents_bin/$agent"
+  command chmod 755 "$agents_bin/$agent"
+done
+export PATH="$agents_bin:$PATH"
+
 unset PISOLINO_SHELLSAVER_ROOT
 source "$plugin"
 if [[ "${PISOLINO_SHELLSAVER_ROOT-}" != "$ZSH" ]]; then
@@ -206,6 +214,27 @@ fi
     print -u2 -- 'pisolino test failed: prepare-shell did not prioritize the worktree binary'
     exit 1
   fi
+) || exit 1
+
+only_codex_bin="$temporary_dir/only-codex-bin"
+command mkdir -p "$only_codex_bin"
+printf '#!/bin/sh\n' > "$only_codex_bin/codex"
+command chmod 755 "$only_codex_bin/codex"
+(
+  PATH="$only_codex_bin"
+  unfunction codex omp claude pi opencode
+  rehash
+  source "$plugin"
+  if (( ! ${+functions[codex]} )); then
+    print -u2 -- 'pisolino test failed: installed agent codex was not wrapped'
+    exit 1
+  fi
+  for missing in omp claude pi opencode; do
+    if (( ${+functions[$missing]} )); then
+      print -u2 -- "pisolino test failed: uninstalled agent $missing was wrapped"
+      exit 1
+    fi
+  done
 ) || exit 1
 
 print -- 'pisolino plugin tests passed'

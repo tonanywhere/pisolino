@@ -33,6 +33,13 @@ export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
 export PISOLINO_SHELLSAVER=static
 export PISOLINO_SHELLSAVER_ROOT="$temporary_dir/shellsaver root"
+agents_bin="$temporary_dir/agents-bin"
+command mkdir -p "$agents_bin"
+for agent in codex omp claude pi opencode; do
+  printf '#!/bin/sh\n' > "$agents_bin/$agent"
+  command chmod 755 "$agents_bin/$agent"
+done
+export PATH="$agents_bin:$PATH"
 
 source "$plugin"
 
@@ -134,5 +141,25 @@ if [ "$result_status" -ne 127 ] || ! command grep -q 'helper is not executable' 
   printf 'pisolino test failed: non-executable helper error was unclear\n' >&2
   exit 1
 fi
+
+only_codex_bin="$temporary_dir/only-codex-bin"
+command mkdir -p "$only_codex_bin"
+printf '#!/bin/sh\n' > "$only_codex_bin/codex"
+command chmod 755 "$only_codex_bin/codex"
+(
+  PATH="$only_codex_bin"
+  unset -f codex omp claude pi opencode
+  source "$plugin"
+  if ! declare -F codex > /dev/null; then
+    printf 'pisolino test failed: installed agent codex was not wrapped\n' >&2
+    exit 1
+  fi
+  for missing in omp claude pi opencode; do
+    if declare -F "$missing" > /dev/null; then
+      printf 'pisolino test failed: uninstalled agent %s was wrapped\n' "$missing" >&2
+      exit 1
+    fi
+  done
+) || exit 1
 
 printf '%s\n' 'pisolino bash plugin tests passed'

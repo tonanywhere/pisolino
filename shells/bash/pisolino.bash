@@ -17,32 +17,42 @@ function _pisolino_binary {
   printf '%s\n' "$binary"
 }
 
-function codex {
-  local binary
-  binary="$(_pisolino_binary)" || return 127
-  HERDR_AGENT=codex command "$binary" -- codex "$@"
-}
+if type -P codex >/dev/null 2>&1; then
+  function codex {
+    local binary
+    binary="$(_pisolino_binary)" || return 127
+    HERDR_AGENT=codex command "$binary" -- codex "$@"
+  }
+fi
 
-function omp {
-  local binary
-  binary="$(_pisolino_binary)" || return 127
-  HERDR_AGENT=omp command "$binary" -- omp "$@"
-}
+if type -P omp >/dev/null 2>&1; then
+  function omp {
+    local binary
+    binary="$(_pisolino_binary)" || return 127
+    HERDR_AGENT=omp command "$binary" -- omp "$@"
+  }
+fi
 
-function opencode {
-  local binary
-  binary="$(_pisolino_binary)" || return 127
-  HERDR_AGENT=opencode command "$binary" -- opencode "$@"
-}
+if type -P opencode >/dev/null 2>&1; then
+  function opencode {
+    local binary
+    binary="$(_pisolino_binary)" || return 127
+    HERDR_AGENT=opencode command "$binary" -- opencode "$@"
+  }
+fi
 
-function pi {
-  local binary
-  binary="$(_pisolino_binary)" || return 127
-  HERDR_AGENT=pi command "$binary" -- pi "$@"
-}
+if type -P pi >/dev/null 2>&1; then
+  function pi {
+    local binary
+    binary="$(_pisolino_binary)" || return 127
+    HERDR_AGENT=pi command "$binary" -- pi "$@"
+  }
+fi
 
-function claude {
-  local binary
-  binary="$(_pisolino_binary)" || return 127
-  HERDR_AGENT=claude command "$binary" -- claude "$@"
-}
+if type -P claude >/dev/null 2>&1; then
+  function claude {
+    local binary
+    binary="$(_pisolino_binary)" || return 127
+    HERDR_AGENT=claude command "$binary" -- claude "$@"
+  }
+fi
