@@ -38,14 +38,14 @@ pi TypeScript runtime checks through Node, Zsh and bash wrapper checks, the
 installer test, and the fake agent PTY tests. It stops at the first failure and
 never runs live Codex, OMP, pi, or Claude tests.
 
-## Test a worktree in this shell
+## Test a local build in this shell
 
 ```zsh
-# EDIT: absolute path to the worktree
+# EDIT: absolute path to the checkout
 source scripts/prepare-shell.zsh
 ```
 
-The script builds that worktree's release binary, sets `PISOLINO_BIN`, sets
+The script builds that checkout's release binary, sets `PISOLINO_BIN`, sets
 `PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, `claude`,
 `pi`, and `opencode` wrappers. Unset or override `PISOLINO_MINUTES` when a
 test needs the built-in 15-minute default.
@@ -92,12 +92,12 @@ python3 tests/pty_harness.py
 ## Check an integration merge
 
 **STOP: read before running.** This executes candidate code. It is not a
-sandbox for untrusted branches. Run it from a **clean target worktree**,
-normally `main`. Only committed source changes are included. Integrate one
-branch at a time.
+sandbox for untrusted branches. Run it from a **clean checkout of the target
+branch**, normally `main`. Only committed source changes are included. Integrate
+one branch at a time.
 
 ```zsh
-# EDIT: branch to verify; run from the clean target worktree
+# EDIT: branch to verify; run from the clean target checkout
 sh scripts/verify.sh --merge feature/example
 ```
 
@@ -127,8 +127,7 @@ sh scripts/verify.sh --merge tooling/example --bump none
 ```
 
 The version must then stay unchanged relative to target HEAD. Explain the
-exemption in the handoff. `--bump` is valid only together with `--merge`. The
-old `--base` argument is neither needed nor accepted.
+exemption in the pull request. `--bump` is valid only together with `--merge`.
 
 ## After a successful check
 

@@ -204,6 +204,6 @@ with status 2 without starting a client.
 Settings are read when the session starts. Set them before launching; see
 [configuration.md](configuration.md).
 
-## Test a worktree build in the current shell
+## Test a local build in the current shell
 
-See [development.md](development.md#test-a-worktree-in-this-shell).
+See [development.md](development.md#test-a-local-build-in-this-shell).
