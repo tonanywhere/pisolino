@@ -151,7 +151,7 @@ class Daemon:
 
 class TerminalSession:
     def __init__(self, env, minutes='.01', extra=(), agent_args=(), agent='codex',
-                 stderr=None, command=None):
+                 stderr=None, command=None, shellsaver='static'):
         self.agent = agent
         self.shapes = dict(
             entry.split('=', 1) for entry in env.get('FIXTURE_SHAPES', '').split(',')
@@ -165,7 +165,9 @@ class TerminalSession:
         if SETSID is None:
             raise RuntimeError('setsid (util-linux) is required for PTY tests')
         argv = command if command is not None else [
-            '--minutes', minutes, '--shellsaver', 'static', *extra, '--', agent, *agent_args]
+            '--minutes', minutes,
+            *(['--shellsaver', shellsaver] if shellsaver else []),
+            *extra, '--', agent, *agent_args]
         self.process = subprocess.Popen([SETSID, '--ctty', str(BINARY), *argv],
                                         stdin=slave, stdout=slave,
                                         stderr=slave if stderr is None else stderr,
@@ -570,9 +572,12 @@ class LifecycleTests(unittest.TestCase):
         require_fresh_binary()
         self.directory = tempfile.TemporaryDirectory(prefix='pisolino-test-')
         root = Path(self.directory.name)
+        home = root / 'home'
+        home.mkdir()
         self.daemon = Daemon(root)
         (root / 'claude').mkdir()
-        self.env = {**os.environ, 'CODEX_HOME': str(root), 'TERM': 'xterm-256color',
+        self.env = {**os.environ, 'CODEX_HOME': str(root), 'HOME': str(home),
+                    'TERM': 'xterm-256color',
                     'FAKE_CLAUDE_DIR': str(root / 'claude'),
                     'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
@@ -1496,6 +1501,36 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
+    def test_saved_shellsaver_choice_uses_config_file(self):
+        self.cmatrix_saver('draw')
+        result = subprocess.run(
+            [str(BINARY), 'shellsaver', 'set', 'cmatrix'],
+            env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = Path(self.env['HOME']) / '.config/pisolino/config.toml'
+        self.assertIn('shellsaver = "cmatrix"', config.read_text())
+
+        session = self.session(shellsaver=None)
+        marker = b'FAKE_CMATRIX draw stdin=null'
+        session.wait(marker)
+        self.assert_wakes(session, b'x')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+        session = TerminalSession(
+            {**self.env, 'PISOLINO_SHELLSAVER': 'static'}, shellsaver=None)
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        session.wait(b'Codex client closed')
+        self.assertNotIn(b'FAKE_CMATRIX', session.output)
+        self.assert_still_asleep(session)
+        self.assert_wakes(session, b'\r')
+        session.wait(b'Codex client closed')
+        session.send(b'\x03')
+        session.finish()
+
     def assert_preview_returns(self, key):
         self.cmatrix_saver('draw')
         session = self.preview('preview', 'cmatrix')
@@ -1533,7 +1568,7 @@ class LifecycleTests(unittest.TestCase):
         self.assert_static_preview_returns(b'\x03')
 
     def test_shellsaver_usage_and_help_exit_codes(self):
-        for values in (['bogus'], ['preview', 'nope']):
+        for values in (['bogus'], ['preview', 'nope'], ['set'], ['set', 'nope']):
             result = subprocess.run(
                 [str(BINARY), 'shellsaver', *values], env=self.env,
                 capture_output=True, text=True)
@@ -1545,6 +1580,17 @@ class LifecycleTests(unittest.TestCase):
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('Usage: pisolino', result.stdout)
+
+    def test_shellsaver_set_io_failure_exits_without_usage(self):
+        config = Path(self.env['HOME']) / '.config/pisolino/config.toml'
+        config.mkdir(parents=True)
+        result = subprocess.run(
+            [str(BINARY), 'shellsaver', 'set', 'cmatrix'], env=self.env,
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(str(config), result.stderr)
+        self.assertNotIn('Usage:', result.stderr)
+        self.assertNotIn('Usage:', result.stdout)
 
     def test_shellsaver_list_prints_every_builtin(self):
         result = subprocess.run(

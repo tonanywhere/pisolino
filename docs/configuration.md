@@ -14,18 +14,35 @@ counts as unset.
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
 | `PISOLINO_MINUTES` | `--minutes N` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
-| `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static` | Idle screen shellsaver: `static`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
+| `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static`, unless changed with `pisolino shellsaver set NAME` | Idle screen shellsaver: `static`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
 | `PISOLINO_SHELLSAVER_ROOT` | `--zsh-root DIR` | `$ZSH` when `PISOLINO_SHELLSAVER_ROOT` is unset or empty; none if both are unset | Oh My Zsh directory containing `tools/shellsaver.zsh`; used by the `aquarium`, `logo`, `hermit`, and `party` shellsavers. |
 | `PISOLINO_BIN` | | `pisolino` on `PATH` | Optional helper executable override, read by the shell plugins; see [architecture.md](architecture.md#shell-plugins). |
 | `PISOLINO_DEBUG` | | Unset | Append state diagnostics to the named file (for example `/tmp/pisolino.log`). `1` or `0` prints to stderr only when stderr is not the client's terminal. An unopenable file disables diagnostics and warns only on a non-terminal stderr. Unset to disable. It has no flag; export it for the helper. |
 
+The shellsaver choice also comes from `~/.config/pisolino/config.toml`, with
+the key `shellsaver = "<name>"`. `~` comes from `HOME`; `XDG_CONFIG_HOME` is
+not read. A missing or empty file is fine. The precedence is the flag, then
+`PISOLINO_SHELLSAVER`, then the file value, then `static`. An invalid value,
+or a file that cannot be read or parsed, fails with the file path in front of
+the error. Save a choice without editing shell files:
+
+```zsh
+pisolino shellsaver set cmatrix
+```
+
+That creates `~/.config/pisolino/` when needed, writes the `shellsaver` key,
+and leaves other keys alone. An unknown name fails and leaves the file
+unchanged. A shell that exports `PISOLINO_SHELLSAVER` still overrides the saved
+choice for that shell.
+
 An invalid `PISOLINO_MINUTES` or `PISOLINO_SHELLSAVER` fails with its variable
 name in front of the same error as its flag, such as
 `PISOLINO_SHELLSAVER: unknown shellsaver`. `pisolino shellsaver list` warns
-about that name instead of failing. `--help` and `--version` do not read the
-variables. Any old boolean-ish value is rejected: use `static` instead
-of `false`, `no`, `No`, `FALSE`, or `0`, and a scene name or `cmatrix` instead
-of `true`, `yes`, or `1`.
+instead of failing when the selected name from the variable or the config file
+is invalid. `--help` and `--version` do not read the variables or the config
+file. Any old boolean-ish value is rejected: use
+`static` instead of `false`, `no`, `No`, `FALSE`, or `0`, and a scene name or
+`cmatrix` instead of `true`, `yes`, or `1`.
 
 The `aquarium`, `logo`, `hermit`, and `party` shellsavers need `zsh` and an Oh
 My Zsh checkout with `tools/shellsaver.zsh`. `cmatrix` needs its program on

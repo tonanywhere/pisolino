@@ -27,9 +27,11 @@ machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests)
 
 # Shellsavers
 
-pisolino selects a shellsaver by name from `PISOLINO_SHELLSAVER` /
-`--shellsaver`. `static` draws pisolino's message and is the default. The
-built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and `cmatrix`.
+pisolino selects a shellsaver by name; see
+[configuration.md](configuration.md#settings) for the flag, variable, and
+saved-file precedence. `static` draws pisolino's message and is the default.
+The built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and
+`cmatrix`.
 
 `src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
 with its name, an optional input mode (`None` for static), a readiness check
@@ -50,8 +52,12 @@ recheck the choice.
 the selected one; it warns and marks none when the selected name is invalid.
 `pisolino shellsaver preview NAME` resolves the same way and prints a not-ready
 reason before touching the terminal. It runs the shellsaver without the static
-fallback, so it returns when the shellsaver ends. `src/main.rs` dispatches both
-commands to `src/shellsaver/cli/`; the runner lives in `src/idle_screen.rs`.
+fallback, so it returns when the shellsaver ends.
+`pisolino shellsaver set NAME` validates the name and saves it in
+`~/.config/pisolino/config.toml`.
+`src/config.rs` owns that file through `resolve_shellsaver` and
+`save_shellsaver`; `src/main.rs` dispatches all three commands to
+`src/shellsaver/cli/`, and the runner lives in `src/idle_screen.rs`.
 
 A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
 stdin; pisolino reads the keys with the same wake filter as the static screen,

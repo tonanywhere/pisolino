@@ -1,7 +1,7 @@
 use crate::{config, idle_screen, Result};
-use std::{ffi::OsString, process::exit};
+use std::{ffi::OsString, path::PathBuf, process::exit};
 
-use super::{listing, resolve, IdleScreen, Options, ResolveError};
+use super::{listing, lookup, resolve, IdleScreen, Options, ResolveError};
 
 pub fn run(args: &[OsString], usage: &str) -> Result<()> {
     let action = action(args, &|name| std::env::var_os(name)).unwrap_or_else(|error| {
@@ -23,6 +23,11 @@ pub fn run(args: &[OsString], usage: &str) -> Result<()> {
             Ok(())
         }
         Action::Preview { idle_screen } => idle_screen::preview(idle_screen),
+        Action::Set { path, name } => {
+            config::save_shellsaver(&path, &name)?;
+            println!("Saved shellsaver choice in {}", path.display());
+            Ok(())
+        }
     }
 }
 
@@ -34,6 +39,10 @@ enum Action {
     },
     Preview {
         idle_screen: IdleScreen,
+    },
+    Set {
+        path: PathBuf,
+        name: String,
     },
 }
 
@@ -64,7 +73,7 @@ fn action(args: &[OsString], env: &impl Fn(&str) -> Option<OsString>) -> Result<
     };
     match (words.first().and_then(|word| word.to_str()), words.len()) {
         (Some("list"), 1) => {
-            let selected = config::resolve(None, "PISOLINO_SHELLSAVER", env, config::shellsaver);
+            let selected = config::resolve_shellsaver(None, env);
             let warning = selected.as_ref().err().map(|error| error.to_string());
             Ok(Action::List {
                 lines: listing(&options, selected.as_deref().unwrap_or("")),
@@ -81,7 +90,18 @@ fn action(args: &[OsString], env: &impl Fn(&str) -> Option<OsString>) -> Result<
                 }
             }
         }
-        _ => Err("expected shellsaver list or shellsaver preview NAME".into()),
+        (Some("set"), 2) => {
+            let name = words[1].to_str().ok_or("unknown shellsaver")?;
+            if lookup(name).is_none() {
+                return Err(format!("unknown shellsaver: {name}").into());
+            }
+            let path = config::config_path(env).ok_or("HOME is not set")?;
+            Ok(Action::Set {
+                path,
+                name: name.to_owned(),
+            })
+        }
+        _ => Err("expected shellsaver list, shellsaver preview NAME or shellsaver set NAME".into()),
     }
 }
 

@@ -10,6 +10,7 @@ fn usage_lists_every_builtin_shellsaver() {
 fn usage_lists_shellsaver_commands() {
     assert!(usage().contains("pisolino shellsaver list"));
     assert!(usage().contains("pisolino shellsaver preview NAME"));
+    assert!(usage().contains("pisolino shellsaver set NAME"));
 }
 
 #[test]

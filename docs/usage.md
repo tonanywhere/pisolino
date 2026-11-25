@@ -141,9 +141,19 @@ pisolino shellsaver list
 ```
 
 Each line names one shellsaver and says `ready`, or what it needs, such as
-`needs cmatrix on PATH`. A `*` marks the selected one
-(`PISOLINO_SHELLSAVER`). An invalid selected name prints a warning and marks
-nothing; the list still exits 0.
+`needs cmatrix on PATH`. A `*` marks the selected one (`PISOLINO_SHELLSAVER` or
+the saved config-file choice). An invalid selected name prints a warning and
+marks nothing; the list still exits 0.
+
+Save a choice for later sessions:
+
+```zsh
+pisolino shellsaver set cmatrix
+```
+
+This writes `~/.config/pisolino/config.toml` and leaves other keys alone. A
+shell that exports `PISOLINO_SHELLSAVER` still overrides the saved choice; see
+[configuration.md](configuration.md#settings) for the file and precedence.
 
 Watch one without starting a session:
 

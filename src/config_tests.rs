@@ -1,9 +1,16 @@
 use super::*;
 use crate::Result;
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
-fn parse_with(args: &[&str], environment: &[(&str, &str)]) -> Result<Config> {
+fn parse_with_home(args: &[&str], environment: &[(&str, &str)], home: &Path) -> Result<Config> {
+    let home = home.to_path_buf();
     Config::parse_with(args.iter().map(Into::into).collect(), |name| {
+        if name == "HOME" {
+            return Some(home.clone().into_os_string());
+        }
         environment
             .iter()
             .find(|(key, _)| *key == name)
@@ -11,8 +18,20 @@ fn parse_with(args: &[&str], environment: &[(&str, &str)]) -> Result<Config> {
     })
 }
 
+fn parse_with(args: &[&str], environment: &[(&str, &str)]) -> Result<Config> {
+    let home = tempfile::tempdir().unwrap();
+    parse_with_home(args, environment, home.path())
+}
+
 fn parse(args: &[&str]) -> Result<Config> {
     parse_with(args, &[])
+}
+
+fn write_config(home: &Path, text: &str) -> PathBuf {
+    let path = home.join(CONFIG_FILE);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    path
 }
 
 fn parse_minutes(minutes: &str) -> Result<Config> {
@@ -50,6 +69,133 @@ fn arguments_remain_literal() {
 #[test]
 fn shellsaver_defaults_to_static() {
     assert_eq!(parse(&["--", "codex"]).unwrap().shellsaver, "static");
+}
+
+#[test]
+fn file_choice_applies_without_flag_or_variable() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "shellsaver = \"cmatrix\"\n");
+    let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "cmatrix");
+}
+
+#[test]
+fn variable_beats_file() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "shellsaver = \"cmatrix\"\n");
+    let config = parse_with_home(
+        &["--", "codex"],
+        &[("PISOLINO_SHELLSAVER", "static")],
+        home.path(),
+    )
+    .unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn flag_beats_variable_and_file() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "shellsaver = \"hermit\"\n");
+    let config = parse_with_home(
+        &["--shellsaver", "aquarium", "--", "codex"],
+        &[("PISOLINO_SHELLSAVER", "cmatrix")],
+        home.path(),
+    )
+    .unwrap();
+    assert_eq!(config.shellsaver, "aquarium");
+}
+
+#[test]
+fn flag_and_variable_do_not_read_the_file() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "shellsaver = [\n");
+    let config =
+        parse_with_home(&["--shellsaver", "static", "--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "static");
+    let config = parse_with_home(
+        &["--", "codex"],
+        &[("PISOLINO_SHELLSAVER", "static")],
+        home.path(),
+    )
+    .unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn missing_file_uses_default() {
+    let home = tempfile::tempdir().unwrap();
+    let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn empty_file_uses_default() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), " \n");
+    let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn invalid_file_value_names_the_file() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write_config(home.path(), "shellsaver = \"nope\"\n");
+    let error = parse_with_home(&["--", "codex"], &[], home.path())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, format!("{}: unknown shellsaver", path.display()));
+}
+
+#[test]
+fn xdg_config_home_is_not_read() {
+    let home = tempfile::tempdir().unwrap();
+    let xdg = tempfile::tempdir().unwrap();
+    let path = xdg.path().join("pisolino/config.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "shellsaver = \"cmatrix\"\n").unwrap();
+    assert!(path.is_file());
+    let config = parse_with_home(
+        &["--", "codex"],
+        &[("XDG_CONFIG_HOME", xdg.path().to_str().unwrap())],
+        home.path(),
+    )
+    .unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn missing_home_uses_default() {
+    let config = Config::parse_with(vec!["--".into(), "codex".into()], |_| None).unwrap();
+    assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn empty_home_is_unset() {
+    let empty = |name: &str| (name == "HOME").then(|| OsString::from(""));
+    assert_eq!(config_path(&empty), None);
+}
+
+#[test]
+fn non_string_file_value_names_the_file() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write_config(home.path(), "shellsaver = 1\n");
+    let error = parse_with_home(&["--", "codex"], &[], home.path())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, format!("{}: unknown shellsaver", path.display()));
+}
+
+#[test]
+fn malformed_file_names_the_file() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write_config(home.path(), "shellsaver = [\n");
+    let error = parse_with_home(&["--", "codex"], &[], home.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with(&format!("{}: ", path.display())),
+        "{error}"
+    );
 }
 
 #[test]

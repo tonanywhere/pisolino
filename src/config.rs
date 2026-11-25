@@ -1,12 +1,14 @@
 use crate::{shellsaver, Result};
 use std::{
     ffi::{OsStr, OsString},
-    path::PathBuf,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
     time::Duration,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const DEFAULT_SHELLSAVER: &str = "static";
+const CONFIG_FILE: &str = ".config/pisolino/config.toml";
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -35,7 +37,7 @@ impl Config {
                         .and_then(|name| name.into_string().ok())
                         .ok_or("expected -- AGENT [OPTIONS]")?,
                     timeout: resolve(minutes_flag, "PISOLINO_MINUTES", &env, timeout)?,
-                    shellsaver: resolve(shellsaver_flag, "PISOLINO_SHELLSAVER", &env, shellsaver)?,
+                    shellsaver: resolve_shellsaver(shellsaver_flag, &env)?,
                     zsh_root: zsh_root(zsh_root_flag, &env),
                     args: args.collect(),
                 });
@@ -107,6 +109,105 @@ pub(crate) fn shellsaver(value: Option<&OsStr>) -> Result<String> {
             }
         }
     }
+}
+
+pub(crate) fn resolve_shellsaver(
+    flag: Option<OsString>,
+    env: &impl Fn(&str) -> Option<OsString>,
+) -> Result<String> {
+    if let Some(value) = flag {
+        return shellsaver(Some(&value));
+    }
+    if let Some(value) = environment(env, "PISOLINO_SHELLSAVER") {
+        return shellsaver(Some(&value))
+            .map_err(|error| format!("PISOLINO_SHELLSAVER: {error}").into());
+    }
+    let Some(path) = config_path(env) else {
+        return Ok(DEFAULT_SHELLSAVER.into());
+    };
+    match config_shellsaver(&path)? {
+        Some(name) => shellsaver(Some(OsStr::new(&name)))
+            .map_err(|error| format!("{}: {error}", path.display()).into()),
+        None => Ok(DEFAULT_SHELLSAVER.into()),
+    }
+}
+
+pub(crate) fn config_path(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    environment(env, "HOME").map(|home| PathBuf::from(home).join(CONFIG_FILE))
+}
+
+fn config_shellsaver(path: &Path) -> Result<Option<String>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    };
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let document = text
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    match document.get("shellsaver") {
+        None => Ok(None),
+        Some(value) => value
+            .as_str()
+            .map(|name| Some(name.to_owned()))
+            .ok_or_else(|| format!("{}: unknown shellsaver", path.display()).into()),
+    }
+}
+
+pub(crate) fn save_shellsaver(path: &Path, name: &str) -> Result<()> {
+    let mut document = match std::fs::read_to_string(path) {
+        Ok(text) if !text.trim().is_empty() => text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|error| format!("{}: {error}", path.display()))?,
+        Ok(_) => toml_edit::DocumentMut::default(),
+        Err(error) if error.kind() == ErrorKind::NotFound => toml_edit::DocumentMut::default(),
+        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    };
+    document["shellsaver"] = toml_edit::value(name);
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{}: has no parent directory", path.display()))?;
+    std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    let target = match std::fs::canonicalize(path) {
+        Ok(target) => target,
+        Err(error) if error.kind() == ErrorKind::NotFound => path.to_path_buf(),
+        Err(error) => return Err(format!("{}: {error}", path.display()).into()),
+    };
+    let permissions = std::fs::metadata(&target)
+        .ok()
+        .map(|metadata| metadata.permissions());
+    let target_parent = target
+        .parent()
+        .ok_or_else(|| format!("{}: has no parent directory", target.display()))?;
+    let mut text = document.to_string();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let mut temporary = builder
+        .tempfile_in(target_parent)
+        .map_err(|error| format!("{}: {error}", target_parent.display()))?;
+    if let Some(permissions) = permissions {
+        temporary
+            .as_file()
+            .set_permissions(permissions)
+            .map_err(|error| format!("{}: {error}", target.display()))?;
+    }
+    temporary
+        .write_all(text.as_bytes())
+        .map_err(|error| format!("{}: {error}", target.display()))?;
+    temporary
+        .persist(&target)
+        .map_err(|error| format!("{}: {}", target.display(), error.error))?;
+    Ok(())
 }
 
 fn option_value(args: &mut std::vec::IntoIter<OsString>) -> Result<OsString> {
