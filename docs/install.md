@@ -5,7 +5,7 @@
 - Linux (x86_64 or aarch64).
 - bash for the bash plugin, or Zsh 5.9 with an Oh My Zsh checkout for the Zsh
   plugin. Either shell can run supervised agents on its own.
-- `curl`, `tar`, and `sha256sum`.
+- `curl`, `tar`, and `sha256sum` (or `shasum -a 256`).
 - Optional: Shellsaver; see [configuration.md](configuration.md#settings).
 
 ## Quick install
@@ -14,13 +14,16 @@
 curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
-The script downloads the latest release for your architecture, verifies its
-checksum, and installs:
+The script downloads the latest release for your architecture and verifies it
+against the release `SHA256SUMS` before installing:
 
 - the `pisolino` binary to `~/.local/bin`, which must be on `PATH`;
 - the bash plugin to `~/.local/share/pisolino/pisolino.bash`;
 - when an Oh My Zsh checkout is found, the plugin to
   `${ZSH_CUSTOM:-<checkout>/custom}/plugins/pisolino`.
+
+A missing checksum entry or a hash mismatch aborts the install before anything
+is installed.
 
 A checkout is `$ZSH` when set, else `~/.oh-my-zsh`.
 

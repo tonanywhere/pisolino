@@ -19,6 +19,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Public support policy: only the latest release is supported.
 - Live agent tests are documented as optional and maintainer-only.
 
+### Security
+
+- Installer checksum verification now falls back to `shasum -a 256` and reports
+  distinct errors for a missing `SHA256SUMS`, a missing entry, or a mismatch.
+
 ## [0.13.0] - 2026-11-25
 
 ### Added

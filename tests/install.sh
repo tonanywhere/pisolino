@@ -41,6 +41,13 @@ printf '%s\n' \
 (cd "$legacy_dir" && tar -czf "pisolino-$target.tar.gz" pisolino)
 (cd "$legacy_dir" && sha256sum "pisolino-$target.tar.gz" > SHA256SUMS)
 
+mismatch_dir="$temporary_dir/mismatch"
+mkdir -p "$mismatch_dir"
+cp "$release_dir/pisolino-$target.tar.gz" "$mismatch_dir/"
+printf '%s  %s\n' \
+    '0000000000000000000000000000000000000000000000000000000000000000' \
+    "pisolino-$target.tar.gz" > "$mismatch_dir/SHA256SUMS"
+
 run_install() {
     home=$1
     bin_dir=$2
@@ -126,5 +133,18 @@ run_install "$home" "$bin_dir" "$output" "$legacy_dir" || result_status=$?
 [ ! -e "$home/.local/share/pisolino/pisolino.bash" ] ||
     fail "pre-bash archive installed a bash plugin"
 command grep -q 'bash support' "$output" || fail "pre-bash archive error was unclear"
+
+home="$temporary_dir/home-mismatch"
+bin_dir="$home/.local/bin"
+output="$temporary_dir/mismatch-output"
+result_status=0
+run_install "$home" "$bin_dir" "$output" "$mismatch_dir" || result_status=$?
+[ "$result_status" -ne 0 ] || fail "mismatched checksum was accepted"
+[ ! -e "$bin_dir" ] || fail "mismatched checksum created the binary directory"
+[ ! -e "$bin_dir/pisolino" ] || fail "mismatched checksum installed the binary"
+[ ! -e "$home/.local/share/pisolino/pisolino.bash" ] ||
+    fail "mismatched checksum installed a bash plugin"
+command grep -q 'checksum mismatch' "$output" ||
+    fail "mismatched checksum error was unclear"
 
 echo "pisolino installer tests passed"

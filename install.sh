@@ -22,9 +22,16 @@ need() {
 }
 
 [ "$(uname -s)" = Linux ] || fail "only Linux is supported"
-for command in curl tar sha256sum; do
+for command in curl tar; do
     need "$command"
 done
+if command -v sha256sum >/dev/null 2>&1; then
+    checksum() { sha256sum "$@"; }
+elif command -v shasum >/dev/null 2>&1; then
+    checksum() { shasum -a 256 "$@"; }
+else
+    fail "missing required command: sha256sum or shasum"
+fi
 
 case "$(uname -m)" in
     x86_64 | amd64) target=x86_64-unknown-linux-musl ;;
@@ -65,10 +72,28 @@ work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT INT TERM
 
 echo "Downloading $archive"
-curl -fsSL -o "$work_dir/$archive" "$base_url/$archive"
-curl -fsSL -o "$work_dir/SHA256SUMS" "$base_url/SHA256SUMS"
-(cd "$work_dir" && grep " $archive\$" SHA256SUMS | sha256sum -c --quiet -) ||
-    fail "checksum mismatch for $archive"
+curl -fsSL -o "$work_dir/$archive" "$base_url/$archive" ||
+    fail "could not download $archive from $base_url"
+curl -fsSL -o "$work_dir/SHA256SUMS" "$base_url/SHA256SUMS" ||
+    fail "could not download SHA256SUMS from $base_url; cannot verify $archive"
+
+expected=$(awk -v archive="$archive" '
+    {
+        name = $2
+        sub(/^\*/, "", name)
+        if (name == archive) {
+            print $1
+            exit
+        }
+    }
+' "$work_dir/SHA256SUMS")
+[ -n "$expected" ] || fail "SHA256SUMS has no entry for $archive"
+actual=$(checksum "$work_dir/$archive") || fail "could not compute the checksum of $archive"
+actual=${actual%% *}
+expected=$(printf '%s' "$expected" | tr 'A-Z' 'a-z')
+actual=$(printf '%s' "$actual" | tr 'A-Z' 'a-z')
+[ "$actual" = "$expected" ] ||
+    fail "checksum mismatch for $archive: expected $expected, got $actual"
 tar -xzf "$work_dir/$archive" -C "$work_dir"
 
 [ -f "$work_dir/pisolino/pisolino" ] || fail "release archive is missing pisolino"
