@@ -5,7 +5,8 @@ Run every command from the repository root.
 ## Prerequisites
 
 - Rust and Cargo, with the locked dependency cache already provisioned. Cargo
-  runs offline; missing dependencies fail instead of downloading.
+  runs offline; missing dependencies fail instead of downloading. Run
+  `cargo fetch` once from a network-connected shell to provision it.
 - Zsh and bash; a missing shell is skipped by the gate (see
   [testing.md](testing.md#shell-wrapper-tests)).
 - Python 3.11+.
