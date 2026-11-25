@@ -214,8 +214,7 @@ python3 tests/memory_harness.py --cycles 2
 Target: at most 5 MB settled RSS after a large protocol payload finishes and
 pending output drains. Memory is read from Linux `/proc` in decimal MB
 (1 MB = 1,000,000 bytes) and excludes Codex child processes. A transient peak
-can still match a legitimate buffered payload. Measurements and method:
-[verification/2026-10-14-memory-performance-audit.md](verification/2026-10-14-memory-performance-audit.md).
+can still match a legitimate buffered payload.
 
 ## Live Codex tests
 
@@ -272,5 +271,3 @@ the interrupt first, completes a fresh turn, and then runs `/clear`. Every
 post-action assertion only accepts diagnostics printed after the action;
 `tests/live_claude.py` writes diagnostics to a temporary file through
 `PISOLINO_DEBUG` and deletes it afterwards.
-
-Observed memory and CPU numbers: [verification/pisolino.md](verification/pisolino.md).

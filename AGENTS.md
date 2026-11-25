@@ -54,7 +54,8 @@ sh tests/install.sh               # Verify installer without zsh and with Oh My 
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
 ```
 
-See [AGENTS.local.md](AGENTS.local.md) for live tests.
+See [docs/testing.md](docs/testing.md#live-codex-tests) for live agent tests,
+which need a real agent CLI and are never part of the gate.
 
 ## Task Completion in Worktrees
 
