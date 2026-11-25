@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to pisolino are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- MIT license, contributor guide, security policy, issue and pull request
+  templates, and a changelog.
+- Hosted CI running the same suites as the local gate on pull requests and
+  `main`.
+
+### Changed
+
+- Public support policy: only the latest release is supported.
+- Live agent tests are documented as optional and maintainer-only.
+
+## [0.13.0] - 2026-11-25
+
+### Added
+
+- Hibernation workflow documentation.
+
+### Changed
+
+- Supervised commands wrap only agents already on `PATH`.
+
+[Unreleased]: https://github.com/tonanywhere/pisolino/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/tonanywhere/pisolino/releases/tag/v0.13.0
