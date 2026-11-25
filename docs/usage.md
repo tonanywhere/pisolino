@@ -111,7 +111,8 @@ All of these must hold:
 - The session is idle and saved, with no active turn, approval, input request,
   background work, or running command. Unknown state also blocks hibernation.
 
-See [compatibility.md](compatibility.md#hibernation-blockers) for the full list.
+See [hibernation.md](hibernation.md) for how the decision works and
+[compatibility.md](compatibility.md#hibernation-blockers) for the full list.
 
 ## Wake a hibernated session
 
