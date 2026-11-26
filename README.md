@@ -12,20 +12,37 @@ Zsh plugin needs an Oh My Zsh checkout.
 
 ## Install
 
+### 1. Binary
+
+**a. Release** (recommended):
+
 ```sh
 curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
 ```
 
-Then load the plugin and start a new shell.
+**b. From source**, with Rust, Cargo, and
+[`just`](https://github.com/casey/just):
 
-bash, add this line to `~/.bashrc`:
-
-```bash
-source "$HOME/.local/share/pisolino/pisolino.bash"
+```sh
+git clone https://github.com/tonanywhere/pisolino.git
+cd pisolino
+just install   # ~/.cargo/bin/pisolino
 ```
 
-Zsh with Oh My Zsh, add `pisolino` to the existing `plugins=(...)` list in
-`~/.zshrc`.
+### 2. Plugin
+
+Load the plugin, then start a new shell.
+
+- **bash:** add this line to `~/.bashrc` (from source, use
+  `/path/to/pisolino/shells/bash/pisolino.bash` instead):
+
+  ```bash
+  source "$HOME/.local/share/pisolino/pisolino.bash"
+  ```
+
+- **Zsh** with Oh My Zsh: add `pisolino` to the existing `plugins=(...)` list
+  in `~/.zshrc` (from source, first link the checkout as in
+  [docs/install.md](docs/install.md#install-from-source)).
 
 A wrapper exists only for agents already on `PATH` when the plugin loads, so
 export your agents' directories before starting the shell. Install options,
