@@ -175,6 +175,13 @@ reconnection are outside this version.
 - The agent's normal folder-trust prompt still applies. Complete it yourself
   before using a new directory; this plugin does not change trust settings.
 
+## tmux
+
+All supported agents hibernate, wake, and exit normally inside tmux; no
+integration is needed. pi and Claude print advisory warnings about tmux's
+`extended-keys` and `focus-events`; they come from the agents. Set both to `on`
+in `~/.tmux.conf` to silence them.
+
 ## Herdr sessions
 
 Herdr is a terminal multiplexer that keeps agent panes running across app
