@@ -37,8 +37,9 @@ fail if the checkout is missing; they do not silently skip.
 
 ## Shell wrapper tests
 
-Each shell plugin has a contract test. The gate syntax-checks each plugin and
-runs its test; a shell not installed is reported as skipped, never as passed.
+Each shell plugin has a contract test, run with and without `HERDR_ENV=1`. The
+gate syntax-checks each plugin and runs its test; a shell not installed is
+reported as skipped, never as passed.
 
 ```zsh
 zsh tests/shells/zsh.zsh

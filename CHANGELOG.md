@@ -19,6 +19,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Shell wrappers set `HERDR_AGENT` only inside Herdr panes (`HERDR_ENV=1`).
 - Public support policy: only the latest release is supported.
 - Live agent tests are documented as optional and maintainer-only.
 

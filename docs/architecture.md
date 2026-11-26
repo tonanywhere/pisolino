@@ -4,17 +4,17 @@ Shell wrappers live under `shells/`, one folder per shell. Every wrapper
 defines `codex`, `omp`, `claude`, `pi` and `opencode` as separate functions and
 meets one contract:
 
-- each agent runs `HERDR_AGENT=<agent> <binary> -- <agent> "$@"`, passing no
-  settings flags and its arguments unchanged;
+- each agent calls the shell's `_pisolino_run`, which runs
+  `<binary> -- <agent> "$@"`, passing no settings flags and its arguments
+  unchanged;
 - `<binary>` is `PISOLINO_BIN`, else `pisolino` on `PATH`;
 - a missing binary prints `pisolino: set PISOLINO_BIN or put pisolino on PATH`;
   a non-executable one prints `pisolino: helper is not executable: <path>`;
   both return 127.
 
-`HERDR_AGENT` is the hint that lets Herdr, a terminal multiplexer for coding
-agents, label the pane: pisolino is the foreground process, so without it
-Herdr's process-name detection would see `pisolino` instead of the wrapped
-agent.
+When a supported multiplexer is active, the helper exports its launch hint,
+because pisolino is the pane's foreground process; see
+[compatibility.md](compatibility.md#multiplexers).
 
 Current plugins:
 
@@ -23,12 +23,13 @@ Current plugins:
   `scripts/prepare-shell.zsh` keep working.
 - `shells/bash/pisolino.bash` — sourced from `~/.bashrc`.
 
-Each file owns one binary lookup shared by its five functions. Nothing is
-shared across shells: each copy follows its shell's syntax. To add a shell,
-create `shells/<shell>/` meeting the contract and add
-`tests/shells/<shell>.<ext>` with the same scenarios plus a binary lookup for
-every agent; the gate discovers both by extension. A shell missing on the
-machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests).
+Each file owns one binary lookup and one launcher helper shared by its five
+functions. Nothing is shared across shells: each copy follows its shell's
+syntax. To add a shell, create `shells/<shell>/` meeting the contract and add
+`tests/shells/<shell>.<ext>` with the same scenarios, with and without
+`HERDR_ENV=1`, plus a binary lookup for every agent; the gate discovers both by
+extension. A shell missing on the machine is skipped by the gate; see
+[testing.md](testing.md#shell-wrapper-tests).
 
 # Shellsavers
 

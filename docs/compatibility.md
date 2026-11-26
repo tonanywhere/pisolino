@@ -175,14 +175,26 @@ reconnection are outside this version.
 - The agent's normal folder-trust prompt still applies. Complete it yourself
   before using a new directory; this plugin does not change trust settings.
 
-## tmux
+## Multiplexers
+
+Inside Herdr (`HERDR_ENV=1`), each shell wrapper launches an agent with
+`HERDR_AGENT=<agent>`, so Herdr associates the pane with that agent; without
+the hint, the pane's agent is unlabeled. The hint has to be present when the
+wrapper starts pisolino, because Herdr reads it from the pane's foreground
+process environment (`/proc/<pid>/environ`); pisolino cannot add it later.
+
+- Other multiplexers need nothing at launch; the wrapper passes their
+  variables, hooks, and terminal reports through unchanged.
+- Exporting `HERDR_AGENT` globally is unsupported.
+
+### tmux
 
 All supported agents hibernate, wake, and exit normally inside tmux; no
 integration is needed. pi and Claude print advisory warnings about tmux's
 `extended-keys` and `focus-events`; they come from the agents. Set both to `on`
 in `~/.tmux.conf` to silence them.
 
-## Herdr sessions
+### Herdr sessions
 
 Herdr is a terminal multiplexer that keeps agent panes running across app
 closes and restarts. Pisolino supervises one live client and keeps no state for

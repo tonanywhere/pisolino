@@ -19,42 +19,32 @@ function _pisolino_binary() {
   print -r -- "$binary"
 }
 
+function _pisolino_run() {
+  local agent="$1" binary
+  shift
+  binary="$(_pisolino_binary)" || return 127
+  if [[ "${HERDR_ENV:-}" == 1 ]]; then
+    local -x HERDR_AGENT="$agent"
+  fi
+  command "$binary" -- "$agent" "$@"
+}
+
 if (( $+commands[codex] )); then
-  function codex() {
-    local binary
-    binary="$(_pisolino_binary)" || return 127
-    HERDR_AGENT=codex command "$binary" -- codex "$@"
-  }
+  function codex() { _pisolino_run codex "$@"; }
 fi
 
 if (( $+commands[omp] )); then
-  function omp() {
-    local binary
-    binary="$(_pisolino_binary)" || return 127
-    HERDR_AGENT=omp command "$binary" -- omp "$@"
-  }
+  function omp() { _pisolino_run omp "$@"; }
 fi
 
 if (( $+commands[opencode] )); then
-  function opencode() {
-    local binary
-    binary="$(_pisolino_binary)" || return 127
-    HERDR_AGENT=opencode command "$binary" -- opencode "$@"
-  }
+  function opencode() { _pisolino_run opencode "$@"; }
 fi
 
 if (( $+commands[pi] )); then
-  function pi() {
-    local binary
-    binary="$(_pisolino_binary)" || return 127
-    HERDR_AGENT=pi command "$binary" -- pi "$@"
-  }
+  function pi() { _pisolino_run pi "$@"; }
 fi
 
 if (( $+commands[claude] )); then
-  function claude() {
-    local binary
-    binary="$(_pisolino_binary)" || return 127
-    HERDR_AGENT=claude command "$binary" -- claude "$@"
-  }
+  function claude() { _pisolino_run claude "$@"; }
 fi

@@ -6,7 +6,7 @@ if [[ ${PISOLINO_TEST_STUB-} == 1 ]]; then
     exit 1
   fi
   printf '%s\0' "$@" > "$PISOLINO_TEST_RECORD"
-  print -rn -- "${HERDR_AGENT-}" > "$PISOLINO_TEST_AGENT"
+  print -rn -- "${HERDR_AGENT-<unset>}" > "$PISOLINO_TEST_AGENT"
   printf '%s\0' \
     "${PISOLINO_MINUTES-<unset>}" \
     "${PISOLINO_SHELLSAVER-<unset>}" \
@@ -55,42 +55,94 @@ if [[ "$PISOLINO_SHELLSAVER_ROOT" != "$temporary_dir/shellsaver root" ]]; then
 fi
 
 hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')
-for agent in codex omp claude pi opencode; do
-  export PISOLINO_TEST_RECORD="$temporary_dir/$agent-actual"
-  export PISOLINO_TEST_AGENT="$temporary_dir/$agent-agent"
-  export PISOLINO_TEST_ENV="$temporary_dir/$agent-env"
-  "$agent" "${hostile_args[@]}"
-
-  printf '%s\0' -- "$agent" "${hostile_args[@]}" > "$temporary_dir/$agent-expected"
-  if ! command cmp -s "$temporary_dir/$agent-expected" "$PISOLINO_TEST_RECORD"; then
-    print -u2 -- "pisolino test failed: $agent helper arguments did not match"
-    exit 1
+for herdr_env in 1 unset; do
+  if [[ "$herdr_env" == 1 ]]; then
+    export HERDR_ENV=1
+  else
+    unset HERDR_ENV
   fi
+  for agent in codex omp claude pi opencode; do
+    export PISOLINO_TEST_RECORD="$temporary_dir/$agent-$herdr_env-actual"
+    export PISOLINO_TEST_AGENT="$temporary_dir/$agent-$herdr_env-agent"
+    export PISOLINO_TEST_ENV="$temporary_dir/$agent-$herdr_env-env"
+    command rm -f -- "$PISOLINO_TEST_RECORD" "$PISOLINO_TEST_AGENT" "$PISOLINO_TEST_ENV"
+    "$agent" "${hostile_args[@]}"
+    if [[ "$herdr_env" == 1 && "${HERDR_ENV-}" != 1 ]]; then
+      print -u2 -- "pisolino test failed: $agent changed HERDR_ENV in the caller shell"
+      exit 1
+    fi
 
-  agent_hint="$(<"$PISOLINO_TEST_AGENT")"
-  if [[ "$agent_hint" != "$agent" ]]; then
-    print -u2 -- "pisolino test failed: $agent Herdr agent hint was $agent_hint"
-    exit 1
-  fi
+    printf '%s\0' -- "$agent" "${hostile_args[@]}" > "$temporary_dir/$agent-$herdr_env-expected"
+    if ! command cmp -s "$temporary_dir/$agent-$herdr_env-expected" "$PISOLINO_TEST_RECORD"; then
+      print -u2 -- "pisolino test failed: $agent helper arguments did not match (HERDR_ENV=$herdr_env)"
+      exit 1
+    fi
 
-  printf '%s\0' "$PISOLINO_MINUTES" "$PISOLINO_SHELLSAVER" \
-    "$PISOLINO_SHELLSAVER_ROOT" "$ZSH" > "$temporary_dir/$agent-expected-env"
-  if ! command cmp -s "$temporary_dir/$agent-expected-env" "$PISOLINO_TEST_ENV"; then
-    print -u2 -- "pisolino test failed: $agent environment did not reach the helper"
-    exit 1
-  fi
+    if [[ "$herdr_env" == 1 ]]; then
+      expected_hint="$agent"
+    else
+      expected_hint='<unset>'
+    fi
+    agent_hint="$(<"$PISOLINO_TEST_AGENT")"
+    if [[ "$agent_hint" != "$expected_hint" ]]; then
+      print -u2 -- "pisolino test failed: $agent Herdr agent hint was $agent_hint (HERDR_ENV=$herdr_env)"
+      exit 1
+    fi
+
+    printf '%s\0' "$PISOLINO_MINUTES" "$PISOLINO_SHELLSAVER" \
+      "$PISOLINO_SHELLSAVER_ROOT" "$ZSH" > "$temporary_dir/$agent-$herdr_env-expected-env"
+    if ! command cmp -s "$temporary_dir/$agent-$herdr_env-expected-env" "$PISOLINO_TEST_ENV"; then
+      print -u2 -- "pisolino test failed: $agent environment did not reach the helper (HERDR_ENV=$herdr_env)"
+      exit 1
+    fi
+  done
 done
 
-if [[ -n "${HERDR_AGENT-}" ]]; then
+if (( ${+HERDR_AGENT} )); then
   print -u2 -- 'pisolino test failed: HERDR_AGENT leaked into the caller shell'
   exit 1
 fi
+if (( ${+HERDR_ENV} )); then
+  print -u2 -- 'pisolino test failed: HERDR_ENV leaked into the caller shell'
+  exit 1
+fi
+
+export PISOLINO_TEST_RECORD="$temporary_dir/gate-actual"
+export PISOLINO_TEST_AGENT="$temporary_dir/gate-agent"
+export PISOLINO_TEST_ENV="$temporary_dir/gate-env"
+
+function check_hint() {
+  local expected="$1" label="$2" actual
+  command rm -f -- "$PISOLINO_TEST_RECORD" "$PISOLINO_TEST_AGENT" "$PISOLINO_TEST_ENV"
+  codex --version
+  actual="$(<"$PISOLINO_TEST_AGENT")"
+  if [[ "$actual" != "$expected" ]]; then
+    print -u2 -- "pisolino test failed: $label hint was $actual"
+    exit 1
+  fi
+}
+
+export HERDR_ENV=
+check_hint '<unset>' 'empty HERDR_ENV'
+export HERDR_ENV=10
+check_hint '<unset>' 'HERDR_ENV=10'
+export HERDR_ENV=true
+check_hint '<unset>' 'HERDR_ENV=true'
+export HERDR_ENV=1
+export HERDR_AGENT=other
+check_hint codex 'HERDR_ENV=1 with an inherited hint'
+unset HERDR_AGENT HERDR_ENV
+export HERDR_AGENT=user
+check_hint user 'an inherited hint outside Herdr'
+unset HERDR_AGENT HERDR_ENV
+unfunction check_hint
 
 path_dir="$temporary_dir/bin"
 command mkdir -p "$path_dir"
 command ln -s "${0:A}" "$path_dir/pisolino"
 export PATH="$path_dir:$PATH"
 unset PISOLINO_BIN
+export HERDR_ENV=1
 
 export PISOLINO_TEST_RECORD="$temporary_dir/path-actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/path-agent"
@@ -131,6 +183,7 @@ if [[ ! -f "$PISOLINO_TEST_RECORD" ]] || [[ "$(<"$PISOLINO_TEST_AGENT")" != clau
   print -u2 -- 'pisolino test failed: Claude helper on PATH was not used'
   exit 1
 fi
+unset HERDR_ENV
 
 export PISOLINO_BIN="$temporary_dir/no helper/pisolino"
 result_status=0
