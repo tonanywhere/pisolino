@@ -1,5 +1,4 @@
 #!/bin/sh
-# Contract test for install.sh against locally built release archives.
 set -eu
 
 test_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
