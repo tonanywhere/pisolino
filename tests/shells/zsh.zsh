@@ -26,7 +26,7 @@ export PISOLINO_TEST_RECORD="$temporary_dir/actual"
 export PISOLINO_TEST_AGENT="$temporary_dir/agent"
 export PISOLINO_TEST_ENV="$temporary_dir/env"
 export PISOLINO_TEST_STUB=1
-unset HERDR_ENV HERDR_AGENT
+unset HERDR_ENV HERDR_AGENT PISOLINO_DISABLED_AGENTS
 export PISOLINO_BIN="$0"
 export ZSH="$temporary_dir/zsh root"
 export PISOLINO_MINUTES='7 minutes'
@@ -289,5 +289,173 @@ command chmod 755 "$only_codex_bin/codex"
     fi
   done
 ) || exit 1
+
+function check_functions() {
+  local label="$1" error_file="$2" agent
+  shift 2
+  local -a unwrapped=("$@")
+  if [[ -s "$error_file" ]]; then
+    print -u2 -- "pisolino test failed: $label printed to stderr: $(<"$error_file")"
+    exit 1
+  fi
+  for agent in codex omp claude pi opencode; do
+    if (( ${unwrapped[(Ie)$agent]} )); then
+      if (( ${+functions[$agent]} )); then
+        print -u2 -- "pisolino test failed: $label left $agent wrapped"
+        exit 1
+      fi
+    elif (( ! ${+functions[$agent]} )); then
+      print -u2 -- "pisolino test failed: $label did not wrap $agent"
+      exit 1
+    elif [[ "${functions[$agent]}" != *"_pisolino_run $agent "* ]]; then
+      print -u2 -- "pisolino test failed: $label wired $agent to the wrong launcher"
+      exit 1
+    fi
+  done
+}
+
+error_file="$temporary_dir/disabled-list-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  set -eu
+  export PISOLINO_DISABLED_AGENTS='codex omp'
+  source "$plugin" 2> "$error_file"
+  check_functions 'a codex omp list' "$error_file" codex omp
+) || exit 1
+
+error_file="$temporary_dir/disabled-ifs-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  IFS=,
+  export PISOLINO_DISABLED_AGENTS=$'codex\tcodex\nomp'
+  source "$plugin" 2> "$error_file"
+  check_functions 'a tab, newline, and repeat list with hostile IFS' "$error_file" codex omp
+) || exit 1
+
+error_file="$temporary_dir/disabled-glob-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  setopt globsubst
+  cd -- "$temporary_dir"
+  : > codex
+  : > omp
+  export PISOLINO_DISABLED_AGENTS='foo * codex'
+  source "$plugin" 2> "$error_file"
+  check_functions 'unknown and glob-like names' "$error_file" codex
+) || exit 1
+
+error_file="$temporary_dir/disabled-resource-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  source "$plugin" 2> "$error_file"
+  check_functions 'a first load' "$error_file"
+  export PISOLINO_DISABLED_AGENTS=codex
+  source "$plugin" 2> "$error_file"
+  check_functions 'a re-source with codex listed' "$error_file" codex
+) || exit 1
+
+error_file="$temporary_dir/disabled-user-function-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  function codex() { print -r -- user-codex }
+  function codex-full() { _pisolino_run codex --full-auto "$@" }
+  user_body="${functions[codex]}"
+  full_body="${functions[codex-full]}"
+  export PISOLINO_DISABLED_AGENTS='codex-full codex'
+  source "$plugin" 2> "$error_file"
+  if [[ "${functions[codex]-}" != "$user_body" ]]; then
+    print -u2 -- 'pisolino test failed: a user codex function was replaced or removed'
+    exit 1
+  fi
+  if [[ "${functions[codex-full]-}" != "$full_body" ]]; then
+    print -u2 -- 'pisolino test failed: an unknown listed name removed its user function'
+    exit 1
+  fi
+  for wrapped in omp claude pi opencode; do
+    if [[ "${functions[$wrapped]-}" != *"_pisolino_run $wrapped "* ]]; then
+      print -u2 -- "pisolino test failed: a user function with codex listed did not wrap $wrapped"
+      exit 1
+    fi
+  done
+) || exit 1
+
+error_file="$temporary_dir/disabled-dash-name-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  set -eu
+  function -m() { _pisolino_run x }
+  dash_body="${functions[-m]}"
+  export PISOLINO_DISABLED_AGENTS='-m'
+  source "$plugin" 2> "$error_file"
+  check_functions 'a dash-prefixed name' "$error_file"
+  if [[ "${functions[-m]-}" != "$dash_body" ]]; then
+    print -u2 -- 'pisolino test failed: a dash-prefixed user function was removed'
+    exit 1
+  fi
+) || exit 1
+
+error_file="$temporary_dir/disabled-missing-agent-error"
+empty_bin="$temporary_dir/empty-bin"
+command mkdir -p "$empty_bin"
+(
+  unfunction codex omp claude pi opencode
+  PATH="$empty_bin"
+  rehash
+  set -eu
+  function codex() { _pisolino_run codex "$@" }
+  export PISOLINO_DISABLED_AGENTS=codex
+  source "$plugin" 2> "$error_file"
+  if [[ -s "$error_file" ]]; then
+    print -u2 -- "pisolino test failed: a listed agent off PATH printed to stderr: $(<"$error_file")"
+    exit 1
+  fi
+  if (( ${+functions[codex]} )); then
+    print -u2 -- 'pisolino test failed: a listed agent off PATH kept its wrapper'
+    exit 1
+  fi
+) || exit 1
+
+error_file="$temporary_dir/disabled-unset-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  unset PISOLINO_DISABLED_AGENTS
+  source "$plugin" 2> "$error_file"
+  check_functions 'an unset list' "$error_file"
+) || exit 1
+
+error_file="$temporary_dir/disabled-empty-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  export PISOLINO_DISABLED_AGENTS=
+  source "$plugin" 2> "$error_file"
+  check_functions 'an empty list' "$error_file"
+) || exit 1
+
+error_file="$temporary_dir/disabled-value-error"
+(
+  unfunction codex omp claude pi opencode
+  rehash
+  setopt warn_create_global
+  PISOLINO_DISABLED_AGENTS='codex omp'
+  source "$plugin" 2> "$error_file"
+  check_functions 'a plain assignment' "$error_file" codex omp
+  if [[ "$PISOLINO_DISABLED_AGENTS" != 'codex omp' ]]; then
+    print -u2 -- 'pisolino test failed: sourcing changed PISOLINO_DISABLED_AGENTS'
+    exit 1
+  fi
+  if [[ "${(t)PISOLINO_DISABLED_AGENTS}" == *export* ]]; then
+    print -u2 -- 'pisolino test failed: sourcing exported PISOLINO_DISABLED_AGENTS'
+    exit 1
+  fi
+) || exit 1
+unfunction check_functions
 
 print -- 'pisolino plugin tests passed'
