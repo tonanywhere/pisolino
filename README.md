@@ -73,6 +73,7 @@ animated idle screen, see [docs/configuration.md](docs/configuration.md#settings
 | Change timeouts or the shellsaver | [docs/configuration.md](docs/configuration.md) |
 | Try a shellsaver without a session | [docs/usage.md](docs/usage.md#try-shellsavers) |
 | Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
+| Know the known limitations | [docs/limitations.md](docs/limitations.md) |
 | Fix a session that never hibernates | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Build and run local CI from a checkout | [docs/development.md](docs/development.md) |
 | Run the memory, terminal, or live test suites | [docs/testing.md](docs/testing.md) |
