@@ -29,6 +29,19 @@ normal arguments. A wrapper passes only the agent name and your arguments;
 settings reach the binary through the environment
 (see [configuration.md](configuration.md)).
 
+## Run without supervision
+
+The plugins define shell functions, so the agent's own binary is one `command`
+away:
+
+```zsh
+command codex
+```
+
+All five agents work the same way. That launch has no idle timer, hibernation,
+wake, or resume hint, and applies only to that invocation. To stop supervising
+an agent in every shell, see [uninstall](install.md#uninstall).
+
 ## Resume a saved conversation
 
 Codex:
