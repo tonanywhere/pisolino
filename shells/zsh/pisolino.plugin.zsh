@@ -38,14 +38,11 @@ function _pisolino_disabled_agents() {
 }
 
 function _pisolino_disabled() {
-  local agent="$1" name
+  local IFS=$' \t\n'
+  local -a disabled
   setopt local_options no_glob
-  for name in ${(f)"$(_pisolino_disabled_agents)"}; do
-    if [[ "$name" == "$agent" ]]; then
-      return 0
-    fi
-  done
-  return 1
+  disabled=(${=PISOLINO_DISABLED_AGENTS-})
+  (( ${disabled[(Ie)$1]} ))
 }
 
 function _pisolino_drop_stale_wrappers() {
