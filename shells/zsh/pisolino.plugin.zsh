@@ -29,22 +29,52 @@ function _pisolino_run() {
   command "$binary" -- "$agent" "$@"
 }
 
-if (( $+commands[codex] )); then
+function _pisolino_disabled_agents() {
+  local IFS=$' \t\n' value="${PISOLINO_DISABLED_AGENTS-}" name
+  setopt local_options no_glob
+  for name in ${=value}; do
+    print -r -- "$name"
+  done
+}
+
+function _pisolino_disabled() {
+  local agent="$1" name
+  setopt local_options no_glob
+  for name in ${(f)"$(_pisolino_disabled_agents)"}; do
+    if [[ "$name" == "$agent" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+function _pisolino_drop_stale_wrappers() {
+  local agent
+  for agent in codex omp claude pi opencode; do
+    if _pisolino_disabled "$agent" && (( ${+functions[$agent]} )) && [[ "${functions[$agent]-}" == *_pisolino_run* ]]; then
+      unfunction -- "$agent"
+    fi
+  done
+}
+_pisolino_drop_stale_wrappers
+unfunction _pisolino_drop_stale_wrappers
+
+if (( $+commands[codex] )) && ! _pisolino_disabled codex; then
   function codex() { _pisolino_run codex "$@"; }
 fi
 
-if (( $+commands[omp] )); then
+if (( $+commands[omp] )) && ! _pisolino_disabled omp; then
   function omp() { _pisolino_run omp "$@"; }
 fi
 
-if (( $+commands[opencode] )); then
+if (( $+commands[opencode] )) && ! _pisolino_disabled opencode; then
   function opencode() { _pisolino_run opencode "$@"; }
 fi
 
-if (( $+commands[pi] )); then
+if (( $+commands[pi] )) && ! _pisolino_disabled pi; then
   function pi() { _pisolino_run pi "$@"; }
 fi
 
-if (( $+commands[claude] )); then
+if (( $+commands[claude] )) && ! _pisolino_disabled claude; then
   function claude() { _pisolino_run claude "$@"; }
 fi
