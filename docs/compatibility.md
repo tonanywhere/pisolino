@@ -202,9 +202,8 @@ a pane that is not running, so a Herdr server restart cannot restore a
 hibernated session through pisolino; Herdr restores the layout and, for
 supported agents, the session reference its integration reported.
 
-Codex reports that reference only at the first turn, and Herdr's built-in
-resume command omits the launch's `-p/--profile`, so profile-backed
-conversations fail with `modelProviderMismatch`.
+Codex reports that reference only at the first turn, not on launch. A Codex
+pane from a resumed session or without a first message is not restored.
 
 ## OMP adapter
 
