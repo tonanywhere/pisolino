@@ -100,7 +100,7 @@ codex -C /path/to/project
 ## OMP examples
 
 ```zsh
-omp --model @smol
+omp --model=@smol
 ```
 
 ```zsh
