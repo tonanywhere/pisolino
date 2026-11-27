@@ -86,7 +86,8 @@ check_zsh_plugin() {
         return 0
     fi
     for agent in codex omp claude pi opencode; do
-        PATH="$agents_bin:$PATH" zsh -c 'source "$1"; (( ${+functions[$2]} ))' _ "$plugin" "$agent" ||
+        env -u PISOLINO_DISABLED_AGENTS PATH="$agents_bin:$PATH" \
+            zsh -c 'source "$1"; (( ${+functions[$2]} ))' _ "$plugin" "$agent" ||
             fail "installed zsh plugin does not define $agent"
     done
 }
