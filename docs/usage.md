@@ -39,8 +39,9 @@ command codex
 ```
 
 All five agents work the same way. That launch has no idle timer, hibernation,
-wake, or resume hint, and applies only to that invocation. To stop supervising
-an agent in every shell, see [uninstall](install.md#uninstall).
+wake, or resume hint, and applies only to that invocation. To keep an agent
+unsupervised in every shell, list it in `PISOLINO_DISABLED_AGENTS`; see
+[configuration.md](configuration.md#settings).
 
 ## Resume a saved conversation
 

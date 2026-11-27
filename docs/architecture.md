@@ -1,8 +1,8 @@
 # Shell plugins
 
-Shell wrappers live under `shells/`, one folder per shell. Every wrapper
-defines `codex`, `omp`, `claude`, `pi` and `opencode` as separate functions and
-meets one contract:
+Shell wrappers live under `shells/`, one folder per shell. Each of `codex`,
+`omp`, `claude`, `pi`, and `opencode` is a separate wrapper function, and every
+wrapper meets one contract:
 
 - each agent calls the shell's `_pisolino_run`, which runs
   `<binary> -- <agent> "$@"`, passing no settings flags and its arguments
@@ -24,12 +24,16 @@ Current plugins:
 - `shells/bash/pisolino.bash` — sourced from `~/.bashrc`.
 
 Each file owns one binary lookup and one launcher helper shared by its five
-functions. Nothing is shared across shells: each copy follows its shell's
-syntax. To add a shell, create `shells/<shell>/` meeting the contract and add
-`tests/shells/<shell>.<ext>` with the same scenarios, with and without
-`HERDR_ENV=1`, plus a binary lookup for every agent; the gate discovers both by
-extension. A shell missing on the machine is skipped by the gate; see
-[testing.md](testing.md#shell-wrapper-tests).
+functions. The Zsh plugin additionally owns the `PISOLINO_DISABLED_AGENTS`
+splitter and check: at load it defines no wrapper for a listed agent and
+removes that agent's stale pisolino wrapper; see
+[configuration.md](configuration.md#settings). The bash plugin does not read
+the variable yet. Nothing is shared across shells: each copy follows its
+shell's syntax. To add a shell, create `shells/<shell>/` meeting the contract
+and the same disabled-list behavior, and add `tests/shells/<shell>.<ext>` with
+the same scenarios, with and without `HERDR_ENV=1`, plus a binary lookup for
+every agent; the gate discovers both by extension. A shell missing on the
+machine is skipped by the gate; see [testing.md](testing.md#shell-wrapper-tests).
 
 # Shellsavers
 

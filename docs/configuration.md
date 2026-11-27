@@ -8,8 +8,9 @@ agent configuration.
 `pisolino` reads `PISOLINO_MINUTES`, `PISOLINO_SHELLSAVER` and
 `PISOLINO_SHELLSAVER_ROOT` itself, so they take effect for a direct
 `pisolino -- codex` launch from any shell, and through either the Zsh or bash
-plugin. A command-line flag wins over its variable, and an empty variable
-counts as unset.
+plugin. The Zsh plugin also reads `PISOLINO_DISABLED_AGENTS`; the binary never
+does. A command-line flag wins over its variable, and an empty variable counts
+as unset.
 
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
@@ -17,6 +18,7 @@ counts as unset.
 | `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static`, unless changed with `pisolino shellsaver set NAME` | Idle screen shellsaver: `static`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
 | `PISOLINO_SHELLSAVER_ROOT` | `--zsh-root DIR` | `$ZSH` when `PISOLINO_SHELLSAVER_ROOT` is unset or empty; none if both are unset | Oh My Zsh directory containing `tools/shellsaver.zsh`; used by the `aquarium`, `logo`, `hermit`, and `party` shellsavers. |
 | `PISOLINO_BIN` | | `pisolino` on `PATH` | Optional helper executable override, read by the shell plugins; see [architecture.md](architecture.md#shell-plugins). |
+| `PISOLINO_DISABLED_AGENTS` | | Unset | Agents that get no wrapper, separated by spaces, tabs, or newlines: `codex`, `omp`, `claude`, `pi`, `opencode`. Matching is exact and case-sensitive; unknown names are ignored silently. Read by the Zsh plugin at load, so a new shell or a re-source applies it; at load it also removes a listed agent's pisolino wrapper, identified by a body that calls `_pisolino_run`. Check the effect with `type <agent>`: a shell function is supervised, a binary path is not. Zsh only for now. |
 | `PISOLINO_DEBUG` | | Unset | Append state diagnostics to the named file (for example `/tmp/pisolino.log`). `1` or `0` prints to stderr only when stderr is not the client's terminal. An unopenable file disables diagnostics and warns only on a non-terminal stderr. Unset to disable. It has no flag; export it for the helper. |
 
 The shellsaver choice also comes from `~/.config/pisolino/config.toml`, with
