@@ -1,7 +1,7 @@
 # pisolino
 
 [![CI](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml/badge.svg)](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/tonanywhere/pisolino#license)
 
 Closes an idle AI agent terminal client and resumes
 its saved session with a keypress. One small Rust supervisor runs per
@@ -24,7 +24,14 @@ Version limits are in [docs/compatibility.md](docs/compatibility.md).
 curl -fsSL https://pisolino.dev/install.sh | sh
 ```
 
-**b. From source**, with Rust, Cargo, and
+**b. Cargo**, with a Rust toolchain:
+
+```sh
+cargo binstall pisolino   # prebuilt binary from the GitHub release
+cargo install pisolino    # builds from crates.io
+```
+
+**c. From a checkout**, with Rust, Cargo, and
 [`just`](https://github.com/casey/just):
 
 ```sh

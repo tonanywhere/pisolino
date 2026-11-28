@@ -27,8 +27,9 @@ unset PISOLINO_DEBUG
 ## `pisolino: set PISOLINO_BIN or put pisolino on PATH`
 
 The wrapper found no `pisolino` executable (exit status 127). Rerun the
-[install](install.md), and make sure its binary directory (`~/.local/bin`, or
-`~/.cargo/bin` for a source install) is on `PATH`.
+[install](install.md), and make sure its binary directory (`~/.local/bin` from
+the install script, `~/.cargo/bin` from a Cargo install, or the directory you
+set with `PISOLINO_BIN_DIR` at install time) is on `PATH`.
 
 Or point the wrapper at a build with `PISOLINO_BIN`:
 
