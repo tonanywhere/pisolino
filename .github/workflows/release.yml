@@ -37,8 +37,7 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist/pisolino
-          cp target/${{ matrix.target }}/release/pisolino pisolino.plugin.zsh README.md dist/pisolino/
-          cp -R shells dist/pisolino/
+          cp target/${{ matrix.target }}/release/pisolino README.md dist/pisolino/
           tar -C dist -czf pisolino-${{ matrix.target }}.tar.gz pisolino
 
       - uses: actions/upload-artifact@v4

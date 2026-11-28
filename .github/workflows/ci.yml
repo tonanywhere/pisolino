@@ -47,7 +47,6 @@ jobs:
 
       - name: Shell syntax and wrapper checks
         run: |
-          zsh -n pisolino.plugin.zsh
           zsh -n shells/zsh/pisolino.plugin.zsh
           zsh tests/shells/zsh.zsh
           bash -n shells/bash/pisolino.bash

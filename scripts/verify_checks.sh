@@ -51,7 +51,7 @@ for plugin in shells/*/*; do
 	case $extension in
 	zsh|bash) ;;
 	*)
-		echo "unsupported shell plugin: $plugin" >&2
+		echo "unsupported shell wrapper: $plugin" >&2
 		exit 1
 		;;
 	esac
@@ -62,7 +62,6 @@ for plugin in shells/*/*; do
 	fi
 done
 if command -v zsh >/dev/null 2>&1; then
-	zsh -n pisolino.plugin.zsh
 	for plugin in shells/*/*.zsh; do
 		[ -f "$plugin" ] || continue
 		zsh -n "$plugin"

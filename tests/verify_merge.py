@@ -185,7 +185,6 @@ class MergeVerificationTests(unittest.TestCase):
         (shell_plugins / "bash").mkdir(parents=True)
         (shell_plugins / "zsh" / "pisolino.plugin.zsh").write_text(":\n")
         (shell_plugins / "bash" / "pisolino.bash").write_text(":\n")
-        (self.root / "pisolino.plugin.zsh").write_text(":\n")
         self.commit("install verification tools fixture")
         bins = self.root.parent / "bin"
         bins.mkdir()
@@ -224,7 +223,7 @@ class MergeVerificationTests(unittest.TestCase):
         result = self.run_checks(env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = log.read_text()
-        self.assertIn("-n pisolino.plugin.zsh", calls)
+        self.assertIn("-n shells/zsh/pisolino.plugin.zsh", calls)
         self.assertIn("-n shells/example/pisolino.zsh", calls)
         self.assertIn("tests/plugin.zsh", calls)
         self.assertIn("tests/shells/example.zsh", calls)
