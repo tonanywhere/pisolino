@@ -6,7 +6,9 @@ Run every command from the repository root.
 
 - Rust and Cargo, with the locked dependency cache already provisioned. Cargo
   runs offline; missing dependencies fail instead of downloading. Run
-  `cargo fetch` once from a network-connected shell to provision it.
+  `cargo fetch` once from a network-connected shell to provision it. The
+  toolchain is pinned in `rust-toolchain.toml`; rustup installs that version
+  and its Clippy and rustfmt components on first use.
 - Zsh and bash; a missing shell is skipped by the gate (see
   [testing.md](testing.md#shell-wrapper-tests)).
 - Python 3.11+.
