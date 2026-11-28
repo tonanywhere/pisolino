@@ -1,6 +1,6 @@
 [package]
 name = "pisolino"
-version = "0.16.1"
+version = "0.16.2"
 edition = "2021"
 description = "Hibernate idle terminal agents and resume their saved conversations"
 license = "MIT OR Apache-2.0"
