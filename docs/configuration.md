@@ -6,8 +6,8 @@ agent configuration.
 ## Settings
 
 `pisolino` reads `PISOLINO_MINUTES`, `PISOLINO_SHELLSAVER` and
-`PISOLINO_SHELLSAVER_ROOT` itself, so they take effect for a direct
-`pisolino -- codex` launch from any shell, and through either the Zsh or bash
+`PISOLINO_SHELLSAVER_ROOT` itself, so they take effect when you call
+`pisolino -- codex` yourself from any shell, and through either the Zsh or bash
 plugin. The shell plugins also read `PISOLINO_DISABLED_AGENTS`; the binary
 never does. A command-line flag wins over its variable, and an empty variable
 counts as unset.

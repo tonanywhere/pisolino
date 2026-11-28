@@ -1,8 +1,9 @@
 # General limitations
 
 - **Pisolino supervises only clients it launches.** Launch the agent through the
-  shell wrapper or `pisolino` directly. A bare binary, a script, or a fork or
-  subagent an agent opens itself runs unsupervised and can't be adopted.
+  shell wrapper, or call `pisolino -- <agent>` yourself. A bare binary, a
+  script, or a fork or subagent an agent opens itself runs unsupervised and
+  can't be adopted.
   Supervision needs stdin and stdout on a terminal.
 - **No hibernation before the first saved turn.** A new empty conversation
   never hibernates, because there is nothing to resume yet.

@@ -24,13 +24,14 @@ Interactive launches are supervised, including `-C`, attached `-C/path`, `-m`,
 attachments. Each image option consumes its variadic image values.
 
 Commands in `NON_INTERACTIVE`, including `exec`/`e` and `apply`/`a`, run
-directly without supervision. `codex login` and `codex --version` (and the OMP,
-pi, and opencode equivalents) run the real agent directly without a PTY,
+unsupervised. `codex login` and `codex --version` (and the OMP, pi, and
+opencode equivalents) run the real agent unsupervised and without a PTY,
 preserving stdin, stdout, stderr, arguments, and exit status.
 
-Help and version flags pass directly when they follow positional prompts or
-targets, for example `hello --help`, `resume SESSION PROMPT --help`, `fork -h`,
-and the single-dash `-help`/`-version` forms. Picker-only booleans that the
+Help and version flags pass through to the agent when they follow positional
+prompts or targets, for example `hello --help`,
+`resume SESSION PROMPT --help`, `fork -h`, and the single-dash
+`-help`/`-version` forms. Picker-only booleans that the
 installed `resume`/`fork` help documents (`--all`, `--last`,
 `resume --include-non-interactive`) are recognized for help forwarding but are
 not replayed when wake already has an exact session ID. Known option values,
@@ -212,7 +213,7 @@ extension alongside any user extension, using the compatible trusted-extension
 flag when requested. It does not modify OMP's source, global settings, or user
 configuration.
 
-A non-TTY stdin runs OMP directly without a PTY.
+A non-TTY stdin runs OMP unsupervised, without a PTY.
 
 Hibernation requires a saved history file and a confirmed idle session; an
 allocated session path alone is not enough.
@@ -250,13 +251,14 @@ allocated session path alone is not enough. Resume uses the exact file:
 session in its own working directory, so resume never adds a working-directory
 option.
 
-Supervised versus direct commands:
+Supervised and unsupervised commands:
 
 - Interactive launches are supervised. `-p/--print`, `--mode`, `--export`,
   `--list-models`, `--help`/`-h`, `--version`/`-v`, `--no-session`, non-TTY
   stdin, and the management subcommands (`install`, `remove`, `uninstall`,
-  `update`, `list`, `config`, `auth`, `mcp`) run directly without a PTY.
-- `--no-session` is direct because an ephemeral session can never be resumed.
+  `update`, `list`, `config`, `auth`, `mcp`) run unsupervised, without a PTY.
+- `--no-session` runs unsupervised because an ephemeral session can never be
+  resumed.
 
 Resume arguments never replay prompts, `@file` attachments, or one-shot
 selectors: `--continue`/`-c`, `--resume`/`-r`, `--session`, `--session-id`,
@@ -283,7 +285,7 @@ uncomputable busy value is unknown and blocks hibernation. The home screen and
 other non-session routes have no session identity, so they never hibernate and
 they clear the resume target without revoking the connection.
 
-Invocations that run directly without supervision:
+Invocations that run unsupervised:
 
 - stdin is not a TTY;
 - `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is already set, so the injected
@@ -319,14 +321,14 @@ successfully on every failure path, because Claude shows hook failures in its
 UI and treats exit 2 as a block. Shutdown is Ctrl-C sent through the PTY; as
 for Codex, input that arrives after the request is delivered cannot revoke it.
 
-Supervised versus direct commands:
+Supervised and unsupervised commands:
 
 - Interactive launches are supervised. `-p/--print`, `--help`, `--version`,
   `--bg/--background`, `--cloud`, `--remote`, `--teleport`, `--desktop`,
-  `--tmux`, `--init-only`, and `--exec` run directly without a PTY, as do the
-  management subcommands (`agents`, `auth`, `mcp`, `plugin`, `plugins`,
+  `--tmux`, `--init-only`, and `--exec` run unsupervised, without a PTY, as do
+  the management subcommands (`agents`, `auth`, `mcp`, `plugin`, `plugins`,
   `doctor`, `update`, and the rest of Claude's own command list).
-- A non-TTY stdin also runs Claude directly without a PTY.
+- A non-TTY stdin also runs Claude unsupervised, without a PTY.
 - A subcommand name that appears as an option value, for example
   `--model agents`, is not mistaken for a command.
 - The original options are replayed on wake. `--worktree/-w`, `--environment`,
