@@ -1,10 +1,9 @@
 # General limitations
 
-- **Start sessions from an interactive terminal.** Pisolino only supervises
-  clients it launches itself, with stdin and stdout on a TTY, usually through
-  the shell wrapper for an agent on `PATH`. It can't adopt a client that is
-  already running. If stdin is not a TTY, Claude, OMP, pi, and opencode run
-  unsupervised.
+- **Pisolino supervises only clients it launches.** Launch the agent through the
+  shell wrapper or `pisolino` directly. A bare binary, a script, or a fork or
+  subagent an agent opens itself runs unsupervised and can't be adopted.
+  Supervision needs stdin and stdout on a terminal.
 - **No hibernation before the first saved turn.** A new empty conversation
   never hibernates, because there is nothing to resume yet.
 - **Unknown state blocks hibernation.** The session stays open rather than
@@ -37,6 +36,9 @@
 - **`--no-daemon` doesn't work under pisolino.** Pisolino connects Codex with
   `--remote`, which Codex rejects together with `--no-daemon`, so the launch
   fails with "Codex client failed".
+- **A non-TTY stdin stops the launch.** Codex can't run piped stdin
+  unsupervised, so pisolino exits with "run in an interactive terminal". Use
+  `codex exec` or another non-interactive command for piped work.
 
 ## Claude
 

@@ -212,6 +212,8 @@ extension alongside any user extension, using the compatible trusted-extension
 flag when requested. It does not modify OMP's source, global settings, or user
 configuration.
 
+A non-TTY stdin runs OMP directly without a PTY.
+
 Hibernation requires a saved history file and a confirmed idle session; an
 allocated session path alone is not enough.
 
@@ -324,6 +326,7 @@ Supervised versus direct commands:
   `--tmux`, `--init-only`, and `--exec` run directly without a PTY, as do the
   management subcommands (`agents`, `auth`, `mcp`, `plugin`, `plugins`,
   `doctor`, `update`, and the rest of Claude's own command list).
+- A non-TTY stdin also runs Claude directly without a PTY.
 - A subcommand name that appears as an option value, for example
   `--model agents`, is not mistaken for a command.
 - The original options are replayed on wake. `--worktree/-w`, `--environment`,
