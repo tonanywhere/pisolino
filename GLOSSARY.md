@@ -143,7 +143,7 @@ _Avoid_: daemon
 
 **Resume hint**:
 The instruction pisolino prints telling the user how to resume the exact
-hibernated session: `Resume this session with:`.
+hibernated session: `Resume this session with`, followed by the command.
 _Avoid_: wake hint, manual command, reminder
 
 ### Terminal
