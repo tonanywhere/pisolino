@@ -298,6 +298,22 @@ class MergeVerificationTests(unittest.TestCase):
         self.assertIn("Integration verification passed", result.stdout)
         self.assertEqual(self.snapshot(), before)
 
+    def test_cli_merge_runs_the_candidate_gate(self):
+        env = self.install_cli_fixture()
+        self.base = git(self.root, "rev-parse", "HEAD")
+        self.feature()
+        git(self.root, "checkout", "feature")
+        (self.root / "scripts/verify_checks.sh").write_text(
+            '#!/bin/sh\nprintf "feature\\n" >> "$GATE_LOG"\n'
+        )
+        self.commit("feature gate fixture")
+        git(self.root, "checkout", "main")
+        gate_log = self.root.parent / "gate.log"
+        env["GATE_LOG"] = str(gate_log)
+        result = self.cli(env, "--merge", "feature")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(gate_log.read_text(), "feature\n")
+
     def test_cli_propagates_check_failure(self):
         env = self.install_cli_fixture()
         self.base = git(self.root, "rev-parse", "HEAD")

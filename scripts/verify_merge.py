@@ -88,15 +88,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.bump and args.merge is None:
         parser.error("--bump requires --merge; development mode only checks version consistency")
-    runner = ROOT / "scripts/verify_checks.sh"
     try:
         env = check_environment(ROOT)
         if args.merge is not None:
             with prepare_merge(ROOT, args.merge, args.bump or "required") as candidate:
-                subprocess.run(["sh", str(runner), str(candidate)], env=env, check=True)
+                subprocess.run(
+                    ["sh", str(candidate / "scripts/verify_checks.sh"), str(candidate)],
+                    env=env,
+                    check=True,
+                )
             print("Integration verification passed for the printed commits. No branches were merged.", flush=True)
         else:
-            subprocess.run(["sh", str(runner), str(ROOT)], env=env, check=True)
+            subprocess.run(
+                ["sh", str(ROOT / "scripts/verify_checks.sh"), str(ROOT)],
+                env=env,
+                check=True,
+            )
             print("Development verification passed.", flush=True)
     except subprocess.CalledProcessError as error:
         details = (error.stdout or "") + (error.stderr or "")
