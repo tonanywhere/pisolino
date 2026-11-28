@@ -65,10 +65,10 @@ impl AgentDriver for Driver {
         std::mem::take(&mut self.launch.initial)
     }
 
-    fn final_exit_hint(&self, args: &[OsString]) -> String {
+    fn resume_hint(&self, args: &[OsString]) -> String {
         format!(
             "Resume this session with\n{}",
-            crate::supervisor::manual_command(NAME, args)
+            crate::supervisor::resume_command(NAME, args)
         )
     }
 

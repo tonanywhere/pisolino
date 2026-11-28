@@ -85,7 +85,7 @@ pub fn run(mut config: Config) -> Result<()> {
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     let mut args = driver.initial_args();
-    let mut target_hint: Option<Vec<OsString>> = None;
+    let mut last_resume_args: Option<Vec<OsString>> = None;
     loop {
         let startup = (|| -> Result<_> {
             let launch = driver.launch(&args)?;
@@ -102,10 +102,10 @@ pub fn run(mut config: Config) -> Result<()> {
         let (mut client, mut runtime) = match startup {
             Ok(resources) => resources,
             Err(error) => {
-                if let Some(args) = target_hint {
+                if let Some(args) = last_resume_args {
                     eprintln!(
                         "Resume manually: {}",
-                        manual_command(driver.program(), &args)
+                        resume_command(driver.program(), &args)
                     );
                 }
                 return Err(error);
@@ -121,11 +121,9 @@ pub fn run(mut config: Config) -> Result<()> {
         );
         let next_args = runtime.resume_args().ok();
         if next_args.is_some() {
-            target_hint = next_args.clone();
+            last_resume_args = next_args.clone();
         }
-        let final_hint = next_args
-            .as_deref()
-            .map(|args| driver.final_exit_hint(args));
+        let resume_hint = next_args.as_deref().map(|args| driver.resume_hint(args));
         drop(client);
         drop(runtime);
         terminal.restore();
@@ -133,14 +131,14 @@ pub fn run(mut config: Config) -> Result<()> {
         let _ = terminal::clear_screen();
         let wake_input = match result {
             Ok((false, _)) => {
-                print_final_exit_hint(final_hint.as_deref())?;
+                print_resume_hint(resume_hint.as_deref())?;
                 return Ok(());
             }
             Err(error) => {
-                if let Some(args) = target_hint {
+                if let Some(args) = last_resume_args {
                     eprintln!(
                         "Resume manually: {}",
-                        manual_command(driver.program(), &args)
+                        resume_command(driver.program(), &args)
                     );
                 }
                 return Err(error);
@@ -161,7 +159,7 @@ pub fn run(mut config: Config) -> Result<()> {
             driver.label(),
             &wake_input,
         )? {
-            print_final_exit_hint(final_hint.as_deref())?;
+            print_resume_hint(resume_hint.as_deref())?;
             return Ok(());
         }
     }
@@ -180,7 +178,7 @@ fn read_client_output(
     Ok(read)
 }
 
-fn print_final_exit_hint(hint: Option<&str>) -> Result<()> {
+fn print_resume_hint(hint: Option<&str>) -> Result<()> {
     let Some(hint) = hint else {
         return Ok(());
     };
@@ -353,7 +351,7 @@ fn run_client(
     }
 }
 
-pub fn manual_command(program: &str, args: &[OsString]) -> String {
+pub fn resume_command(program: &str, args: &[OsString]) -> String {
     std::iter::once(program.to_owned())
         .chain(
             args.iter()

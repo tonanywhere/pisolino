@@ -76,7 +76,7 @@ pub trait AgentDriver {
     fn label(&self) -> &'static str;
     fn initial_args(&mut self) -> Vec<OsString>;
     fn launch(&mut self, args: &[OsString]) -> crate::Result<ManagedLaunch>;
-    fn final_exit_hint(&self, args: &[OsString]) -> String;
+    fn resume_hint(&self, args: &[OsString]) -> String;
 }
 
 /// What to run for an agent invocation.

@@ -1,7 +1,7 @@
 use super::{agent, agent_with, runtime::OpencodeRuntime, Driver};
 use crate::{
     adapter::{opencode::protocol::OpencodeRecord, Agent, AgentDriver},
-    supervisor::manual_command,
+    supervisor::resume_command,
 };
 use std::{
     collections::HashMap,
@@ -138,14 +138,14 @@ fn supervised_launch_installs_the_tui_plugin_without_touching_argv() {
 }
 
 #[test]
-fn final_exit_hint_is_the_manual_resume_command() {
+fn resume_hint_is_the_resume_command() {
     let driver = Driver::new(&[], true, false).unwrap();
     let resume = args(&["--session", "ses_1"]);
     assert_eq!(
-        driver.final_exit_hint(&resume),
+        driver.resume_hint(&resume),
         format!(
             "Resume this session with\n{}",
-            manual_command("opencode", &resume)
+            resume_command("opencode", &resume)
         )
     );
 }

@@ -89,7 +89,7 @@ Terminal handling, idle timing, Shellsaver, and wake behavior are shared. Agent
 differences live in `src/adapter/mod.rs` behind two traits:
 
 - `AgentDriver` — `program`, `label`, `initial_args`, `launch` (all
-  launch-time preparation), and `final_exit_hint`.
+  launch-time preparation), and `resume_hint`.
 - `AgentRuntime` — one implementation per agent for state observation, session
   selection, shutdown, and the exact resume arguments. The shutdown contract is
   `request_shutdown`, `shutdown_status`, `shutdown_poll`, and `cancel_shutdown`:
