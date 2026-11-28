@@ -2,11 +2,9 @@
 # Install pisolino from a GitHub release.
 #   curl -fsSL https://pisolino.dev/install.sh | sh
 # Environment:
-#   PISOLINO_VERSION     release tag to install, such as v0.8.0 (default: latest)
+#   PISOLINO_VERSION     release tag to install; must include `pisolino init`
+#                        (default: latest)
 #   PISOLINO_BIN_DIR     binary destination (default: ~/.local/bin)
-#   PISOLINO_BASH_PLUGIN bash plugin destination (default: ~/.local/share/pisolino/pisolino.bash)
-#   ZSH                  Oh My Zsh checkout (default: ~/.oh-my-zsh)
-#   ZSH_CUSTOM           Oh My Zsh custom directory (default: <checkout>/custom); used only when the checkout exists
 #   PISOLINO_RELEASE_URL release base URL override, for mirrors and tests
 set -eu
 
@@ -39,25 +37,10 @@ case "$(uname -m)" in
     *) fail "no release build for $(uname -m); build from source (see docs/install.md)" ;;
 esac
 
-if [ -z "${HOME:-}" ]; then
-    [ -n "${PISOLINO_BIN_DIR:-}" ] && [ -n "${PISOLINO_BASH_PLUGIN:-}" ] ||
-        fail "HOME is not set; set HOME or PISOLINO_BIN_DIR and PISOLINO_BASH_PLUGIN"
-fi
-oh_my_zsh="${ZSH:-${HOME:+$HOME/.oh-my-zsh}}"
-if [ -n "$oh_my_zsh" ] && [ -d "$oh_my_zsh" ]; then
-    plugin_dir="${ZSH_CUSTOM:-$oh_my_zsh/custom}/plugins/pisolino"
-else
-    plugin_dir=""
-    if [ -n "${ZSH:-}" ]; then
-        echo "Skipping Zsh plugin: Oh My Zsh not found at $ZSH" >&2
-    fi
+if [ -z "${HOME:-}" ] && [ -z "${PISOLINO_BIN_DIR:-}" ]; then
+    fail "HOME is not set; set HOME or PISOLINO_BIN_DIR"
 fi
 bin_dir="${PISOLINO_BIN_DIR:-${HOME:-}/.local/bin}"
-bash_plugin="${PISOLINO_BASH_PLUGIN:-${HOME:-}/.local/share/pisolino/pisolino.bash}"
-case "$bash_plugin" in
-    /*) ;;
-    *) bash_plugin="$PWD/$bash_plugin" ;;
-esac
 
 if [ -n "${PISOLINO_RELEASE_URL:-}" ]; then
     base_url="${PISOLINO_RELEASE_URL%/}"
@@ -97,29 +80,13 @@ actual=$(printf '%s' "$actual" | tr 'A-Z' 'a-z')
 tar -xzf "$work_dir/$archive" -C "$work_dir"
 
 [ -f "$work_dir/pisolino/pisolino" ] || fail "release archive is missing pisolino"
-[ -f "$work_dir/pisolino/pisolino.plugin.zsh" ] ||
-    fail "release archive is missing pisolino.plugin.zsh"
-[ -f "$work_dir/pisolino/shells/bash/pisolino.bash" ] ||
-    fail "release archive predates bash support; install a release with bash support"
-[ -f "$work_dir/pisolino/shells/zsh/pisolino.plugin.zsh" ] ||
-    fail "release archive is missing shells/zsh/pisolino.plugin.zsh"
+"$work_dir/pisolino/pisolino" init bash >/dev/null 2>&1 ||
+    fail "this release cannot provide 'pisolino init'; install a newer release for this architecture"
 
-mkdir -p "$bin_dir" "$(dirname "$bash_plugin")"
+mkdir -p "$bin_dir"
 install -m 755 "$work_dir/pisolino/pisolino" "$bin_dir/pisolino"
-install -m 644 "$work_dir/pisolino/shells/bash/pisolino.bash" "$bash_plugin"
-
-if [ -n "$plugin_dir" ]; then
-    if [ -L "$plugin_dir" ]; then
-        rm "$plugin_dir"
-    fi
-    mkdir -p "$plugin_dir/shells/zsh"
-    install -m 644 "$work_dir/pisolino/pisolino.plugin.zsh" "$plugin_dir/pisolino.plugin.zsh"
-    install -m 644 "$work_dir/pisolino/shells/zsh/pisolino.plugin.zsh" \
-        "$plugin_dir/shells/zsh/pisolino.plugin.zsh"
-fi
 
 echo "Installed $("$bin_dir/pisolino" --version 2>/dev/null || echo pisolino) to $bin_dir"
-echo "Installed the bash plugin to $bash_plugin"
 
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
@@ -128,9 +95,9 @@ esac
 
 echo
 echo "For bash, add this line to ~/.bashrc:"
-echo "  source \"$bash_plugin\""
-
-if [ -n "$plugin_dir" ]; then
-    echo
-    echo "For Zsh, add pisolino to plugins=(...) in ~/.zshrc, then run: exec zsh"
-fi
+echo "  eval \"\$(pisolino init bash)\""
+echo
+echo "For Zsh, add this line to ~/.zshrc:"
+echo "  eval \"\$(pisolino init zsh)\""
+echo
+echo "Then start a new shell."
