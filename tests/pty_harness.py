@@ -1832,7 +1832,7 @@ class LifecycleTests(unittest.TestCase):
                     session.close()
                     self.sessions.remove(session)
 
-    def test_codex_wake_keeps_yolo(self):
+    def test_codex_wake_drops_permission_options(self):
         log = Path(self.directory.name) / 'codex-launches.jsonl'
         self.env['FAKE_CODEX_LAUNCH_LOG'] = str(log)
         session = TerminalSession(
@@ -1853,11 +1853,10 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('PROMPT MUST NOT REPLAY', launches[0])
         self.assertIn('--remote', launches[0])
         wake = launches[1]
-        self.assertEqual(len(wake), 7)
-        self.assertEqual(
-            wake[:5], ['resume', 'fixture-session', '--yolo', '-C', str(ROOT)])
-        self.assertEqual(wake[5], '--remote')
-        self.assertTrue(wake[6].startswith('unix://'))
+        self.assertEqual(len(wake), 6)
+        self.assertEqual(wake[:4], ['resume', 'fixture-session', '-C', str(ROOT)])
+        self.assertEqual(wake[4], '--remote')
+        self.assertTrue(wake[5].startswith('unix://'))
 
     def test_codex_unmapped_option_runs_unsupervised(self):
         log = Path(self.directory.name) / 'codex-launches.jsonl'

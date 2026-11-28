@@ -311,7 +311,7 @@ fn exact_resume_wake_does_not_replay_picker_options() {
 }
 
 #[test]
-fn resume_args_keep_permission_aliases() {
+fn resume_args_drop_permission_aliases() {
     use pisolino::adapter::codex::Launch;
 
     for alias in ["--yolo", "--not-so-yolo"] {
@@ -323,7 +323,7 @@ fn resume_args_keep_permission_aliases() {
         }}}));
         assert_eq!(
             adapter.resume_args().unwrap(),
-            ["resume", "exact", alias, "-C", "/tmp"].map(std::ffi::OsString::from),
+            ["resume", "exact", "-C", "/tmp"].map(std::ffi::OsString::from),
             "{alias}"
         );
     }

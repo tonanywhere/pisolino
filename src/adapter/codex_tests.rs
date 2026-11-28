@@ -89,31 +89,34 @@ fn profile_overrides_refuse_anything_codex_must_layer() {
 
 #[test]
 fn explicit_permission_arguments_disable_default_profile_injection() {
-    for args in [
-        vec!["--sandbox=read-only"],
-        vec!["-s", "read-only"],
-        vec!["-sread-only"],
-        vec!["-s=read-only"],
-        vec!["--ask-for-approval=never"],
-        vec!["-a", "never"],
-        vec!["--approve-for-me"],
-        vec!["--not-so-yolo"],
-        vec!["--dangerously-bypass-approvals-and-sandbox"],
-        vec!["--yolo"],
-        vec!["-c", "sandbox_mode=\"read-only\""],
-        vec!["-c", "sandbox_workspace_write.network_access=false"],
-        vec!["-c", "approval_policy=\"never\""],
-        vec!["-c", "permissions.foo.bar=1"],
-        vec!["--profile", "custom"],
-        vec!["--profile=custom"],
-        vec!["-p", "custom"],
-        vec!["-p=custom"],
-        vec!["-pcustom"],
+    for (args, replayed) in [
+        (vec!["--sandbox=read-only"], vec![]),
+        (vec!["-s", "read-only"], vec![]),
+        (vec!["-sread-only"], vec![]),
+        (vec!["-s=read-only"], vec![]),
+        (vec!["--ask-for-approval=never"], vec![]),
+        (vec!["-a", "never"], vec![]),
+        (vec!["--approve-for-me"], vec![]),
+        (vec!["--not-so-yolo"], vec![]),
+        (vec!["--dangerously-bypass-approvals-and-sandbox"], vec![]),
+        (vec!["--yolo"], vec![]),
+        (vec!["-c", "sandbox_mode=\"read-only\""], vec![]),
+        (
+            vec!["-c", "sandbox_workspace_write.network_access=false"],
+            vec![],
+        ),
+        (vec!["-c", "approval_policy=\"never\""], vec![]),
+        (vec!["-c", "permissions.foo.bar=1"], vec![]),
+        (vec!["--profile", "custom"], vec!["--profile", "custom"]),
+        (vec!["--profile=custom"], vec!["--profile=custom"]),
+        (vec!["-p", "custom"], vec!["-p", "custom"]),
+        (vec!["-p=custom"], vec!["-p=custom"]),
+        (vec!["-pcustom"], vec!["-pcustom"]),
     ] {
         let launch = Launch::parse(&launch_args(&args)).unwrap();
         assert!(launch.explicit_permissions, "{args:?}");
         assert!(!launch.unsupervised, "{args:?}");
-        assert_eq!(launch.replayed_options, launch_args(&args), "{args:?}");
+        assert_eq!(launch.replayed_options, launch_args(&replayed), "{args:?}");
         if matches!(
             args[0],
             "-p" | "--profile" | "-p=custom" | "--profile=custom" | "-pcustom"
@@ -128,7 +131,6 @@ fn explicit_permission_arguments_disable_default_profile_injection() {
         vec!["-c", "sandbox_modes=x"],
         vec!["-c", "sandbox_mode"],
         vec!["-c", "model=\"a=sandbox_mode\""],
-        vec!["--add-dir", "--sandbox"],
     ] {
         let launch = Launch::parse(&launch_args(&args)).unwrap();
         assert!(!launch.explicit_permissions, "{args:?}");
@@ -155,6 +157,10 @@ fn unmapped_options_launch_unsupervised() {
         vec!["-z=value", "prompt"],
         vec!["--full-auto"],
         vec!["--full-auto", "prompt"],
+        vec!["--no-daemon"],
+        vec!["--add-dir", "/tmp"],
+        vec!["--add-dir", "--sandbox"],
+        vec!["--remote-auth-token-env", "TOKEN"],
         vec!["hello", "--unknown", "--help"],
     ] {
         let original = launch_args(&args);
@@ -173,14 +179,38 @@ fn permission_aliases_are_supervised() {
         let launch = Launch::parse(&launch_args(&[alias, "prompt"])).unwrap();
         assert!(!launch.unsupervised, "{alias}");
         assert!(launch.explicit_permissions, "{alias}");
-        assert!(
-            launch.replayed_options.contains(&OsString::from(alias)),
-            "{alias}"
-        );
+        assert!(launch.replayed_options.is_empty(), "{alias}");
     }
     let launch = Launch::parse(&launch_args(&["--remote", "--yolo"])).unwrap();
     assert!(launch.explicit_permissions);
-    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+    assert!(launch.replayed_options.is_empty());
+}
+
+#[test]
+fn resume_with_a_permission_option_runs_unsupervised() {
+    for args in [
+        vec!["resume", "session-id", "--yolo"],
+        vec!["--yolo", "resume", "session-id"],
+        vec!["fork", "session-id", "-s", "read-only"],
+        vec!["resume", "session-id", "-c", "sandbox_mode=read-only"],
+    ] {
+        let original = launch_args(&args);
+        assert!(Launch::parse(&original).unwrap().unsupervised, "{args:?}");
+        assert!(matches!(
+            agent(&original, true).unwrap(),
+            Agent::Unsupervised { args: unchanged, .. } if unchanged == original
+        ));
+    }
+    for args in [
+        vec!["resume", "session-id", "-p", "custom"],
+        vec!["resume", "session-id", "-c", "model=gpt-5"],
+        vec!["--yolo", "session-id"],
+    ] {
+        assert!(
+            !Launch::parse(&launch_args(&args)).unwrap().unsupervised,
+            "{args:?}"
+        );
+    }
 }
 
 #[test]
@@ -195,16 +225,12 @@ fn mapped_option_before_subcommand_is_classified() {
             .unwrap()
             .unsupervised
     );
-    let launch = Launch::parse(&launch_args(&["--yolo", "resume", "session-id"])).unwrap();
-    assert!(!launch.unsupervised);
-    assert!(launch.explicit_permissions);
-    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
-    let launch = Launch::parse(&launch_args(&["--yolo", "fork", "id"])).unwrap();
-    assert!(!launch.unsupervised);
-    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
     let launch = Launch::parse(&launch_args(&["-m", "exec", "hello"])).unwrap();
     assert!(!launch.unsupervised);
     assert_eq!(launch.replayed_options, launch_args(&["-m", "exec"]));
+    let launch = Launch::parse(&launch_args(&["--yolo", "hello", "exec"])).unwrap();
+    assert!(!launch.unsupervised);
+    assert!(launch.explicit_permissions);
 }
 
 #[test]
@@ -266,7 +292,7 @@ fn prompt_words_after_the_first_positional_are_not_subcommands() {
         (vec!["resume", "session-id", "exec"], vec![]),
         (vec!["fork", "session-id", "review"], vec![]),
         (vec!["-", "exec"], vec![]),
-        (vec!["--yolo", "hello", "exec"], vec!["--yolo"]),
+        (vec!["--yolo", "hello", "exec"], vec![]),
     ] {
         let launch = Launch::parse(&launch_args(&args)).unwrap();
         assert!(!launch.unsupervised, "{args:?}");
@@ -292,7 +318,8 @@ fn non_utf8_tokens_keep_the_launch_classified() {
     let args = vec![invalid.clone(), OsString::from("--yolo")];
     let launch = Launch::parse(&args).unwrap();
     assert!(!launch.unsupervised);
-    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+    assert!(launch.explicit_permissions);
+    assert!(launch.replayed_options.is_empty());
 
     let args = vec![OsString::from("-m"), invalid];
     let launch = Launch::parse(&args).unwrap();
@@ -334,11 +361,11 @@ fn compact_forms_parse_for_compact_options() {
 
     let launch = Launch::parse(&launch_args(&["-sread-only"])).unwrap();
     assert!(launch.explicit_permissions);
-    assert_eq!(launch.replayed_options, launch_args(&["-sread-only"]));
+    assert!(launch.replayed_options.is_empty());
 
     let launch = Launch::parse(&launch_args(&["-anever"])).unwrap();
     assert!(launch.explicit_permissions);
-    assert_eq!(launch.replayed_options, launch_args(&["-anever"]));
+    assert!(launch.replayed_options.is_empty());
 
     let launch = Launch::parse(&launch_args(&["-pcustom"])).unwrap();
     assert_eq!(launch.profile.as_deref(), Some("custom"));
@@ -358,6 +385,10 @@ fn compact_forms_parse_for_compact_options() {
             .unwrap()
             .explicit_permissions
     );
+    assert!(Launch::parse(&launch_args(&["-csandbox_mode=read-only"]))
+        .unwrap()
+        .replayed_options
+        .is_empty());
 
     let launch = Launch::parse(&launch_args(&["-C/tmp"])).unwrap();
     assert_eq!(launch.cwd, PathBuf::from("/tmp"));

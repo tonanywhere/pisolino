@@ -7,11 +7,9 @@ use pisolino::{
 #[test]
 fn mapped_options_keep_the_launch_supervised() {
     for args in [
-        vec!["--no-daemon"],
         vec!["--remote"],
         vec!["-c", "model=x"],
         vec!["-p", "custom"],
-        vec!["--add-dir", "/tmp"],
         vec!["--worktree"],
         vec!["--last"],
         vec!["-m"],
@@ -20,6 +18,15 @@ fn mapped_options_keep_the_launch_supervised() {
         let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
         assert!(!launch.unsupervised);
     }
+}
+
+#[test]
+fn transport_conflicts_run_plain_codex_unsupervised() {
+    let args = ["--add-dir", "/tmp"].map(std::ffi::OsString::from).to_vec();
+    assert!(matches!(
+        adapter::agent("codex", &args).unwrap(),
+        Agent::Unsupervised { args: unchanged, .. } if unchanged == args
+    ));
 }
 
 #[test]

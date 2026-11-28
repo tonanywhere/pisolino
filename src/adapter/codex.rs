@@ -36,12 +36,14 @@ pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
 enum Role {
     Replay,
     Permission,
+    Profile,
     Config,
     Cwd,
     Remote,
     Image,
     Picker,
     LaunchOnly,
+    Unsupported,
     Direct,
 }
 
@@ -81,7 +83,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         names: &["--remote-auth-token-env"],
         arity: Arity::Value,
-        role: Role::Replay,
+        role: Role::Unsupported,
         compact: false,
     },
     OptionSpec {
@@ -93,7 +95,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         names: &["--add-dir"],
         arity: Arity::Value,
-        role: Role::Replay,
+        role: Role::Unsupported,
         compact: false,
     },
     OptionSpec {
@@ -111,7 +113,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         names: &["-p", "--profile"],
         arity: Arity::Value,
-        role: Role::Permission,
+        role: Role::Profile,
         compact: true,
     },
     OptionSpec {
@@ -171,7 +173,7 @@ const OPTIONS: &[OptionSpec] = &[
     OptionSpec {
         names: &["--no-daemon"],
         arity: Arity::None,
-        role: Role::Replay,
+        role: Role::Unsupported,
         compact: false,
     },
     OptionSpec {
@@ -650,6 +652,8 @@ impl Launch {
         let mut cwd = std::env::current_dir()?;
         let mut has_cwd = false;
         let mut explicit_permissions = false;
+        let mut permission_choice = false;
+        let mut resuming = false;
         let mut seen_positional = false;
         let mut index = 0;
         while index < args.len() {
@@ -677,13 +681,14 @@ impl Launch {
                         if !entry.interactive {
                             return Self::unsupervised();
                         }
+                        resuming = true;
                     }
                 }
                 initial.push(arg.clone());
                 index += 1;
                 continue;
             };
-            if spec.role == Role::Direct {
+            if matches!(spec.role, Role::Direct | Role::Unsupported) {
                 return Self::unsupervised();
             }
             let mut consumed = 1;
@@ -714,36 +719,46 @@ impl Launch {
                 consumed = 1;
                 option_value = None;
             }
-            match spec.role {
-                Role::Permission => explicit_permissions = true,
-                Role::Config => {
-                    explicit_permissions |= option_value.is_some_and(permission_config_override);
+            let permission_here = match spec.role {
+                Role::Permission => true,
+                Role::Config => option_value.is_some_and(permission_config_override),
+                _ => false,
+            };
+            if permission_here || spec.role == Role::Profile {
+                explicit_permissions = true;
+                permission_choice |= permission_here;
+            }
+            if spec.role == Role::Cwd {
+                has_cwd = true;
+                let path = match (attached, consumed) {
+                    (Some(path), _) => Some(std::path::Path::new(path)),
+                    (None, 2) => Some(std::path::Path::new(&args[index + 1])),
+                    _ => None,
+                };
+                if let Some(path) = path.and_then(|path| std::fs::canonicalize(path).ok()) {
+                    cwd = path;
                 }
-                Role::Cwd => {
-                    has_cwd = true;
-                    let path = match (attached, consumed) {
-                        (Some(path), _) => Some(std::path::Path::new(path)),
-                        (None, 2) => Some(std::path::Path::new(&args[index + 1])),
-                        _ => None,
-                    };
-                    if let Some(path) = path.and_then(|path| std::fs::canonicalize(path).ok()) {
-                        cwd = path;
-                    }
-                }
-                _ => {}
             }
             if profile_option(spec) {
                 profile = option_value
                     .filter(|name| profile_file_name(name))
                     .map(str::to_owned);
             }
-            if matches!(spec.role, Role::Replay | Role::Permission | Role::Config) {
+            let replayed = match spec.role {
+                Role::Replay | Role::Profile => true,
+                Role::Config => !permission_here,
+                _ => false,
+            };
+            if replayed {
                 replayed_options.extend_from_slice(&args[index..index + consumed]);
             }
             if spec.role != Role::Remote {
                 initial.extend_from_slice(&args[index..index + consumed]);
             }
             index += consumed;
+        }
+        if resuming && permission_choice {
+            return Self::unsupervised();
         }
         if !has_cwd {
             let cwd_args = ["-C".into(), cwd.clone().into_os_string()];
