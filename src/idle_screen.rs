@@ -416,7 +416,7 @@ fn static_wake(signals: &Signals, terminal: &mut Terminal, label: &str) -> Resul
         signals,
         terminal,
         &format!(
-            "pisolino: {label} client closed. Press Enter or any letter to resume; Ctrl-C exits."
+            "pisolino: {label} client closed. Press Enter or any letter to wake; Ctrl-C exits."
         ),
     )
 }

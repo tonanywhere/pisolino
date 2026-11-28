@@ -3,6 +3,6 @@
 # fixture shapes: 0.166.0
 # grid: 120x40 TERM=xterm-256color
 
-pisolino: Codex client closed. Press Enter or any letter to resume; Ctrl-C exits.
+pisolino: Codex client closed. Press Enter or any letter to wake; Ctrl-C exits.
 cursor=(0, 2)
 modes=[]
