@@ -104,7 +104,7 @@ pub fn run(mut config: Config) -> Result<()> {
             Err(error) => {
                 if let Some(args) = last_resume_args {
                     eprintln!(
-                        "Resume manually: {}",
+                        "Resume this session with\n{}",
                         resume_command(driver.program(), &args)
                     );
                 }
@@ -137,7 +137,7 @@ pub fn run(mut config: Config) -> Result<()> {
             Err(error) => {
                 if let Some(args) = last_resume_args {
                     eprintln!(
-                        "Resume manually: {}",
+                        "Resume this session with\n{}",
                         resume_command(driver.program(), &args)
                     );
                 }

@@ -73,9 +73,9 @@ Files answer only "is there saved history?", never "is it idle?":
 
 The session is always saved by the client. pisolino keeps the resume
 command (session ID, directory, replayed options) in memory and prints it as
-`Resume this session with …` when it exits, or `Resume manually: …` after a
-failure. If the supervisor is killed while hibernated, nothing is printed;
-recover with the client's own picker, such as `codex resume` or
+a resume hint, `Resume this session with` followed by the command, when it
+exits or after a failure. If the supervisor is killed while hibernated, nothing
+is printed; recover with the client's own picker, such as `codex resume` or
 `claude --resume`.
 
 See [usage.md](usage.md#before-hibernation-can-happen) for the user-facing

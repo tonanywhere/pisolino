@@ -805,10 +805,15 @@ class LifecycleTests(unittest.TestCase):
         session = self.session()
         session.wait(b'Codex client closed')
         session.send(b'x')
-        session.wait(b'Resume manually:')
+        session.wait(b'Resume this session with')
         session.process.wait(timeout=8)
+        while session.read():
+            pass
         self.assertEqual(session.process.returncode, 1)
         self.assertIn(b'fixture-session', session.output)
+        self.assertLess(
+            session.output.find(b'Resume this session with'),
+            session.output.find(b'pisolino: Codex client failed'))
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
 
     def test_codex_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
@@ -2195,8 +2200,11 @@ class LifecycleTests(unittest.TestCase):
         while session.read():
             pass
         self.assertEqual(session.process.returncode, 1)
-        self.assertIn(b'Claude client failed: exit status: 130', session.output)
-        self.assertNotIn(b'Resume this session with', session.output)
+        output = bytes(session.output)
+        hint = output.find(b'Resume this session with')
+        failure = output.find(b'pisolino: Claude client failed: exit status: 130')
+        self.assertGreaterEqual(hint, 0)
+        self.assertGreater(failure, hint)
 
     def test_claude_unexplained_exit_130_is_a_client_failure(self):
         self.env['FAKE_CLAUDE_CRASH_130'] = '1'
@@ -2289,7 +2297,11 @@ class LifecycleTests(unittest.TestCase):
             pass
         self.assertEqual(session.process.returncode, 1)
         self.assertNotIn(b'Claude client closed', session.output)
-        self.assertIn(b'Resume manually:', session.output)
+        output = bytes(session.output)
+        hint = output.find(b'Resume this session with')
+        cancelled = output.find(b'pisolino: Claude did not exit normally')
+        self.assertGreaterEqual(hint, 0)
+        self.assertGreater(cancelled, hint)
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
         self.assertEqual(claude_socket_dirs(self.directory.name) - baseline, set())
