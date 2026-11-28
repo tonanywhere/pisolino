@@ -55,37 +55,28 @@ Codex's own `--`, for example `codex --help`, `codex -V`, `hello --help`,
 tokens after Codex's own `--` are not mistaken for help. `fork` without help
 stays supervised.
 
-Wake replays exactly the mapped options, in their original spelling:
-`-m/--model`, `--enable`, `--disable`, `--remote-auth-token-env`,
-`--local-provider`, `--add-dir`, `-s/--sandbox`, `-a/--ask-for-approval`,
-`-p/--profile`, `-c/--config`, `--approve-for-me`, `--not-so-yolo`,
-`--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--oss`,
-`--strict-config`, `--search`, `--no-alt-screen`, `--no-daemon`, and
+Wake replays exactly the replayed options, in their original spelling:
+`-m/--model`, `--enable`, `--disable`, `--local-provider`, `-p/--profile`,
+`-c/--config` unless its key is a permission setting, `--oss`,
+`--strict-config`, `--search`, `--no-alt-screen`, and
 `--dangerously-bypass-hook-trust`. Prompts, `--` and everything after it,
 images, `--remote`, the picker options (`--last`, `--all`,
-`resume --include-non-interactive`), and `--worktree` are never replayed;
-the working directory is passed as `-C <session cwd>`. Options Codex rejects
-beside pisolino's own `--remote` are listed in
-[limitations.md](limitations.md#codex); they are replayed but can never reach a
-wake.
+`resume --include-non-interactive`), and `--worktree` are never replayed; the
+working directory is passed as `-C <session cwd>`.
 
-Codex 0.170.0 refuses a permission override on a resume over `--remote`, the
-transport pisolino uses: `-s/--sandbox`, `-a/--ask-for-approval`,
-`--approve-for-me`, `--yolo`, `--not-so-yolo`,
-`--dangerously-bypass-approvals-and-sandbox`, `-c sandbox_mode=…`, and
-`-c approval_policy=…` fail with `Permission overrides are not supported when
-resuming a remote task`. A supervised launch that resumes a session fails at
-once; a hibernated session's wake reports `Codex client failed` and prints the
-resume command, which omits `--remote` and works. `-p/--profile` and a
-`-c model=…` override resume normally.
-
-A launch that names one of these is an explicit permission choice, so
-pisolino never injects the configured `default_permissions` profile:
-`-s/--sandbox`, `-a/--ask-for-approval`, `-p/--profile`, `--approve-for-me`,
-`--not-so-yolo`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, and
-`-c/--config` when its key names a permission setting (`sandbox_mode`,
-`sandbox_workspace_write`, `default_permissions`, `permissions`,
-`approval_policy`, or `approvals_reviewer`).
+Codex 0.170.0 restores a session's saved permission state on resume, and
+refuses a permission override on a resume over `--remote`, the transport
+pisolino uses. Permission options are therefore explicit choices — pisolino
+never injects the configured `default_permissions` profile — that are not
+replayed: `-s/--sandbox`, `-a/--ask-for-approval`, `--approve-for-me`,
+`--yolo`, `--not-so-yolo`,
+`--dangerously-bypass-approvals-and-sandbox`, and a `-c` key of
+`sandbox_mode`, `sandbox_workspace_write`, `default_permissions`,
+`permissions`, `approval_policy`, or `approvals_reviewer`. A supervised launch
+that resumes a session with one runs plain Codex, unsupervised, as typed.
+`-p/--profile` and a non-permission `-c` resume normally. `--no-daemon`,
+`--add-dir`, and `--remote-auth-token-env` cannot run beside pisolino's
+`--remote` either, so they also run plain Codex, unsupervised.
 
 A mapped option with a missing value, a custom profile, `-c`, and
 `--worktree` stay supervised; Codex still validates those arguments.

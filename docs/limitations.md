@@ -35,19 +35,18 @@
   server bound to the pane that started it, so other panes' sessions are
   reported to that pane. A `-p` profile launch gets its own server and
   restores.
-- **Some options conflict with pisolino's `--remote`.** Codex 0.170.0 rejects
-  `--no-daemon` ("cannot be used with --remote"), `--add-dir` ("not supported
-  with --remote"), and `--remote-auth-token-env` (it requires a `wss://` or
-  loopback `ws://` remote), so the launch fails with "Codex client failed".
-  Run the agent without pisolino when you need one of them.
+- **Some options run Codex unsupervised.** `--no-daemon`, `--add-dir`, and
+  `--remote-auth-token-env` cannot work beside pisolino's `--remote`; Codex
+  0.170.0 rejects them, so those launches run plain Codex, as typed, with no
+  hibernation.
 - **A non-TTY stdin stops the launch.** Codex can't run piped stdin
   unsupervised, so pisolino exits with "run in an interactive terminal". Use
   `codex exec` or another non-interactive command for piped work.
-- **A permission option fails a supervised resume.** Codex 0.170.0 rejects a
-  permission override on a resume over `--remote`, so
-  `codex resume <id> --yolo` fails at launch and a hibernated session with one
-  fails its wake with `Codex client failed`; the printed resume command omits
-  `--remote` and works. The option list is in
+- **A permission option runs Codex unsupervised on resume.** Codex 0.170.0
+  rejects a permission override on a resume over `--remote` and keeps the
+  session's saved permissions instead. A supervised launch that resumes with
+  one runs plain Codex, unsupervised; wakes replay no permission option and
+  come back with the saved state. The option list is in
   [compatibility.md](compatibility.md#codex-command-handling).
 
 ## Claude
