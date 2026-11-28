@@ -504,7 +504,7 @@ class FixtureTests(unittest.TestCase):
             case.tearDown()
 
 
-class ClaudeRelayTests(unittest.TestCase):
+class ClaudeReporterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         require_fresh_binary()
@@ -513,7 +513,7 @@ class ClaudeRelayTests(unittest.TestCase):
         return {key: value for key, value in os.environ.items()
                 if key not in ('PISOLINO_CLAUDE_SOCKET', 'PISOLINO_CLAUDE_AUTH')}
 
-    def relay(self, env, stdin=b''):
+    def report(self, env, stdin=b''):
         return subprocess.run([str(BINARY), '__claude-hook'], input=stdin,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, timeout=8)
@@ -525,7 +525,7 @@ class ClaudeRelayTests(unittest.TestCase):
 
     def test_missing_environment_is_silent(self):
         payload = json.dumps({'session_id': 's', 'hook_event_name': 'Stop'}).encode()
-        self.assert_inert(self.relay(self.base_env(), payload))
+        self.assert_inert(self.report(self.base_env(), payload))
 
     def test_oversized_payload_reaches_the_socket(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -543,7 +543,7 @@ class ClaudeRelayTests(unittest.TestCase):
                 'prompt': 'x' * (2 << 20),
             }).encode()
             try:
-                self.assert_inert(self.relay(env, payload))
+                self.assert_inert(self.report(env, payload))
                 reduced = receiver.recv(65536)
             finally:
                 receiver.close()
@@ -556,14 +556,14 @@ class ClaudeRelayTests(unittest.TestCase):
                 'PISOLINO_CLAUDE_SOCKET': str(Path(directory) / 'missing.sock'),
                 'PISOLINO_CLAUDE_AUTH': 'secret',
             }
-            self.assert_inert(self.relay(env, b''))
-            self.assert_inert(self.relay(env, b'\x00not json\xff'))
-            self.assert_inert(self.relay(env, json.dumps({
+            self.assert_inert(self.report(env, b''))
+            self.assert_inert(self.report(env, b'\x00not json\xff'))
+            self.assert_inert(self.report(env, json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop'}).encode()))
             oversized = json.dumps({
                 'session_id': 's', 'hook_event_name': 'Stop',
                 'prompt': 'x' * (2 << 20)}).encode()
-            self.assert_inert(self.relay(env, oversized))
+            self.assert_inert(self.report(env, oversized))
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
@@ -800,7 +800,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q')
         session.finish()
 
-    def test_failed_resume_reports_manual_command_without_restart(self):
+    def test_failed_resume_reports_resume_command_without_restart(self):
         self.env['FAKE_FAIL_RESUME'] = '1'
         session = self.session()
         session.wait(b'Codex client closed')
