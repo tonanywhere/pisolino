@@ -29,14 +29,6 @@ function _pisolino_run() {
   command "$binary" -- "$agent" "$@"
 }
 
-function _pisolino_disabled_agents() {
-  local IFS=$' \t\n' value="${PISOLINO_DISABLED_AGENTS-}" name
-  setopt local_options no_glob
-  for name in ${=value}; do
-    print -r -- "$name"
-  done
-}
-
 function _pisolino_disabled() {
   local IFS=$' \t\n'
   local -a disabled
