@@ -32,95 +32,360 @@ pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
     })
 }
 
-const NON_INTERACTIVE: &[&str] = &[
-    "exec",
-    "e",
-    "review",
-    "login",
-    "logout",
-    "app-server",
-    "agents",
-    "queue",
-    "delete",
-    "archive",
-    "completion",
-    "features",
-    "update",
-    "mcp",
-    "plugin",
-    "doctor",
-    "cloud",
-    "sandbox",
-    "debug",
-    "apply",
-    "a",
-    "help",
-    "unarchive",
-    "migrate-rollouts",
-    "remote-control",
-    "exec-server",
-    "--version",
-    "-V",
-    "--help",
-    "-h",
-];
-const REPLAYED_VALUE_OPTIONS: &[&str] = &[
-    "-m",
-    "--model",
-    "-s",
-    "--sandbox",
-    "-a",
-    "--ask-for-approval",
-    "-p",
-    "--profile",
-    "-c",
-    "--config",
-    "--enable",
-    "--disable",
-    "--remote-auth-token-env",
-    "--local-provider",
-    "--add-dir",
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Replay,
+    Permission,
+    Config,
+    Cwd,
+    Remote,
+    Image,
+    Picker,
+    LaunchOnly,
+    Direct,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arity {
+    None,
+    Value,
+    Values,
+}
+
+struct OptionSpec {
+    names: &'static [&'static str],
+    arity: Arity,
+    role: Role,
+    compact: bool,
+}
+
+const OPTIONS: &[OptionSpec] = &[
+    OptionSpec {
+        names: &["-m", "--model"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["--enable"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--disable"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--remote-auth-token-env"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--local-provider"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--add-dir"],
+        arity: Arity::Value,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["-s", "--sandbox"],
+        arity: Arity::Value,
+        role: Role::Permission,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["-a", "--ask-for-approval"],
+        arity: Arity::Value,
+        role: Role::Permission,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["-p", "--profile"],
+        arity: Arity::Value,
+        role: Role::Permission,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["-c", "--config"],
+        arity: Arity::Value,
+        role: Role::Config,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["--approve-for-me"],
+        arity: Arity::None,
+        role: Role::Permission,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--dangerously-bypass-approvals-and-sandbox"],
+        arity: Arity::None,
+        role: Role::Permission,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--yolo"],
+        arity: Arity::None,
+        role: Role::Permission,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--not-so-yolo"],
+        arity: Arity::None,
+        role: Role::Permission,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--oss"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--strict-config"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--search"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--no-alt-screen"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--no-daemon"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--dangerously-bypass-hook-trust"],
+        arity: Arity::None,
+        role: Role::Replay,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["-C", "--cd"],
+        arity: Arity::Value,
+        role: Role::Cwd,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["--remote"],
+        arity: Arity::Value,
+        role: Role::Remote,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["-i", "--image"],
+        arity: Arity::Values,
+        role: Role::Image,
+        compact: true,
+    },
+    OptionSpec {
+        names: &["--last"],
+        arity: Arity::None,
+        role: Role::Picker,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--all"],
+        arity: Arity::None,
+        role: Role::Picker,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--include-non-interactive"],
+        arity: Arity::None,
+        role: Role::Picker,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["--worktree"],
+        arity: Arity::None,
+        role: Role::LaunchOnly,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["-h", "--help", "-help"],
+        arity: Arity::None,
+        role: Role::Direct,
+        compact: false,
+    },
+    OptionSpec {
+        names: &["-V", "--version", "-version"],
+        arity: Arity::None,
+        role: Role::Direct,
+        compact: false,
+    },
 ];
 
-const REPLAYED_BOOLEAN_OPTIONS: &[&str] = &[
-    "--no-alt-screen",
-    "--approve-for-me",
-    "--oss",
-    "--strict-config",
-    "--search",
-    "--worktree",
-    "--no-daemon",
-    "--dangerously-bypass-approvals-and-sandbox",
-    "--dangerously-bypass-hook-trust",
+struct Subcommand {
+    names: &'static [&'static str],
+    interactive: bool,
+}
+
+const SUBCOMMANDS: &[Subcommand] = &[
+    Subcommand {
+        names: &["resume"],
+        interactive: true,
+    },
+    Subcommand {
+        names: &["fork"],
+        interactive: true,
+    },
+    Subcommand {
+        names: &["agents"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["exec", "e"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["review"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["login"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["logout"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["mcp"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["plugin"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["app-server"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["remote-control"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["completion"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["update"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["doctor"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["sandbox"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["debug"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["apply", "a"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["queue"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["archive"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["delete"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["migrate-rollouts"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["migrate-nfs-db"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["unarchive"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["cloud"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["exec-server"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["features"],
+        interactive: false,
+    },
+    Subcommand {
+        names: &["help"],
+        interactive: false,
+    },
 ];
 
-fn picker_boolean_option(command: &str, value: &str) -> bool {
-    match command {
-        "resume" => matches!(value, "--last" | "--all" | "--include-non-interactive"),
-        "fork" => matches!(value, "--last" | "--all"),
-        _ => false,
+fn option_spec(name: &str) -> Option<&'static OptionSpec> {
+    OPTIONS.iter().find(|spec| spec.names.contains(&name))
+}
+
+fn match_option(token: &str) -> Option<(&'static OptionSpec, Option<&str>)> {
+    if let Some(spec) = option_spec(token) {
+        return Some((spec, None));
     }
+    if let Some((name, value)) = token.split_once('=') {
+        if let Some(spec) = option_spec(name).filter(|spec| spec.arity != Arity::None) {
+            return Some((spec, Some(value)));
+        }
+    }
+    if token.len() > 2 && token.starts_with('-') && !token.starts_with("--") {
+        for spec in OPTIONS.iter().filter(|spec| spec.compact) {
+            for name in spec.names {
+                if name.len() == 2 && token.starts_with(name) {
+                    let value = &token[name.len()..];
+                    return Some((spec, Some(value.strip_prefix('=').unwrap_or(value))));
+                }
+            }
+        }
+    }
+    None
 }
 
-fn attached_cwd(value: &str) -> Option<&str> {
-    value
-        .strip_prefix("-C=")
-        .or_else(|| value.strip_prefix("--cd="))
-        .or_else(|| value.strip_prefix("-C").filter(|path| !path.is_empty()))
+fn profile_option(spec: &OptionSpec) -> bool {
+    spec.names.contains(&"-p")
 }
 
-/// `Some(name)` for an attached profile flag, `None` for any other token.
-/// The inner `None` means the flag carries a name this driver cannot use.
-fn attached_profile(value: &str) -> Option<Option<&str>> {
-    let name = value
-        .strip_prefix("--profile=")
-        .or_else(|| value.strip_prefix("-p="))
-        .or_else(|| {
-            value
-                .strip_prefix("-p")
-                .filter(|name| !name.is_empty() && !name.starts_with('-'))
-        })?;
-    Some(profile_file_name(name).then_some(name))
+fn subcommand(value: &str) -> Option<&'static Subcommand> {
+    SUBCOMMANDS
+        .iter()
+        .find(|entry| entry.names.contains(&value))
 }
 
 /// A profile name is one file under CODEX_HOME: no separators, traversal, or
@@ -131,128 +396,6 @@ fn profile_file_name(name: &str) -> bool {
         && name != ".."
         && !name.contains(['/', '\\'])
         && !name.starts_with('-')
-}
-
-fn inline_option_value(value: &str, option: &str) -> bool {
-    value
-        .strip_prefix(option)
-        .is_some_and(|suffix| suffix.starts_with('='))
-}
-fn image_option(value: &str) -> bool {
-    value == "-i"
-        || value == "--image"
-        || value.starts_with("-i=")
-        || value.starts_with("--image=")
-        || (value.starts_with("-i") && value.len() > 2)
-}
-
-fn skip_image_values(args: &[OsString], index: usize) -> usize {
-    let mut next = index + 1;
-    while args
-        .get(next)
-        .and_then(|arg| arg.to_str())
-        .is_some_and(|value| !value.starts_with('-'))
-    {
-        next += 1;
-    }
-    next
-}
-
-fn compact_option_value(value: &str) -> bool {
-    ["-m", "-s", "-a", "-p", "-c"].iter().any(|option| {
-        value
-            .strip_prefix(option)
-            .is_some_and(|rest| !rest.is_empty())
-    })
-}
-
-fn non_interactive_command(args: &[OsString]) -> bool {
-    let mut index = 0;
-    while index < args.len() {
-        let Some(value) = args[index].to_str() else {
-            return false;
-        };
-        if value == "--" {
-            return false;
-        }
-        if NON_INTERACTIVE.contains(&value) {
-            return true;
-        }
-        if image_option(value) {
-            index = skip_image_values(args, index);
-            continue;
-        }
-        if matches!(value, "-C" | "--cd" | "--remote") || REPLAYED_VALUE_OPTIONS.contains(&value) {
-            index += 2;
-            continue;
-        }
-        if attached_cwd(value).is_some()
-            || compact_option_value(value)
-            || REPLAYED_VALUE_OPTIONS
-                .iter()
-                .any(|option| inline_option_value(value, option))
-            || value.starts_with("--remote=")
-        {
-            index += 1;
-            continue;
-        }
-        if REPLAYED_BOOLEAN_OPTIONS.contains(&value) {
-            index += 1;
-            continue;
-        }
-        return false;
-    }
-    false
-}
-
-fn help_request(args: &[OsString]) -> bool {
-    let mut index = 0;
-    let mut command = None;
-    while index < args.len() {
-        let Some(value) = args[index].to_str() else {
-            return false;
-        };
-        if value == "--" {
-            return false;
-        }
-        if matches!(
-            value,
-            "--help" | "-help" | "-h" | "--version" | "-version" | "-V"
-        ) {
-            return true;
-        }
-        if image_option(value) {
-            index = skip_image_values(args, index);
-            continue;
-        }
-        if matches!(value, "-C" | "--cd" | "--remote") || REPLAYED_VALUE_OPTIONS.contains(&value) {
-            index += 2;
-            continue;
-        }
-        if attached_cwd(value).is_some()
-            || compact_option_value(value)
-            || REPLAYED_VALUE_OPTIONS
-                .iter()
-                .any(|option| inline_option_value(value, option))
-            || value.starts_with("--remote=")
-            || REPLAYED_BOOLEAN_OPTIONS.contains(&value)
-        {
-            index += 1;
-            continue;
-        }
-        if command.is_some_and(|name| picker_boolean_option(name, value)) {
-            index += 1;
-            continue;
-        }
-        if value.starts_with('-') {
-            return false;
-        }
-        if command.is_none() {
-            command = Some(value);
-        }
-        index += 1;
-    }
-    false
 }
 
 fn permission_config_override(value: &str) -> bool {
@@ -279,8 +422,8 @@ pub struct Launch {
     /// `-p/--profile`: Codex's own config layer, served by the app server.
     pub profile: Option<String>,
     pub cwd: PathBuf,
-    pub raw: Vec<OsString>,
     pub unsupervised: bool,
+    explicit_permissions: bool,
 }
 
 pub struct Driver {
@@ -464,7 +607,7 @@ impl AgentDriver for Driver {
         let configuration = check_configuration(&self.upstream, &launch.cwd)?;
         self.permissions = configuration.default_permissions;
         self.workspace_count = configuration.workspace_root_count;
-        if self.launch.explicit_permissions() {
+        if self.launch.explicit_permissions {
             self.permissions = None;
         }
         let endpoint = Endpoint::new()?;
@@ -500,196 +643,107 @@ impl Drop for Driver {
 }
 
 impl Launch {
-    fn explicit_permissions(&self) -> bool {
-        let mut index = 0;
-        while index < self.raw.len() {
-            let Some(value) = self.raw[index].to_str() else {
-                index += 1;
-                continue;
-            };
-            if value == "--" {
-                break;
-            }
-            if matches!(
-                value,
-                "-s" | "--sandbox"
-                    | "-a"
-                    | "--ask-for-approval"
-                    | "--approve-for-me"
-                    | "--dangerously-bypass-approvals-and-sandbox"
-                    | "-p"
-                    | "--profile"
-            ) || (value.starts_with("-s") && value.len() > 2)
-                || (value.starts_with("-a") && value.len() > 2)
-                || (value.starts_with("-p") && value.len() > 2)
-                || value.starts_with("--ask-for-approval=")
-                || value.starts_with("--sandbox=")
-                || value.starts_with("--profile=")
-            {
-                return true;
-            }
-            if matches!(value, "-c" | "--config") {
-                if self
-                    .raw
-                    .get(index + 1)
-                    .and_then(|arg| arg.to_str())
-                    .is_some_and(permission_config_override)
-                {
-                    return true;
-                }
-                index += 2;
-                continue;
-            }
-            if value
-                .strip_prefix("-c")
-                .is_some_and(permission_config_override)
-            {
-                return true;
-            }
-            if (value.starts_with("-c=") || value.starts_with("--config="))
-                && value
-                    .split_once('=')
-                    .is_some_and(|(_, setting)| permission_config_override(setting))
-            {
-                return true;
-            }
-            index += 1;
-        }
-        false
-    }
-
     pub fn parse(args: &[OsString]) -> Result<Self> {
-        if non_interactive_command(args) || help_request(args) {
-            return Ok(Self {
-                initial: Vec::new(),
-                replayed_options: Vec::new(),
-                profile: None,
-                cwd: std::env::current_dir()?,
-                raw: args.to_vec(),
-                unsupervised: true,
-            });
-        }
+        let mut initial = Vec::with_capacity(args.len() + 2);
         let mut replayed_options = Vec::new();
         let mut profile = None;
         let mut cwd = std::env::current_dir()?;
+        let mut has_cwd = false;
+        let mut explicit_permissions = false;
+        let mut seen_positional = false;
         let mut index = 0;
         while index < args.len() {
             let arg = &args[index];
             let Some(value) = arg.to_str() else {
+                if arg.as_encoded_bytes().first() == Some(&b'-') {
+                    return Self::unsupervised();
+                }
+                seen_positional = true;
+                initial.push(arg.clone());
                 index += 1;
                 continue;
             };
             if value == "--" {
+                initial.extend_from_slice(&args[index..]);
                 break;
             }
-            if value == "resume" {
-                index += 1;
-                if args
-                    .get(index)
-                    .is_some_and(|target| !target.to_string_lossy().starts_with('-'))
-                {
-                    index += 1;
+            let Some((spec, attached)) = match_option(value) else {
+                if value.starts_with('-') && value != "-" {
+                    return Self::unsupervised();
                 }
+                if !seen_positional {
+                    seen_positional = true;
+                    if let Some(entry) = subcommand(value) {
+                        if !entry.interactive {
+                            return Self::unsupervised();
+                        }
+                    }
+                }
+                initial.push(arg.clone());
+                index += 1;
                 continue;
+            };
+            if spec.role == Role::Direct {
+                return Self::unsupervised();
             }
-            if matches!(value, "-C" | "--cd") {
-                if let Some(path) = args.get(index + 1) {
-                    if let Ok(path) = std::fs::canonicalize(path) {
+            let mut consumed = 1;
+            let mut option_value = attached;
+            match spec.arity {
+                Arity::Values => {
+                    while args
+                        .get(index + consumed)
+                        .and_then(|arg| arg.to_str())
+                        .is_some_and(|value| !value.starts_with('-'))
+                    {
+                        consumed += 1;
+                    }
+                }
+                Arity::Value
+                    if attached.is_none()
+                        && args.get(index + 1).is_some_and(|next| next != "--") =>
+                {
+                    consumed = 2;
+                    option_value = args[index + 1].to_str();
+                }
+                _ => {}
+            }
+            if spec.role == Role::Remote
+                && consumed == 2
+                && args[index + 1].as_encoded_bytes().first() == Some(&b'-')
+            {
+                consumed = 1;
+                option_value = None;
+            }
+            match spec.role {
+                Role::Permission => explicit_permissions = true,
+                Role::Config => {
+                    explicit_permissions |= option_value.is_some_and(permission_config_override);
+                }
+                Role::Cwd => {
+                    has_cwd = true;
+                    let path = match (attached, consumed) {
+                        (Some(path), _) => Some(std::path::Path::new(path)),
+                        (None, 2) => Some(std::path::Path::new(&args[index + 1])),
+                        _ => None,
+                    };
+                    if let Some(path) = path.and_then(|path| std::fs::canonicalize(path).ok()) {
                         cwd = path;
                     }
-                    index += 2;
-                } else {
-                    index += 1;
                 }
-                continue;
+                _ => {}
             }
-            if let Some(path) = attached_cwd(value) {
-                if let Ok(path) = std::fs::canonicalize(path) {
-                    cwd = path;
-                }
-                index += 1;
-                continue;
+            if profile_option(spec) {
+                profile = option_value
+                    .filter(|name| profile_file_name(name))
+                    .map(str::to_owned);
             }
-            if image_option(value) {
-                index = skip_image_values(args, index);
-                continue;
+            if matches!(spec.role, Role::Replay | Role::Permission | Role::Config) {
+                replayed_options.extend_from_slice(&args[index..index + consumed]);
             }
-            if value == "--remote" || value.starts_with("--remote=") {
-                let consumes_value = value == "--remote"
-                    && args
-                        .get(index + 1)
-                        .is_some_and(|next| !next.to_string_lossy().starts_with('-'));
-                index += if consumes_value { 2 } else { 1 };
-                continue;
+            if spec.role != Role::Remote {
+                initial.extend_from_slice(&args[index..index + consumed]);
             }
-            if compact_option_value(value) {
-                if let Some(name) = attached_profile(value) {
-                    profile = name.map(str::to_owned);
-                }
-                replayed_options.push(arg.clone());
-                index += 1;
-                continue;
-            }
-            if REPLAYED_VALUE_OPTIONS.contains(&value) {
-                replayed_options.push(arg.clone());
-                if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
-                    if matches!(value, "-p" | "--profile") {
-                        profile = next
-                            .to_str()
-                            .filter(|name| profile_file_name(name))
-                            .map(str::to_owned);
-                    }
-                    replayed_options.push(next.clone());
-                    index += 2;
-                } else {
-                    if matches!(value, "-p" | "--profile") {
-                        profile = None;
-                    }
-                    index += 1;
-                }
-                continue;
-            }
-            if REPLAYED_BOOLEAN_OPTIONS.contains(&value) {
-                replayed_options.push(arg.clone());
-                index += 1;
-                continue;
-            }
-            if value.starts_with('-') && value.contains('=') {
-                if let Some(name) = attached_profile(value) {
-                    profile = name.map(str::to_owned);
-                }
-                replayed_options.push(arg.clone());
-            }
-            index += 1;
-        }
-        let mut initial = Vec::with_capacity(args.len() + 2);
-        let mut has_cwd = false;
-        let mut options = true;
-        let mut source = args.iter();
-        while let Some(arg) = source.next() {
-            if options && arg == "--" {
-                options = false;
-                initial.push(arg.clone());
-            } else if options && (arg == "-C" || arg == "--cd") {
-                has_cwd = true;
-                initial.push(arg.clone());
-                if let Some(value) = source.next() {
-                    initial.push(value.clone());
-                }
-            } else if options && arg == "--remote" {
-                if let Some(value) = source.next() {
-                    if value.to_string_lossy().starts_with('-') {
-                        initial.push(value.clone());
-                    }
-                }
-            } else if options && arg.to_str().and_then(attached_cwd).is_some() {
-                has_cwd = true;
-                initial.push(arg.clone());
-            } else if options && arg.to_string_lossy().starts_with("--remote=") {
-                continue;
-            } else {
-                initial.push(arg.clone());
-            }
+            index += consumed;
         }
         if !has_cwd {
             let cwd_args = ["-C".into(), cwd.clone().into_os_string()];
@@ -704,8 +758,19 @@ impl Launch {
             replayed_options,
             profile,
             cwd,
-            raw: args.to_vec(),
             unsupervised: false,
+            explicit_permissions,
+        })
+    }
+
+    fn unsupervised() -> Result<Self> {
+        Ok(Self {
+            initial: Vec::new(),
+            replayed_options: Vec::new(),
+            profile: None,
+            cwd: std::env::current_dir()?,
+            unsupervised: true,
+            explicit_permissions: false,
         })
     }
 }

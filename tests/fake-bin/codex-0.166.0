@@ -40,6 +40,11 @@ args = sys.argv[1:]
 if record := os.environ.get('FAKE_RECORD_ARGS'):
     Path(record).write_text(json.dumps(args))
     sys.exit(0)
+if launch_log := os.environ.get('FAKE_CODEX_LAUNCH_LOG'):
+    with open(launch_log, 'a') as log:
+        log.write(json.dumps(args) + '\n')
+if exit_code := os.environ.get('FAKE_CODEX_EXIT'):
+    sys.exit(int(exit_code))
 if args and args[0] == 'resume' and os.environ.get('FAKE_FAIL_RESUME'):
     sys.exit(2)
 

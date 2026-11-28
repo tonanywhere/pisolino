@@ -72,10 +72,15 @@ Files answer only "is there saved history?", never "is it idle?":
 ## Recovering a session
 
 The session is always saved by the client. pisolino keeps the resume
-command (session ID, directory, replayed options) in memory and prints it as
-a resume hint, `Resume this session with` followed by the command, when it
-exits or after a failure. If the supervisor is killed while hibernated, nothing
-is printed; recover with the client's own picker, such as `codex resume` or
+command (session ID, directory, **replayed options**) in memory and prints it
+as a resume hint, `Resume this session with` followed by the command, when it
+exits or after a failure. Replayed options are the launch options the wake
+passes again so the session comes back with the same settings; each adapter
+decides which ones it can replay, and prompts, images, and picker options are
+never among them. See
+[compatibility.md](compatibility.md#codex-command-handling) for the Codex
+options. If the supervisor is killed while hibernated, nothing is printed;
+recover with the client's own picker, such as `codex resume` or
 `claude --resume`.
 
 See [usage.md](usage.md#before-hibernation-can-happen) for the user-facing

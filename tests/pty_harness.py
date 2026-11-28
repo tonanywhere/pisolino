@@ -584,7 +584,7 @@ class LifecycleTests(unittest.TestCase):
         settings = {'PISOLINO_DEBUG', 'PISOLINO_MINUTES', 'PISOLINO_SHELLSAVER',
                     'PISOLINO_SHELLSAVER_ROOT'}
         for key in [key for key in self.env
-                    if (key.startswith(('FAKE_CLAUDE_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
+                    if (key.startswith(('FAKE_CLAUDE_', 'FAKE_CODEX_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
                         and key != 'FAKE_CLAUDE_DIR')
                     or key in settings]:
             self.env.pop(key)
@@ -1831,6 +1831,62 @@ class LifecycleTests(unittest.TestCase):
                 finally:
                     session.close()
                     self.sessions.remove(session)
+
+    def test_codex_wake_keeps_yolo(self):
+        log = Path(self.directory.name) / 'codex-launches.jsonl'
+        self.env['FAKE_CODEX_LAUNCH_LOG'] = str(log)
+        session = TerminalSession(
+            self.env,
+            minutes='.01',
+            agent_args=('--yolo', 'PROMPT MUST NOT REPLAY'),
+        )
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        session.send(b'Q')
+        session.finish()
+        launches = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(len(launches), 2)
+        self.assertIn('--yolo', launches[0])
+        self.assertIn('PROMPT MUST NOT REPLAY', launches[0])
+        self.assertIn('--remote', launches[0])
+        wake = launches[1]
+        self.assertEqual(len(wake), 7)
+        self.assertEqual(
+            wake[:5], ['resume', 'fixture-session', '--yolo', '-C', str(ROOT)])
+        self.assertEqual(wake[5], '--remote')
+        self.assertTrue(wake[6].startswith('unix://'))
+
+    def test_codex_unmapped_option_runs_unsupervised(self):
+        log = Path(self.directory.name) / 'codex-launches.jsonl'
+        env = {**self.env, 'FAKE_CODEX_LAUNCH_LOG': str(log),
+               'FAKE_CODEX_EXIT': '7'}
+        result = subprocess.run(
+            [str(BINARY), '--minutes', '0', '--', 'codex', '--frobnicate', 'value'],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            timeout=8,
+        )
+        self.assertEqual(result.returncode, 7)
+        launches = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(launches, [['--frobnicate', 'value']])
+
+    def test_codex_yolo_skips_default_permission_injection(self):
+        self.daemon.config = {'default_permissions': 'custom'}
+        session = TerminalSession(self.env, minutes='.01', agent_args=('--yolo',))
+        self.sessions.append(session)
+        session.wait(b'READY fixture-session')
+        self.assertEqual(self.daemon.selected_permissions[0], (None, None))
+        session.wait(b'Codex client closed')
+        session.send(b'x')
+        session.wait(b'READY fixture-session')
+        self.assertEqual(self.daemon.selected_permissions[1], (None, None))
+        session.send(b'Q')
+        session.finish()
 
     def test_help_boundary_and_interactive_subcommands_are_unsupervised_without_a_tty(self):
         for index, args in enumerate([

@@ -91,19 +91,287 @@ fn profile_overrides_refuse_anything_codex_must_layer() {
 fn explicit_permission_arguments_disable_default_profile_injection() {
     for args in [
         vec!["--sandbox=read-only"],
+        vec!["-s", "read-only"],
         vec!["-sread-only"],
+        vec!["-s=read-only"],
         vec!["--ask-for-approval=never"],
+        vec!["-a", "never"],
+        vec!["--approve-for-me"],
+        vec!["--not-so-yolo"],
+        vec!["--dangerously-bypass-approvals-and-sandbox"],
+        vec!["--yolo"],
         vec!["-c", "sandbox_mode=\"read-only\""],
         vec!["-c", "sandbox_workspace_write.network_access=false"],
         vec!["-c", "approval_policy=\"never\""],
+        vec!["-c", "permissions.foo.bar=1"],
         vec!["--profile", "custom"],
         vec!["--profile=custom"],
         vec!["-p", "custom"],
         vec!["-p=custom"],
         vec!["-pcustom"],
     ] {
-        let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
-        assert!(launch.explicit_permissions());
+        let launch = Launch::parse(&launch_args(&args)).unwrap();
+        assert!(launch.explicit_permissions, "{args:?}");
+        assert!(!launch.unsupervised, "{args:?}");
+        assert_eq!(launch.replayed_options, launch_args(&args), "{args:?}");
+        if matches!(
+            args[0],
+            "-p" | "--profile" | "-p=custom" | "--profile=custom" | "-pcustom"
+        ) {
+            assert_eq!(launch.profile.as_deref(), Some("custom"), "{args:?}");
+        }
+    }
+    for args in [
+        vec!["-c", "model=\"gpt-5\""],
+        vec!["--config=model=gpt-5"],
+        vec!["-cmodel=gpt-5"],
+        vec!["-c", "sandbox_modes=x"],
+        vec!["-c", "sandbox_mode"],
+        vec!["-c", "model=\"a=sandbox_mode\""],
+        vec!["--add-dir", "--sandbox"],
+    ] {
+        let launch = Launch::parse(&launch_args(&args)).unwrap();
+        assert!(!launch.explicit_permissions, "{args:?}");
+        assert_eq!(launch.replayed_options, launch_args(&args), "{args:?}");
+    }
+}
+
+fn launch_args(args: &[&str]) -> Vec<OsString> {
+    args.iter().copied().map(OsString::from).collect()
+}
+
+#[test]
+fn unmapped_options_launch_unsupervised() {
+    for args in [
+        vec!["--x"],
+        vec!["--x", "value"],
+        vec!["--x=value"],
+        vec!["-z"],
+        vec!["-z=value"],
+        vec!["--x", "prompt"],
+        vec!["--x", "value", "prompt"],
+        vec!["--x=value", "prompt"],
+        vec!["-z", "prompt"],
+        vec!["-z=value", "prompt"],
+        vec!["--full-auto"],
+        vec!["--full-auto", "prompt"],
+        vec!["hello", "--unknown", "--help"],
+    ] {
+        let original = launch_args(&args);
+        let launch = Launch::parse(&original).unwrap();
+        assert!(launch.unsupervised, "{args:?}");
+        assert!(matches!(
+            agent(&original, true).unwrap(),
+            Agent::Unsupervised { args: unchanged, .. } if unchanged == original
+        ));
+    }
+}
+
+#[test]
+fn permission_aliases_are_supervised() {
+    for alias in ["--yolo", "--not-so-yolo"] {
+        let launch = Launch::parse(&launch_args(&[alias, "prompt"])).unwrap();
+        assert!(!launch.unsupervised, "{alias}");
+        assert!(launch.explicit_permissions, "{alias}");
+        assert!(
+            launch.replayed_options.contains(&OsString::from(alias)),
+            "{alias}"
+        );
+    }
+    let launch = Launch::parse(&launch_args(&["--remote", "--yolo"])).unwrap();
+    assert!(launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+}
+
+#[test]
+fn mapped_option_before_subcommand_is_classified() {
+    assert!(
+        Launch::parse(&launch_args(&["--yolo", "exec", "task"]))
+            .unwrap()
+            .unsupervised
+    );
+    assert!(
+        Launch::parse(&launch_args(&["--yolo", "--help"]))
+            .unwrap()
+            .unsupervised
+    );
+    let launch = Launch::parse(&launch_args(&["--yolo", "resume", "session-id"])).unwrap();
+    assert!(!launch.unsupervised);
+    assert!(launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+    let launch = Launch::parse(&launch_args(&["--yolo", "fork", "id"])).unwrap();
+    assert!(!launch.unsupervised);
+    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+    let launch = Launch::parse(&launch_args(&["-m", "exec", "hello"])).unwrap();
+    assert!(!launch.unsupervised);
+    assert_eq!(launch.replayed_options, launch_args(&["-m", "exec"]));
+}
+
+#[test]
+fn non_interactive_subcommands_launch_unsupervised() {
+    let interactive: Vec<&str> = SUBCOMMANDS
+        .iter()
+        .filter(|entry| entry.interactive)
+        .flat_map(|entry| entry.names)
+        .copied()
+        .collect();
+    assert_eq!(interactive, ["resume", "fork"]);
+    for name in ["resume", "fork"] {
+        assert!(
+            !Launch::parse(&launch_args(&[name])).unwrap().unsupervised,
+            "{name}"
+        );
+    }
+    for name in [
+        "agents",
+        "exec",
+        "e",
+        "review",
+        "login",
+        "logout",
+        "mcp",
+        "plugin",
+        "app-server",
+        "remote-control",
+        "completion",
+        "update",
+        "doctor",
+        "sandbox",
+        "debug",
+        "apply",
+        "a",
+        "queue",
+        "archive",
+        "delete",
+        "migrate-rollouts",
+        "migrate-nfs-db",
+        "unarchive",
+        "cloud",
+        "exec-server",
+        "features",
+        "help",
+    ] {
+        assert!(
+            Launch::parse(&launch_args(&[name])).unwrap().unsupervised,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn prompt_words_after_the_first_positional_are_not_subcommands() {
+    for (args, replayed) in [
+        (vec!["fix", "the", "help", "text"], vec![]),
+        (vec!["hello", "exec"], vec![]),
+        (vec!["resume", "session-id", "exec"], vec![]),
+        (vec!["fork", "session-id", "review"], vec![]),
+        (vec!["-", "exec"], vec![]),
+        (vec!["--yolo", "hello", "exec"], vec!["--yolo"]),
+    ] {
+        let launch = Launch::parse(&launch_args(&args)).unwrap();
+        assert!(!launch.unsupervised, "{args:?}");
+        assert_eq!(launch.replayed_options, launch_args(&replayed), "{args:?}");
+        let mut expected = launch_args(&args);
+        expected.push(OsString::from("-C"));
+        expected.push(launch.cwd.clone().into_os_string());
+        assert_eq!(launch.initial, expected, "{args:?}");
+    }
+}
+
+#[test]
+fn non_utf8_tokens_keep_the_launch_classified() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let invalid = OsString::from_vec(vec![0xff]);
+    let args = vec![invalid.clone(), OsString::from("exec")];
+    let launch = Launch::parse(&args).unwrap();
+    assert!(!launch.unsupervised);
+    assert!(launch.replayed_options.is_empty());
+    assert_eq!(&launch.initial[..2], &args[..]);
+
+    let args = vec![invalid.clone(), OsString::from("--yolo")];
+    let launch = Launch::parse(&args).unwrap();
+    assert!(!launch.unsupervised);
+    assert_eq!(launch.replayed_options, launch_args(&["--yolo"]));
+
+    let args = vec![OsString::from("-m"), invalid];
+    let launch = Launch::parse(&args).unwrap();
+    assert!(!launch.unsupervised);
+    assert_eq!(launch.replayed_options, args);
+
+    let args = vec![
+        OsString::from_vec(vec![b'-', 0xff]),
+        OsString::from("prompt"),
+    ];
+    assert!(Launch::parse(&args).unwrap().unsupervised);
+}
+
+#[test]
+fn non_utf8_cwd_value_sets_the_launch_directory() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let base = tempfile::TempDir::new().unwrap();
+    let mut bytes = base.path().as_os_str().as_encoded_bytes().to_vec();
+    bytes.extend_from_slice(b"/d\xff");
+    let directory = OsString::from_vec(bytes);
+    std::fs::create_dir_all(std::path::Path::new(&directory)).unwrap();
+
+    let args = vec![OsString::from("-C"), directory.clone()];
+    let launch = Launch::parse(&args).unwrap();
+    assert_eq!(
+        launch.cwd,
+        std::fs::canonicalize(std::path::Path::new(&directory)).unwrap()
+    );
+    assert_eq!(launch.initial, args);
+}
+
+#[test]
+fn compact_forms_parse_for_compact_options() {
+    let launch = Launch::parse(&launch_args(&["-mmodel"])).unwrap();
+    assert_eq!(launch.replayed_options, launch_args(&["-mmodel"]));
+    let launch = Launch::parse(&launch_args(&["-m=model"])).unwrap();
+    assert_eq!(launch.replayed_options, launch_args(&["-m=model"]));
+
+    let launch = Launch::parse(&launch_args(&["-sread-only"])).unwrap();
+    assert!(launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["-sread-only"]));
+
+    let launch = Launch::parse(&launch_args(&["-anever"])).unwrap();
+    assert!(launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["-anever"]));
+
+    let launch = Launch::parse(&launch_args(&["-pcustom"])).unwrap();
+    assert_eq!(launch.profile.as_deref(), Some("custom"));
+    assert!(launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["-pcustom"]));
+
+    let launch = Launch::parse(&launch_args(&["-cmodel=gpt-5"])).unwrap();
+    assert!(!launch.explicit_permissions);
+    assert_eq!(launch.replayed_options, launch_args(&["-cmodel=gpt-5"]));
+    assert!(
+        Launch::parse(&launch_args(&["-csandbox_mode=read-only"]))
+            .unwrap()
+            .explicit_permissions
+    );
+    assert!(
+        Launch::parse(&launch_args(&["-c=sandbox_mode=read-only"]))
+            .unwrap()
+            .explicit_permissions
+    );
+
+    let launch = Launch::parse(&launch_args(&["-C/tmp"])).unwrap();
+    assert_eq!(launch.cwd, PathBuf::from("/tmp"));
+    assert_eq!(launch.initial, launch_args(&["-C/tmp"]));
+
+    let launch = Launch::parse(&launch_args(&["-i/tmp/one.png"])).unwrap();
+    assert!(launch.replayed_options.is_empty());
+    assert!(launch.initial.contains(&OsString::from("-i/tmp/one.png")));
+
+    for args in [vec!["-zvalue"], vec!["-z=value"], vec!["-hvalue"]] {
+        assert!(
+            Launch::parse(&launch_args(&args)).unwrap().unsupervised,
+            "{args:?}"
+        );
     }
 }
 

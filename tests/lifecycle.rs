@@ -311,6 +311,25 @@ fn exact_resume_wake_does_not_replay_picker_options() {
 }
 
 #[test]
+fn resume_args_keep_permission_aliases() {
+    use pisolino::adapter::codex::Launch;
+
+    for alias in ["--yolo", "--not-so-yolo"] {
+        let launch = Launch::parse(&[alias, "initial prompt"].map(Into::into)).unwrap();
+        let mut adapter = Codex::new(launch.replayed_options);
+        adapter.observe_client(&json!({"id": 7, "method": "thread/resume"}));
+        adapter.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp", "thread": {
+            "id": "exact", "status": {"type": "idle"}, "turns": [1]
+        }}}));
+        assert_eq!(
+            adapter.resume_args().unwrap(),
+            ["resume", "exact", alias, "-C", "/tmp"].map(std::ffi::OsString::from),
+            "{alias}"
+        );
+    }
+}
+
+#[test]
 fn connection_scoped_selections_do_not_collide() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(0, &json!({"id": 1, "method": "thread/start", "params": {}}));

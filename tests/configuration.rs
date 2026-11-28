@@ -5,7 +5,7 @@ use pisolino::{
 };
 
 #[test]
-fn unsupported_interactive_options_are_forwarded_to_codex() {
+fn mapped_options_keep_the_launch_supervised() {
     for args in [
         vec!["--no-daemon"],
         vec!["--remote"],
@@ -61,7 +61,10 @@ fn noninteractive_aliases_are_exact_unsupervised_launches_after_options() {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
         let launch = Launch::parse(&args).unwrap();
         assert!(launch.unsupervised);
-        assert_eq!(launch.raw, args);
+        assert!(matches!(
+            adapter::agent("codex", &args).unwrap(),
+            Agent::Unsupervised { args: unchanged, .. } if unchanged == args
+        ));
     }
 }
 
@@ -94,8 +97,6 @@ fn help_flags_after_positionals_skip_option_values_and_boundaries() {
     }
     for args in [
         vec!["hello", "--profile", "--help"],
-        vec!["hello", "--image", "/tmp/one.png", "exec"],
-        vec!["hello", "--unknown", "--help"],
         vec!["hello", "--", "--help"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
@@ -144,15 +145,18 @@ fn noninteractive_commands_remain_exact_unsupervised_launches() {
         .to_vec();
     let launch = Launch::parse(&args).unwrap();
     assert!(launch.unsupervised);
-    assert_eq!(launch.raw, args);
+    assert!(matches!(
+        adapter::agent("codex", &args).unwrap(),
+        Agent::Unsupervised { args: unchanged, .. } if unchanged == args
+    ));
 }
 
 #[test]
-fn boolean_options_do_not_replay_the_initial_prompt() {
+fn launch_only_options_stay_out_of_replay() {
     let args = ["--worktree", "initial prompt"].map(Into::into).to_vec();
     let launch = Launch::parse(&args).unwrap();
-    let expected: Vec<std::ffi::OsString> = ["--worktree"].map(Into::into).to_vec();
-    assert_eq!(launch.replayed_options, expected);
+    assert!(launch.replayed_options.is_empty());
+    assert_eq!(&launch.initial[..2], args);
 }
 
 #[test]

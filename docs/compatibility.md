@@ -19,32 +19,80 @@
 
 ## Codex command handling
 
-Interactive launches are supervised, including `-C`, attached `-C/path`, `-m`,
-`-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and `-i/--image`
-attachments. Each image option consumes its variadic image values.
+An option is classified by one table in the Codex adapter. It covers the
+interactive options Codex's help prints, the picker options of `resume`/`fork`,
+the single-dash `-help`/`-version` forms, and the hidden `--yolo` and
+`--not-so-yolo` aliases. A supervised launch keeps `-C`, attached `-C/path`,
+`-m`, `-s`, `-a`, `--no-alt-screen`, `--approve-for-me`, and `-i/--image`
+attachments; each image option consumes its variadic image values. The compact
+short forms Codex accepts (`-mVALUE`, `-sVALUE`, `-aVALUE`, `-pVALUE`,
+`-cVALUE`, `-CVALUE`, `-iVALUE`) are mapped too. A user-supplied `--remote` is
+dropped and replaced by pisolino's own endpoint, and `--full-auto`, which
+0.170.0 rejects and no help lists, is unmapped.
 
-Commands in `NON_INTERACTIVE`, including `exec`/`e` and `apply`/`a`, run
-unsupervised. `codex login` and `codex --version` (and the OMP, pi, and
-opencode equivalents) run the real agent unsupervised and without a PTY,
-preserving stdin, stdout, stderr, arguments, and exit status.
+An option the table does not map — any `--x`, `--x v`, `--x=v`, `-z`, or
+`-z=v` — makes the launch unsupervised: Codex runs exactly as typed, with no
+`--remote`, no permission injection, and no idle timer. This also covers an
+option a newer Codex release adds before the table lists it. Only the first
+non-option token is matched against the subcommand table, so prompt words that
+name a command are not mistaken for one; a subcommand a newer Codex release
+adds is read as a prompt and the launch stays supervised, and nothing detects
+it automatically.
 
-Help and version flags pass through to the agent when they follow positional
-prompts or targets, for example `hello --help`,
+The non-interactive subcommands (`exec`/`e`, `review`, `login`, `logout`,
+`mcp`, `plugin`, `app-server`, `remote-control`, `completion`, `update`,
+`doctor`, `sandbox`, `debug`, `apply`/`a`, `queue`, `archive`, `delete`,
+`migrate-rollouts`, `migrate-nfs-db`, `unarchive`, `cloud`, `exec-server`,
+`features`, `help`, `agents`) and `--version` run unsupervised.
+`codex login` and `codex --version` (and the OMP, pi, and opencode
+equivalents) run the real agent unsupervised and without a PTY, preserving
+stdin, stdout, stderr, arguments, and exit status.
+
+Help and version flags run Codex unsupervised wherever they appear before
+Codex's own `--`, for example `codex --help`, `codex -V`, `hello --help`,
 `resume SESSION PROMPT --help`, `fork -h`, and the single-dash
-`-help`/`-version` forms. Picker-only booleans that the
-installed `resume`/`fork` help documents (`--all`, `--last`,
-`resume --include-non-interactive`) are recognized for help forwarding but are
-not replayed when wake already has an exact session ID. Known option values,
-variadic image values, unknown or malformed options, and tokens after Codex's
-own `--` are not mistaken for help. `fork` without help stays supervised.
+`-help`/`-version` forms. Mapped option values, variadic image values, and
+tokens after Codex's own `--` are not mistaken for help. `fork` without help
+stays supervised.
+
+Wake replays exactly the mapped options, in their original spelling:
+`-m/--model`, `--enable`, `--disable`, `--remote-auth-token-env`,
+`--local-provider`, `--add-dir`, `-s/--sandbox`, `-a/--ask-for-approval`,
+`-p/--profile`, `-c/--config`, `--approve-for-me`, `--not-so-yolo`,
+`--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `--oss`,
+`--strict-config`, `--search`, `--no-alt-screen`, `--no-daemon`, and
+`--dangerously-bypass-hook-trust`. Prompts, `--` and everything after it,
+images, `--remote`, the picker options (`--last`, `--all`,
+`resume --include-non-interactive`), and `--worktree` are never replayed;
+the working directory is passed as `-C <session cwd>`. Options Codex rejects
+beside pisolino's own `--remote` are listed in
+[limitations.md](limitations.md#codex); they are replayed but can never reach a
+wake.
+
+Codex 0.170.0 refuses a permission override on a resume over `--remote`, the
+transport pisolino uses: `-s/--sandbox`, `-a/--ask-for-approval`,
+`--approve-for-me`, `--yolo`, `--not-so-yolo`,
+`--dangerously-bypass-approvals-and-sandbox`, `-c sandbox_mode=…`, and
+`-c approval_policy=…` fail with `Permission overrides are not supported when
+resuming a remote task`. A supervised launch that resumes a session fails at
+once; a hibernated session's wake reports `Codex client failed` and prints the
+resume command, which omits `--remote` and works. `-p/--profile` and a
+`-c model=…` override resume normally.
+
+A launch that names one of these is an explicit permission choice, so
+pisolino never injects the configured `default_permissions` profile:
+`-s/--sandbox`, `-a/--ask-for-approval`, `-p/--profile`, `--approve-for-me`,
+`--not-so-yolo`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`, and
+`-c/--config` when its key names a permission setting (`sandbox_mode`,
+`sandbox_workspace_write`, `default_permissions`, `permissions`,
+`approval_policy`, or `approvals_reviewer`).
+
+A mapped option with a missing value, a custom profile, `-c`, and
+`--worktree` stay supervised; Codex still validates those arguments.
 
 Pisolino's own help is recognized only before the `--` agent delimiter. Codex
 arguments after that delimiter, including a literal prompt after Codex's own
 `--`, remain Codex input.
-
-Every other invocation is supervised rather than rejected for unknown options,
-missing values, custom profiles, `-c`, or worktrees. Codex still validates those
-arguments.
 
 Bare `resume` stays supervised through Codex's startup picker until a saved
 session is selected. For that picker, the proxy accepts the new TUI connection
@@ -95,11 +143,11 @@ configuration features.
 
 The driver reads the effective configuration and forwards its selected named
 permission profile when you requested no explicit permission or sandbox
-setting. Inline `-s/--sandbox`, `-p/--profile`, and permission-related
-`-c/--config` overrides remain under Codex's control; Pisolino never replaces
-them with a cwd default. Named permission profiles are preserved through their
-profile IDs, so the server applies their filesystem and network settings. No
-configuration file is edited.
+setting. Explicit permission options remain under Codex's control; Pisolino
+never replaces them with a cwd default. The list of options that count is in
+[Codex command handling](#codex-command-handling). Named permission profiles
+are preserved through their profile IDs, so the server applies their
+filesystem and network settings. No configuration file is edited.
 
 A launch that selects a config profile (`-p/--profile`) is served by an owned
 server instead of the shared server. `--profile` layers
