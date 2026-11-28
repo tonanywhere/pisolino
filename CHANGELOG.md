@@ -5,6 +5,12 @@ All notable changes to pisolino are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.1] - 2026-11-28
+
+### Added
+
+- **agents**: Run codex with piped stdin unsupervised
+
 ## [0.16.0] - 2026-11-28
 
 ### Added
@@ -144,7 +150,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **omp**: Keep exit-drain reply for the client until it exits
 - **test**: Check zsh unset option in prepare-shell test
 
-[0.16.0]: https://github.com/tonanywhere/pisolino/compare/v0.15.3...v0.16.0
+[0.16.1]: https://github.com/tonanywhere/pisolino/compare/v0.16.0...v0.16.1
+[0.16.0]: https://github.com/tonanywhere/pisolino/compare/v0.15.4...v0.16.0
 [0.15.4]: https://github.com/tonanywhere/pisolino/compare/v0.15.3...v0.15.4
 [0.15.3]: https://github.com/tonanywhere/pisolino/compare/v0.15.0...v0.15.3
 [0.15.0]: https://github.com/tonanywhere/pisolino/compare/v0.14.0...v0.15.0
