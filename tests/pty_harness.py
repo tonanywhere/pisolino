@@ -370,7 +370,7 @@ class SnapshotHelperTests(unittest.TestCase):
             agent = 'codex'
             shapes = {'codex': '0.162.1'}
             output = bytearray(b'READY fixture-session\r\n')
-        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_idle_screen')
         with self.golden_dir() as directory:
             (directory / 'scenario.txt').write_text(
                 '# scenario: scenario\n'
@@ -392,7 +392,7 @@ class SnapshotHelperTests(unittest.TestCase):
             agent = 'codex'
             shapes = {'codex': '0.162.1'}
             output = bytearray(b'READY fixture-session\r\n')
-        return LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen'), Session()
+        return LifecycleTests('test_missing_shellsaver_falls_back_to_idle_screen'), Session()
 
     def test_assert_screen_fails_on_stale_fixture_shapes(self):
         case, session = self.assert_screen_case()
@@ -490,7 +490,7 @@ class FixtureTests(unittest.TestCase):
                                shapes={'codex': '9.9.9'})
 
     def test_lifecycle_path_stages_fixture_copies(self):
-        case = LifecycleTests('test_missing_shellsaver_falls_back_to_static_screen')
+        case = LifecycleTests('test_missing_shellsaver_falls_back_to_idle_screen')
         case.setUp()
         try:
             bin_dir = Path(case.env['PATH'].split(':')[0])
@@ -654,7 +654,7 @@ class LifecycleTests(unittest.TestCase):
         ))
         self.assertFalse(diff, diff)
 
-    def test_two_cycles_release_client_and_preserve_exact_resume_id(self):
+    def test_two_cycles_release_client_and_preserve_exact_session_id(self):
         session = self.session()
         for _ in range(2):
             session.wait(b'Codex client closed')
@@ -748,7 +748,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_zero_timer_and_large_output_then_explicit_exit(self):
+    def test_zero_idle_timer_and_large_output_then_explicit_exit(self):
         session = self.session(minutes='0')
         session.send(b'L')
         session.wait(b'END-LARGE')
@@ -790,7 +790,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Codex client closed', session.output)
         self.assertIn(b'did not exit normally', session.output)
 
-    def test_resize_reaches_the_agent_pty(self):
+    def test_resize_reaches_the_client_pty(self):
         session = self.session(minutes='0')
         fcntl.ioctl(session.slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 90, 0, 0))
         session.process.send_signal(signal.SIGWINCH)
@@ -826,7 +826,7 @@ class LifecycleTests(unittest.TestCase):
         )
         self.assert_screen(session, self._testMethodName)
 
-    def test_codex_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+    def test_codex_hibernated_ctrl_c_replaces_idle_screen_with_resume_hint(self):
         self.daemon.cwd = "/tmp/codex cwd/it's"
         session = TerminalSession(self.env, minutes='.01')
         self.sessions.append(session)
@@ -837,7 +837,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
 
-    def test_codex_empty_session_does_not_print_resume_hint(self):
+    def test_codex_without_saved_history_does_not_print_resume_hint(self):
         self.daemon.saved = False
         session = self.session(minutes='0')
         session.send(b'Q')
@@ -899,7 +899,7 @@ class LifecycleTests(unittest.TestCase):
             ['--model=@smol', 'PROMPT MUST NOT REPLAY'],
         )
 
-    def test_omp_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+    def test_omp_hibernated_ctrl_c_replaces_idle_screen_with_resume_hint(self):
         self.env['FAKE_OMP_CWD'] = "/tmp/omp cwd/it's"
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
@@ -910,7 +910,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
 
-    def test_omp_empty_session_does_not_print_resume_hint(self):
+    def test_omp_without_saved_history_does_not_print_resume_hint(self):
         self.env['FAKE_OMP_SAVED_HISTORY'] = '0'
         session = TerminalSession(self.env, minutes='0', agent='omp')
         self.sessions.append(session)
@@ -956,7 +956,7 @@ class LifecycleTests(unittest.TestCase):
         )
         self.assert_screen(session, self._testMethodName)
 
-    def test_opencode_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+    def test_opencode_hibernated_ctrl_c_replaces_idle_screen_with_resume_hint(self):
         self.env['FAKE_OPENCODE_CWD'] = "/tmp/opencode cwd/it's"
         session = TerminalSession(self.env, minutes='.01', agent='opencode')
         self.sessions.append(session)
@@ -967,7 +967,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
 
-    def test_opencode_empty_session_does_not_print_resume_hint(self):
+    def test_opencode_without_saved_history_does_not_print_resume_hint(self):
         self.env['FAKE_OPENCODE_SAVED_HISTORY'] = '0'
         session = TerminalSession(self.env, minutes='0', agent='opencode')
         self.sessions.append(session)
@@ -1202,7 +1202,7 @@ class LifecycleTests(unittest.TestCase):
             ['--model=@smol', 'PROMPT MUST NOT REPLAY'],
         )
 
-    def test_pi_hibernated_ctrl_c_replaces_wake_hint_with_resume_hint(self):
+    def test_pi_hibernated_ctrl_c_replaces_idle_screen_with_resume_hint(self):
         session = TerminalSession(self.env, minutes='.01', agent='pi')
         self.sessions.append(session)
         session.wait(b'PI_READY fake-pi-session')
@@ -1212,7 +1212,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
         self.assert_screen(session, self._testMethodName)
 
-    def test_pi_empty_session_does_not_print_resume_hint(self):
+    def test_pi_without_saved_history_does_not_print_resume_hint(self):
         self.env['FAKE_PI_SAVED_HISTORY'] = '0'
         session = TerminalSession(self.env, minutes='0', agent='pi')
         self.sessions.append(session)
@@ -1273,7 +1273,7 @@ class LifecycleTests(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline)
             session.read(.05)
 
-    def test_static_screen_ignores_focus_reports(self):
+    def test_idle_screen_ignores_focus_reports(self):
         session = self.hibernated()
         self.assert_stays_asleep(session, b'\x1b[I\x1b[O')
         self.assert_wakes(session, b'\r')
@@ -1281,7 +1281,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_mouse_reports(self):
+    def test_idle_screen_ignores_mouse_reports(self):
         session = self.hibernated()
         self.assert_stays_asleep(session, b'\x1b[<0;10;5M\x1b[<0;10;5m')
         self.assert_stays_asleep(session, b'\x1b[M !!')
@@ -1290,7 +1290,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_cursor_report(self):
+    def test_idle_screen_ignores_cursor_report(self):
         session = self.hibernated()
         self.assert_stays_asleep(session, b'\x1b[12;40R')
         self.assert_wakes(session, b'\r')
@@ -1298,7 +1298,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_arrow_keys(self):
+    def test_idle_screen_ignores_arrow_keys(self):
         session = self.hibernated()
         self.assert_stays_asleep(session, b'\x1b[A\x1bOB')
         self.assert_wakes(session, b'\r')
@@ -1306,7 +1306,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_function_keys(self):
+    def test_idle_screen_ignores_function_keys(self):
         session = self.hibernated()
         self.assert_stays_asleep(session, b'\x1bOP\x1b[15~')
         self.assert_wakes(session, b'\r')
@@ -1314,7 +1314,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_split_sequence(self):
+    def test_idle_screen_ignores_split_sequence(self):
         session = self.hibernated()
         session.send(b'\x1b[12;')
         time.sleep(.01)
@@ -1325,7 +1325,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_oversized_report(self):
+    def test_idle_screen_ignores_oversized_report(self):
         session = self.hibernated()
         session.send(b'\x1b]11;')
         for _ in range(8):
@@ -1337,7 +1337,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ctrl_c_exits_after_oversized_report(self):
+    def test_idle_screen_ctrl_c_exits_after_oversized_report(self):
         session = self.hibernated()
         session.send(b'\x1b]11;')
         for _ in range(6):
@@ -1347,7 +1347,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ignores_split_sequence_across_resize(self):
+    def test_idle_screen_ignores_split_sequence_across_resize(self):
         session = self.hibernated()
         session.send(b'\x1b[12;')
         time.sleep(.01)
@@ -1361,35 +1361,35 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_wakes_on_enter(self):
+    def test_idle_screen_wakes_on_enter(self):
         session = self.hibernated()
         self.assert_wakes(session, b'\r')
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_wakes_on_letter(self):
+    def test_idle_screen_wakes_on_letter(self):
         session = self.hibernated()
         self.assert_wakes(session, b'x')
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_wakes_on_lone_escape(self):
+    def test_idle_screen_wakes_on_lone_escape(self):
         session = self.hibernated()
         self.assert_wakes(session, b'\x1b')
         session.wait(b'Codex client closed')
         session.send(b'\x03')
         session.finish()
 
-    def test_static_screen_ctrl_c_exits_after_report(self):
+    def test_idle_screen_ctrl_c_exits_after_report(self):
         session = self.hibernated()
         session.send(b'\x1b[I')
         self.assert_still_asleep(session)
         session.send(b'\x03')
         session.finish()
 
-    def test_missing_shellsaver_falls_back_to_static_screen(self):
+    def test_missing_shellsaver_falls_back_to_idle_screen(self):
         session = self.session(extra=('--shellsaver', 'aquarium', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
         self.assert_screen(session, self._testMethodName)
@@ -1626,7 +1626,7 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assertEqual(bytes(session.output).count(reason), 1)
 
-    def test_omp_shellsaver_wake_clears_stale_main_screen(self):
+    def test_omp_shellsaver_wake_clears_stale_client_screen(self):
         session = TerminalSession(
             self.env,
             minutes='.01',
@@ -1672,7 +1672,7 @@ class LifecycleTests(unittest.TestCase):
         time.sleep(.5)
         self.assertLess(cpu_ticks(session.process) - before, 10)
 
-    def test_bare_resume_picker_selects_saved_thread_before_shellsaver_wake(self):
+    def test_bare_resume_picker_selects_saved_session_before_shellsaver_wake(self):
         self.env['FAKE_MOUSE_CLEAN_EXIT'] = '1'
         session = TerminalSession(
             self.env,
@@ -1827,7 +1827,7 @@ class LifecycleTests(unittest.TestCase):
                     session.close()
                     self.sessions.remove(session)
 
-    def test_help_boundary_and_interactive_subcommands_bypass_without_a_tty(self):
+    def test_help_boundary_and_interactive_subcommands_are_unsupervised_without_a_tty(self):
         for index, args in enumerate([
             ('resume', '--help'),
             ('resume', '--all', '--help'),
@@ -1875,7 +1875,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn(b'Usage: pisolino', result.stdout)
         self.assertFalse(record.exists())
 
-    def test_supervisor_flag_errors_print_usage_without_launching_the_agent(self):
+    def test_supervisor_flag_errors_print_usage_without_launching_the_client(self):
         record = Path(self.directory.name) / 'argv-flags'
         env = {**self.env, 'FAKE_RECORD_ARGS': str(record)}
         for flag in ['-v', '-V', '-version', '--version']:
@@ -1980,7 +1980,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(hooks['Notification'][0]['matcher'], 'idle_prompt')
         self.claude_exit(session)
 
-    def test_claude_fresh_session_without_a_turn_never_hibernates(self):
+    def test_claude_without_saved_history_never_hibernates(self):
         session = self.claude_session()
         self.claude_quiet(session)
         self.claude_exit(session)
@@ -2077,7 +2077,7 @@ class LifecycleTests(unittest.TestCase):
             session.output)
         self.assert_screen(session, self._testMethodName)
 
-    def test_claude_exit_without_a_completed_turn_prints_no_resume_hint(self):
+    def test_claude_exit_without_saved_history_prints_no_resume_hint(self):
         session = self.claude_session(minutes='0')
         session.send(b'\x03')
         time.sleep(.1)

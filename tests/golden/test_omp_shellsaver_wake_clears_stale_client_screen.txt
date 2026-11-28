@@ -1,4 +1,4 @@
-# scenario: test_omp_shellsaver_wake_clears_stale_main_screen
+# scenario: test_omp_shellsaver_wake_clears_stale_client_screen
 # agent: omp
 # fixture shapes: 18.14.0
 # grid: 120x40 TERM=xterm-256color
