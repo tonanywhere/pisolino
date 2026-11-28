@@ -42,7 +42,7 @@ bump-patch:
 bump-minor:
     @just bump minor
 
-# Bump Cargo.toml and Cargo.lock on the candidate branch and commit them.
+# Bump Cargo.toml and Cargo.lock, regenerate CHANGELOG.md, and commit them on the candidate branch.
 bump level:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -71,9 +71,12 @@ bump level:
         patch) next="$major.$minor.$((patch + 1))" ;;
     esac
 
+    command -v git-cliff >/dev/null || { echo "git-cliff is required: cargo install git-cliff" >&2; exit 1; }
+
     sed -i "0,/^version = \"$current\"/s//version = \"$next\"/" Cargo.toml
     cargo update --workspace --offline --quiet
-    git add Cargo.toml Cargo.lock
+    git cliff --tag "v$next" -o CHANGELOG.md
+    git add Cargo.toml Cargo.lock CHANGELOG.md
     git commit -m "chore(release): bump version to $next"
 
 # Tag the version on main and push the tag; the release workflow publishes it.

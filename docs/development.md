@@ -142,10 +142,10 @@ checks ordering, not whether a bump's size matches the change, and never edits
 versions. After one branch lands, a rerun catches a parallel task that picked
 the same next version.
 
-To bump, run `just bump-patch` or `just bump-minor` on the clean candidate
-branch. It updates `Cargo.toml` and `Cargo.lock` together and commits
-`chore(release): bump version to X`. It refuses to run on `main`; there is no
-major recipe.
+Maintainer only: `just bump-patch` or `just bump-minor` on the clean candidate
+branch updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` (via `git cliff`,
+rules in `cliff.toml`) and commits them. After the merge, `just tag` tags
+`main` and pushes the tag, which starts the release workflow.
 
 ## Rebuild and reinstall
 

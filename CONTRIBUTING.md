@@ -32,6 +32,9 @@ Do not change the version in a pull request. The maintainer allocates it at
 merge: patch for compatible fixes, minor for compatible features, and a
 maintainer decision for breaking changes.
 
+Do not edit `CHANGELOG.md`; it is generated from `feat`, `fix`, and `perf`
+commit subjects at release.
+
 ## License
 
 By submitting a contribution, you certify that you wrote it or have the right to
