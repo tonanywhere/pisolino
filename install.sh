@@ -93,6 +93,11 @@ case ":$PATH:" in
     *) echo "WARNING: $bin_dir is not on PATH; add it in ~/.bashrc or ~/.zshrc" ;;
 esac
 
+resolved="$(command -v pisolino 2>/dev/null || true)"
+if [ -n "$resolved" ] && [ "$resolved" != "$bin_dir/pisolino" ]; then
+    echo "WARNING: pisolino on PATH resolves to $resolved, not $bin_dir/pisolino; the eval lines will run $resolved"
+fi
+
 echo
 echo "For bash, add this line to ~/.bashrc:"
 echo "  eval \"\$(pisolino init bash)\""

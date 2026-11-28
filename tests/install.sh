@@ -46,6 +46,11 @@ cp "$root/README.md" "$unsupported_dir/pisolino/"
 (cd "$unsupported_dir" && tar -czf "pisolino-$target.tar.gz" pisolino)
 (cd "$unsupported_dir" && sha256sum "pisolino-$target.tar.gz" > SHA256SUMS)
 
+shadow_dir="$temporary_dir/shadow-bin"
+mkdir -p "$shadow_dir"
+printf '#!/bin/sh\necho "pisolino@shadow"\n' > "$shadow_dir/pisolino"
+chmod 755 "$shadow_dir/pisolino"
+
 run_install() {
     home=$1
     bin_dir=$2
@@ -91,6 +96,16 @@ run_install "$home" "$bin_dir" "$output" "$release_dir"
 [ -x "$bin_dir/pisolino" ] || fail "binary was not installed"
 check_clean_home "$home" "$bin_dir"
 check_eval_lines "$output"
+
+home="$temporary_dir/home-shadow"
+bin_dir="$home/.local/bin"
+output="$temporary_dir/shadow-output"
+run_install "$home" "$bin_dir" "$output" "$release_dir" "PATH=$shadow_dir:$PATH"
+
+[ -x "$bin_dir/pisolino" ] || fail "binary was not installed with a shadowing pisolino"
+check_clean_home "$home" "$bin_dir"
+command grep -q "resolves to $shadow_dir/pisolino" "$output" ||
+    fail "shadowing pisolino warning was not printed"
 
 home="$temporary_dir/home-zsh"
 zsh_root="$home/.oh-my-zsh"
