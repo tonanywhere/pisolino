@@ -141,11 +141,11 @@ wake key is consumed.
 - Ctrl-C on the idle screen exits the supervisor instead of waking. This holds
   on the `static` shellsaver and on every other shellsaver.
 - Input typed before the shutdown request reaches the client cancels only that
-  client's queued interrupt. Input after the request is delivered cannot revoke
-  it. For Codex and Claude a client that ignores the interrupt ends the run
-  after the five-second timeout; an OMP, pi, or opencode prepare-phase timeout
-  instead cancels hibernation and leaves the session supervised. For OMP, pi,
-  and opencode, input after they accept shutdown is kept as the wake key.
+  client's shutdown request. Input after the request is delivered cannot revoke
+  it. For Codex and Claude, a client that ignores the shutdown request ends the
+  supervisor run after five seconds. For OMP, pi, and opencode, a client that
+  does not accept the request in time cancels hibernation and stays supervised;
+  input that arrives during a shutdown request is held and becomes the wake key.
 
 ## Try shellsavers
 

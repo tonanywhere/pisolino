@@ -96,8 +96,8 @@ screen also replaces the wake message with the final `omp --resume ...`,
 
 ## Text typed just before hibernation disappeared
 
-Unsent text may be discarded when the client exits. Hibernation interrupts the
-client; it does not wait for a draft.
+Unsent text may be discarded when the client exits. Hibernation sends a
+shutdown request; it does not wait for a draft.
 
 ## The client stays open during a background command
 

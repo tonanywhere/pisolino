@@ -13,7 +13,7 @@ flowchart TD
     B -- Yes --> C[Idle timer runs]
     C -- Keystroke --> C
     C -- Busy or unknown --> A
-    C -- Idle timer expires --> D[Ask client to exit]
+    C -- Idle timer expires --> D[Shutdown request]
     D -- Declined, or typed before it is delivered --> C
     D -- Exits --> E[Idle screen]
 ```
@@ -36,8 +36,9 @@ else clears it:
 - **Busy**: a turn, command, subagent, queued message, or open request.
 - **Unknown**: state cannot be established. Unknown always blocks.
 
-Typing resets the timer. If the client declines to exit, the idle timer
-re-arms for the full idle period. `PISOLINO_MINUTES=0` disables hibernation.
+Typing resets the timer. If the client declines the shutdown request, the idle
+timer re-arms for the full idle period. `PISOLINO_MINUTES=0` disables
+hibernation.
 
 ## Waiting prompts block hibernation
 
@@ -49,15 +50,15 @@ not an event, so a file keeps saying "idle".
 | Client | Live signal | Why a prompt blocks |
 |---|---|---|
 | Codex | pisolino proxies the client's app-server connection | an unanswered server request keeps state Busy |
-| Claude | per-launch hooks report turn events | no `Stop` arrives while the dialog is open |
-| OMP, pi | a per-launch extension reports every 250 ms | the client reports itself busy |
-| opencode | a per-launch plugin reads session status | queued and waiting sessions report busy |
+| Claude | the injected reporter reports turn events | no `Stop` arrives while the dialog is open |
+| OMP, pi | the injected reporter reports every 250 ms | the client reports itself busy |
+| opencode | the injected reporter reads session status | queued and waiting sessions report busy |
 
 A turn that ends with a question in the assistant's final message is idle: no
 request is outstanding, and the wake restores the transcript.
 
-For OMP, pi, and opencode the client re-checks eligibility when pisolino asks
-to exit, so a stale idle report cannot hibernate a busy session.
+For OMP, pi, and opencode the client re-checks eligibility when pisolino sends
+the shutdown request, so a stale idle report cannot hibernate a busy session.
 
 ## What files are used for
 
@@ -71,7 +72,7 @@ Files answer only "is there saved history?", never "is it idle?":
 ## Recovering a session
 
 The session is always saved by the client. pisolino keeps the resume
-command (session ID, directory, persistent options) in memory and prints it as
+command (session ID, directory, replayed options) in memory and prints it as
 `Resume this session with …` when it exits, or `Resume manually: …` after a
 failure. If the supervisor is killed while hibernated, nothing is printed;
 recover with the client's own picker, such as `codex resume` or

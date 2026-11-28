@@ -5,7 +5,7 @@
 
 Closes an idle AI agent terminal client and resumes
 its saved session with a keypress. One small Rust supervisor runs per
-terminal; the agents' shared services keep running.
+terminal; the agents' shared servers keep running.
 
 Requires Linux, bash or Zsh, and at least one supported agent CLI on `PATH`. The
 Zsh plugin needs an Oh My Zsh checkout.

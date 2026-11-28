@@ -103,9 +103,9 @@ OMP's driver (`omp.rs`) delegates to `src/adapter/omp/`: `protocol.rs`
 (runtime and shutdown), and `launch.rs` (argument classification and launch
 auth). pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. opencode's
 driver (`opencode.rs`) mirrors that layout under `src/adapter/opencode/` and
-injects its Bun TUI plugin from `src/adapter/opencode_plugin.ts` through
-`OPENCODE_TUI_CONFIG`. Claude's driver (`claude.rs`) does the same under
-`src/adapter/claude/`: `relay.rs` (hook relay and settings), `state.rs`,
+injects its reporter, a Bun TUI plugin, from `src/adapter/opencode_plugin.ts`
+through `OPENCODE_TUI_CONFIG`. Claude's driver (`claude.rs`) does the same
+under `src/adapter/claude/`: `relay.rs` (hook relay and settings), `state.rs`,
 `runtime.rs`, and `launch.rs`.
 
 Codex's driver (`codex.rs`) keeps its WebSocket-proxying runtime in

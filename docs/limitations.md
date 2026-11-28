@@ -8,7 +8,7 @@
 - **No hibernation before the first saved turn.** A session without saved
   history never hibernates, because there is nothing to resume yet.
 - **Unknown state blocks hibernation.** The session stays open rather than
-  risk interrupting live work. Returning to idle resets the idle timer.
+  risk cutting off live work. Returning to idle resets the idle timer.
 - **Wrappers need agents on `PATH` at load.** An agent added to `PATH` after
   the shell starts isn't wrapped until you start a new shell.
 - **Unknown launch options are handled per agent.** opencode runs unsupervised.
@@ -30,8 +30,8 @@
 - **Herdr restores Codex only after a prompt in that pane.** Herdr learns the
   Codex session at the first turn, so a resumed or new session with no
   prompt sent yet is not restored after a Herdr restart.
-- **No-profile Codex panes may not be restored by Herdr.** They share one
-  app server bound to the pane that started it, so other panes' sessions are
+- **No-profile Codex panes may not be restored by Herdr.** They share a single
+  server bound to the pane that started it, so other panes' sessions are
   reported to that pane. A `-p` profile launch gets its own server and
   restores.
 - **`--no-daemon` doesn't work under pisolino.** Pisolino connects Codex with
@@ -45,7 +45,7 @@
 
 - **Some launches never hibernate.** `--worktree`, `--remote-control`,
   `--environment`, `--channels`, unknown short flags, and unknown long options
-  followed by a value or prompt are not replayable. A user-supplied `--settings`
+  followed by a value or prompt cannot be replayed. A user-supplied `--settings`
   replaces pisolino's hooks, so no turn is observed.
 - **An interrupted turn may block hibernation.** If Esc produces no `Stop`
   hook, the session stays busy until the next completed turn. Not verified.

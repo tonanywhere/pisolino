@@ -75,7 +75,7 @@ The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not
 logged or retained as terminal history. The proxy directory is private to your
 user and is removed on normal exit. If the server is not already running,
-the driver starts it through Codex's normal daemon command.
+the driver starts it through Codex's normal server command.
 
 Proxy limits:
 
@@ -90,8 +90,8 @@ Proxy limits:
   holds no partial or unread data, because rebuilding resets its parser.
 
 Codex connects through its explicit remote transport even though the server is
-local. That mode differs from normal local-daemon mode for some configuration
-features.
+local. That mode differs from Codex's normal local server mode for some
+configuration features.
 
 The driver reads the effective configuration and forwards its selected named
 permission profile when you requested no explicit permission or sandbox
@@ -101,10 +101,10 @@ them with a cwd default. Named permission profiles are preserved through their
 profile IDs, so the server applies their filesystem and network settings. No
 configuration file is edited.
 
-A launch that selects a config profile (`-p/--profile`) is served by its own app
-server instead of the shared daemon. `--profile` layers
+A launch that selects a config profile (`-p/--profile`) is served by an owned
+server instead of the shared server. `--profile` layers
 `$CODEX_HOME/<name>.config.toml` on the client, and a remote client's provider
-override is not honoured by the daemon: resuming a session whose provider
+override is not honoured by the shared server: resuming a session whose provider
 differs fails with `modelProviderMismatch` (observed with `-c model_provider=…`).
 Pisolino starts `codex app-server --listen unix://<private socket>` with the
 profile's top-level scalar keys as `-c` overrides, and reuses that server while
@@ -113,27 +113,28 @@ hibernation and wake restarts it with the new values. It stops the server's
 process group when the supervisor exits. A profile that needs Codex's own
 layering — tables, arrays, inline tables, multi-line strings, a missing or
 unreadable file, or any line Pisolino cannot forward exactly — keeps the shared
-daemon instead of starting a server with part of the profile missing; file
-reasons are recorded in the debug log, and a running owned server is stopped
-first. An unusable profile name (`/`, `..`, a leading `-`, or a non-UTF-8 value)
-keeps the shared daemon without a debug line. If the owned server exits or does
-not accept a connection within five seconds, the launch aborts with
-`Codex profile server <name> did not start`; there is no fallback at that point.
+server instead of starting an owned server with part of the profile missing;
+file reasons are recorded in the debug log, and a running owned server is
+stopped first. An unusable profile name (`/`, `..`, a leading `-`, or a
+non-UTF-8 value) keeps the shared server without a debug line. If the owned
+server exits or does not accept a connection within five seconds, the launch
+aborts with `Codex profile server <name> did not start`; there is no fallback
+at that point.
 SIGKILL of the supervisor cannot clean up: that server and its temporary socket
 directory stay behind. The socket directory is mode 0700 because Codex refuses
 a socket whose parent other users could write to. Readiness means a real
 connection, not a successful bind. The server leads its own process group, so
 any MCP processes it spawns stop with it.
 
-Shutdown is Ctrl-C written to the PTY and repeated until the client exits.
-Codex 0.166 detaches from the task, closes its transport, and asks the terminal
-for its device attributes while doing so. Input that arrives after the shutdown
-request reached the client therefore does not revoke hibernation, and a client
-killed by SIGINT or exiting 130 after a requested shutdown still counts as a
-clean hibernate exit. Only input arriving before the request is delivered
-cancels the automatic shutdown. A Codex exit with code 130 or SIGINT within two
-seconds of a Ctrl-C typed by the user is likewise a deliberate exit; any other
-such exit is a client failure.
+The shutdown request is Ctrl-C written to the PTY and repeated until the client
+exits. Codex 0.166 detaches from the task, closes its transport, and asks the
+terminal for its device attributes while doing so. Input that arrives after the
+shutdown request reached the client therefore does not revoke hibernation, and
+a client killed by SIGINT or exiting 130 after a requested shutdown still
+counts as a clean hibernate exit. Only input arriving before the request is
+delivered cancels the automatic shutdown. A Codex exit with code 130 or SIGINT
+within two seconds of a Ctrl-C typed by the user is likewise a deliberate exit;
+any other such exit is a client failure.
 
 ## Workspace roots
 
@@ -208,10 +209,10 @@ pane from a resumed session or without a first message is not restored.
 
 ## OMP adapter
 
-OMP's normal TUI remains in control. Pisolino loads its private lifecycle
-extension alongside any user extension, using the compatible trusted-extension
-flag when requested. It does not modify OMP's source, global settings, or user
-configuration.
+OMP's normal TUI remains in control. Pisolino loads its reporter as a private
+lifecycle extension alongside any user extension, using the compatible
+trusted-extension flag when requested. It does not modify OMP's source, global
+settings, or user configuration.
 
 A non-TTY stdin runs OMP unsupervised, without a PTY.
 
@@ -220,15 +221,15 @@ allocated session path alone is not enough.
 
 Unknown long options with a separate following token, and built-in options
 shadowed by a user extension (notably separate-token `--plan`), disable
-automatic hibernation conservatively because their value arity cannot be
-reconstructed safely. This includes separate-token values for loader options
+automatic hibernation conservatively because whether they take a value cannot
+be reconstructed safely. This includes separate-token values for loader options
 such as `--hook`, `--extension`, and `--trusted-extension`: an extension may
-register the same long name with boolean arity. Inline loader values remain
-replayable when their upstream meaning is unambiguous. A flag-looking token
+register the same long name as taking no value. Inline loader values are still
+replayed when their upstream meaning is unambiguous. A flag-looking token
 after `--plan` stays a separate flag rather than becoming its value, because an
-extension may re-register `--plan` with boolean arity. The original launch
-arguments remain available to the running TUI, and safe known options are
-retained for exact-session wake.
+extension may re-register `--plan` as taking no value. The original launch
+arguments remain available to the running TUI, and the known options that can
+be replayed are kept for exact-session wake.
 
 Running background work, subagents, queued messages, and pending result
 delivery block hibernation until the work completes and its result is
@@ -240,14 +241,14 @@ unknown lifecycle state always block hibernation.
 
 ## pi adapter
 
-pi's normal TUI remains in control. Pisolino loads its private lifecycle
-extension with a repeatable `--extension` flag, alongside any user extension.
-It does not modify pi's source, global settings, or user configuration. pi runs
-the extension under Node.
+pi's normal TUI remains in control. Pisolino loads its reporter as a private
+lifecycle extension with a repeatable `--extension` flag, alongside any user
+extension. It does not modify pi's source, global settings, or user
+configuration. pi runs the reporter under Node.
 
 Hibernation requires a saved session file and a confirmed idle session; an
 allocated session path alone is not enough. Resume uses the exact file:
-`--session <session-file>` plus the persistent launch options. pi opens the
+`--session <session-file>` plus the replayed launch options. pi opens the
 session in its own working directory, so resume never adds a working-directory
 option.
 
@@ -266,17 +267,17 @@ selectors: `--continue`/`-c`, `--resume`/`-r`, `--session`, `--session-id`,
 session.
 
 Unknown long options with a separate following token disable automatic
-hibernation conservatively because their value arity cannot be reconstructed
-safely; inline `--flag=value` forms remain replayable. An unknown short option
-also disables hibernation, and pi rejects it at launch.
+hibernation conservatively because whether they take a value cannot be
+reconstructed safely; inline `--flag=value` forms are still replayed. An
+unknown short option also disables hibernation, and pi rejects it at launch.
 
 ## opencode adapter
 
-opencode's normal TUI remains in control. Pisolino loads its private lifecycle
-TUI plugin through `OPENCODE_TUI_CONFIG`, a temporary JSON config whose
-`plugin` array names the injected plugin file; the user's global `tui.json` is
-never edited. It does not modify opencode's source, global settings, or user
-configuration.
+opencode's normal TUI remains in control. Pisolino loads its reporter as a
+private lifecycle TUI plugin through `OPENCODE_TUI_CONFIG`, a temporary JSON
+config whose `plugin` array names the injected plugin file; the user's global
+`tui.json` is never edited. It does not modify opencode's source, global
+settings, or user configuration.
 
 Hibernation requires a confirmed idle session with saved history: at least one
 user message and one completed assistant message. A snapshot is busy while any
@@ -296,9 +297,9 @@ Invocations that run unsupervised:
   the rest of opencode's command list).
 
 Resume arguments are the confirmed project directory followed by the saved
-session: `opencode '<cwd>' '--session' 'ses_…'`. Safe options such as
-`--model`, `--agent`, `--cors`, and `--log-level` are replayed in their original
-token form, including `--model=a/b`. One-shot selectors and input
+session: `opencode '<cwd>' '--session' 'ses_…'`. Replayed options such as
+`--model`, `--agent`, `--cors`, and `--log-level` keep their original token
+form, including `--model=a/b`. One-shot selectors and input
 (`--continue/-c`, `--session/-s`, `--fork`, `--prompt`) and the project
 positional are never replayed. opencode's own exit epilogue
 (`Continue  opencode -s <id>`) is left in place.
@@ -309,17 +310,18 @@ does not know makes the launch unsupervised until the adapter is updated.
 ## Claude adapter
 
 Claude Code has no server or extension API, so the adapter observes its
-lifecycle through hooks. Each supervised launch injects a hooks document with
-`--settings <inline JSON>`; the user, project, and managed Claude configuration
-are never read or written. Every hook runs the pisolino executable itself,
-which forwards a reduced record (ids, event name, and background-task counts,
-never prompt or tool content) to a private Unix datagram socket owned by the
-supervisor. Only turn boundaries are relayed — `SessionStart`,
-`UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`, and `SessionEnd`;
-per-tool and compaction events are dropped. The relay prints nothing and exits
-successfully on every failure path, because Claude shows hook failures in its
-UI and treats exit 2 as a block. Shutdown is Ctrl-C sent through the PTY; as
-for Codex, input that arrives after the request is delivered cannot revoke it.
+lifecycle through hooks. Each supervised launch injects its reporter as a hooks
+document with `--settings <inline JSON>`; the user, project, and managed Claude
+configuration are never read or written. Every hook runs the pisolino
+executable itself, which forwards a reduced record (ids, event name, and
+background-task counts, never prompt or tool content) to a private Unix datagram
+socket owned by the supervisor. Only turn boundaries are relayed —
+`SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`,
+and `SessionEnd`; per-tool and compaction events are dropped. The relay prints
+nothing and exits successfully on every failure path, because Claude shows hook
+failures in its UI and treats exit 2 as a block. The shutdown request is Ctrl-C
+sent through the PTY; as for Codex, input that arrives after the request is
+delivered cannot revoke it.
 
 Supervised and unsupervised commands:
 
@@ -334,21 +336,21 @@ Supervised and unsupervised commands:
 - The original options are replayed on wake. `--worktree/-w`, `--environment`,
   `--remote-control/--rc`, `--channels`,
   `--dangerously-load-development-channels`, unknown short flags, and unknown
-  long options with a separate value mark the launch unreplayable: it stays
+  long options with a separate value cannot be replayed: the launch stays
   supervised but never hibernates.
 - Options that select a session (`--resume/-r`, `--session-id`, `--from-pr`,
   `--name/-n`, and the `--continue/-c` and `--fork-session` flags) are never
   replayed; wake passes the exact session instead. An inline variadic value
   (`--add-dir=...`) ends capture, so the tokens after it are prompts and stay
-  out of the replay.
+  out of the replayed options.
 
 Hibernation requires a confirmed idle session with saved history. Two extra
 guards apply:
 
 - The session transcript must exist, be non-empty, and have an mtime at least
   10 seconds old. Hook payloads alone do not prove the file is flushed, and a
-  missed busy event would otherwise let the idle timer interrupt live work.
-  The resume target carries the supervisor's launch cwd, never the hook's,
+  missed busy event would otherwise let the idle timer hibernate during live
+  work. The resume target carries the supervisor's launch cwd, never the hook's,
   which drifts with `cd`.
 - A `Stop` or `StopFailure` only applies to the turn whose `prompt_id` matches;
   an event without a prompt id never ends a turn. A `Stop` without a preceding
