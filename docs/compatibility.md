@@ -64,12 +64,12 @@ images, `--remote`, the picker options (`--last`, `--all`,
 `resume --include-non-interactive`), and `--worktree` are never replayed; the
 working directory is passed as `-C <session cwd>`.
 
-Codex 0.170.0 restores a session's saved permission state on resume, and
-refuses a permission override on a resume over `--remote`, the transport
-pisolino uses. Permission options are therefore explicit choices — pisolino
-never injects the configured `default_permissions` profile — that are not
-replayed: `-s/--sandbox`, `-a/--ask-for-approval`, `--approve-for-me`,
-`--yolo`, `--not-so-yolo`,
+The 0.170.0 Codex client refuses a permission override on a resume over
+`--remote`, the transport pisolino uses, and its 0.172.0 app server keeps the
+session's saved permission state instead. Permission options are therefore
+explicit choices — pisolino never injects the configured `default_permissions`
+profile — that are not replayed: `-s/--sandbox`, `-a/--ask-for-approval`,
+`--approve-for-me`, `--yolo`, `--not-so-yolo`,
 `--dangerously-bypass-approvals-and-sandbox`, and a `-c` key of
 `sandbox_mode`, `sandbox_workspace_write`, `default_permissions`,
 `permissions`, `approval_policy`, or `approvals_reviewer`. A supervised launch

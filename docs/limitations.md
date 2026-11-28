@@ -42,11 +42,11 @@
 - **A non-TTY stdin stops the launch.** Codex can't run piped stdin
   unsupervised, so pisolino exits with "run in an interactive terminal". Use
   `codex exec` or another non-interactive command for piped work.
-- **A permission option runs Codex unsupervised on resume.** Codex 0.170.0
-  rejects a permission override on a resume over `--remote` and keeps the
-  session's saved permissions instead. A supervised launch that resumes with
-  one runs plain Codex, unsupervised; wakes replay no permission option and
-  come back with the saved state. The option list is in
+- **A permission option runs Codex unsupervised on resume.** The 0.170.0 Codex
+  client rejects a permission override on a resume over `--remote`, and the app
+  server keeps the session's saved permissions instead. A supervised launch
+  that resumes with one runs plain Codex, unsupervised; wakes replay no
+  permission option and come back with the saved state. The option list is in
   [compatibility.md](compatibility.md#codex-command-handling).
 
 ## Claude
