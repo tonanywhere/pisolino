@@ -41,6 +41,40 @@ for agent in codex omp claude pi opencode; do
 done
 export PATH="$agents_bin:$PATH"
 
+release_binary="$test_dir/../../target/release/pisolino"
+if [ ! -x "$release_binary" ]; then
+  printf 'pisolino test failed: build the release binary first: %s\n' "$release_binary" >&2
+  exit 1
+fi
+
+eval_error="$temporary_dir/eval-error"
+(
+  cd -- "$temporary_dir"
+  env -u PISOLINO_BIN -u PISOLINO_TEST_STUB -u PISOLINO_DISABLED_AGENTS \
+    -u HERDR_ENV -u HERDR_AGENT -u PISOLINO_SHELLSAVER_ROOT \
+    PATH="$agents_bin:$PATH" \
+    bash --noprofile --norc -c '
+      set -eu
+      wrapper="$("$1" init bash 2> "$2")"
+      eval "$wrapper" 2>> "$2"
+      wrapper="$("$1" init bash 2>> "$2")"
+      eval "$wrapper" 2>> "$2"
+      for agent in codex omp claude pi opencode; do
+        declare -F "$agent" > /dev/null ||
+          { printf "eval did not define %s\n" "$agent" >&2; exit 1; }
+      done
+      if [ -s "$2" ]; then
+        printf "eval printed to stderr\n" >&2
+        exit 1
+      fi
+    ' _ "$release_binary" "$eval_error"
+) || {
+  if [ -s "$eval_error" ]; then
+    printf 'pisolino test failed: %s\n' "$(<"$eval_error")" >&2
+  fi
+  exit 1
+}
+
 source "$plugin"
 
 hostile_args=(--model 'value with spaces' 'quoted "value"' 'literal $HOME' '`tick`' '' '--version')

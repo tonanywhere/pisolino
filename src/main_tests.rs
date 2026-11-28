@@ -14,6 +14,11 @@ fn usage_lists_shellsaver_commands() {
 }
 
 #[test]
+fn usage_lists_init_command() {
+    assert!(usage().contains("pisolino init bash|zsh"));
+}
+
+#[test]
 fn only_supervisor_arguments_request_supervisor_help() {
     assert!(wants_help(&["--help", "--", "codex"].map(Into::into)));
     assert!(!wants_help(&["--", "codex", "--help"].map(Into::into)));

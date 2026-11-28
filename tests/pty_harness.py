@@ -40,7 +40,11 @@ def require_fresh_binary():
     if not BINARY.is_file():
         raise RuntimeError(f'{BINARY} is missing; run cargo build --release')
     sources = [ROOT / 'Cargo.toml', ROOT / 'Cargo.lock']
-    sources += [path for path in (ROOT / 'src').rglob('*') if path.is_file()]
+    sources += [
+        path for path in (ROOT / 'src').rglob('*')
+        if path.is_file() and not path.name.endswith('_tests.rs')
+    ]
+    sources += [path for path in (ROOT / 'shells').rglob('*') if path.is_file()]
     build_script = ROOT / 'build.rs'
     if build_script.is_file():
         sources.append(build_script)

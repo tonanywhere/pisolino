@@ -18,7 +18,7 @@ fi
 set -eu
 
 test_dir="${0:A:h}"
-plugin="${test_dir:h:h}/pisolino.plugin.zsh"
+plugin="${test_dir:h:h}/shells/zsh/pisolino.plugin.zsh"
 temporary_dir="$(mktemp -d)"
 trap 'command rm -rf -- "$temporary_dir"' EXIT
 
@@ -39,6 +39,44 @@ for agent in codex omp claude pi opencode; do
   command chmod 755 "$agents_bin/$agent"
 done
 export PATH="$agents_bin:$PATH"
+
+release_binary="${test_dir:h:h}/target/release/pisolino"
+if [[ ! -x "$release_binary" ]]; then
+  print -u2 -- "pisolino test failed: build the release binary first: $release_binary"
+  exit 1
+fi
+
+eval_error="$temporary_dir/eval-error"
+(
+  cd -- "$temporary_dir"
+  env -u PISOLINO_BIN -u PISOLINO_TEST_STUB -u PISOLINO_DISABLED_AGENTS \
+    -u HERDR_ENV -u HERDR_AGENT -u PISOLINO_SHELLSAVER_ROOT \
+    PATH="$agents_bin:$PATH" ZSH="$temporary_dir/zsh root" \
+    zsh -f -d -c '
+      set -eu
+      wrapper="$("$1" init zsh 2> "$2")"
+      eval "$wrapper" 2>> "$2"
+      wrapper="$("$1" init zsh 2>> "$2")"
+      eval "$wrapper" 2>> "$2"
+      for agent in codex omp claude pi opencode; do
+        (( ${+functions[$agent]} )) ||
+          { print -u2 -- "eval did not define $agent"; exit 1; }
+      done
+      if [[ -s "$2" ]]; then
+        print -u2 -- "eval printed to stderr"
+        exit 1
+      fi
+      [[ "${PISOLINO_SHELLSAVER_ROOT-}" == "$ZSH" ]] ||
+        { print -u2 -- "eval did not export PISOLINO_SHELLSAVER_ROOT from ZSH"; exit 1; }
+      [[ "${(t)PISOLINO_SHELLSAVER_ROOT}" == *export* ]] ||
+        { print -u2 -- "PISOLINO_SHELLSAVER_ROOT is not exported"; exit 1; }
+    ' _ "$release_binary" "$eval_error"
+) || {
+  if [[ -s "$eval_error" ]]; then
+    print -u2 -- "pisolino test failed: $(<"$eval_error")"
+  fi
+  exit 1
+}
 
 unset PISOLINO_SHELLSAVER_ROOT
 source "$plugin"
@@ -224,10 +262,6 @@ if (( result_status != 127 )) || ! command grep -q 'helper is not executable' "$
 fi
 
 release_binary="${test_dir:h:h}/target/release/pisolino"
-if [[ ! -x "$release_binary" ]]; then
-  print -u2 -- "pisolino test failed: build the release binary first: $release_binary"
-  exit 1
-fi
 fixture_dir="$temporary_dir/codex-bin"
 command mkdir -p "$fixture_dir"
 command ln -s "${test_dir:h:h}/tests/fake-bin/codex-0.166.0" "$fixture_dir/codex"

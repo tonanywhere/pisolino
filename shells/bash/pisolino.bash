@@ -1,5 +1,4 @@
-# Usage: source this file from ~/.bashrc (docs/install.md). For local
-# development, set PISOLINO_BIN and source it directly.
+# Usage: add `eval "$(pisolino init bash)"` to ~/.bashrc (docs/install.md).
 
 function _pisolino_binary {
   local binary="${PISOLINO_BIN:-}"

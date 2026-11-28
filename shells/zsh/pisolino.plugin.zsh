@@ -1,6 +1,4 @@
-# Usage: link this repo to $ZSH_CUSTOM/plugins/pisolino, then add `pisolino` to
-# plugins=(...) in ~/.zshrc (docs/install.md). For local development, set
-# PISOLINO_BIN and source the root pisolino.plugin.zsh directly.
+# Usage: add `eval "$(pisolino init zsh)"` to ~/.zshrc (docs/install.md).
 
 if [[ -z "${PISOLINO_SHELLSAVER_ROOT-}" && -n "${ZSH-}" ]]; then
   export PISOLINO_SHELLSAVER_ROOT="$ZSH"

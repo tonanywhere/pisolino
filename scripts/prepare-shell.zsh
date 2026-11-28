@@ -16,13 +16,17 @@ function {
 
   command cargo build --release --manifest-path "$worktree/Cargo.toml" || return
 
-  source "$worktree/pisolino.plugin.zsh" || return
+  local wrapper
+  wrapper="$("$binary" init zsh)" || return
+  eval "$wrapper" || return
   export PISOLINO_BIN="$binary"
   export PISOLINO_MINUTES=0.2
+  export PISOLINO_SHELLSAVER=static
   path=("$worktree/target/release" ${path:#"$worktree/target/release"})
 
   print -r -- "pisolino: prepared this shell"
   print -r -- "  binary: $PISOLINO_BIN"
   print -r -- "  pisolino: $worktree/target/release/pisolino"
   print -r -- "  idle timeout: $PISOLINO_MINUTES minutes (12 seconds)"
+  print -r -- "  shellsaver: $PISOLINO_SHELLSAVER"
 } "${(%):-%N}"
