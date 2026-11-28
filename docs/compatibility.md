@@ -68,9 +68,11 @@ Wake replays exactly the replayed options, in their original spelling:
 `-c/--config` unless its key is a permission setting, `--oss`,
 `--strict-config`, `--search`, `--no-alt-screen`, and
 `--dangerously-bypass-hook-trust`. Prompts, `--` and everything after it,
-images, `--remote`, the picker options (`--last`, `--all`,
-`resume --include-non-interactive`), and `--worktree` are never replayed; the
-working directory is passed as `-C <session cwd>`.
+images, `--remote`, and the picker options (`--last`, `--all`,
+`resume --include-non-interactive`) are never replayed; the working directory
+is passed as `-C <session cwd>`. `--worktree` is launch-only and never
+replayed: Codex 0.170.0 rejects it on `resume` (`--worktree` supports new
+interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`).
 
 The 0.170.0 Codex client refuses a permission override on a resume over
 `--remote`, the transport pisolino uses, and its 0.172.0 app server keeps the

@@ -200,6 +200,22 @@ fn unsupervised_codex_replaces_pisolino() {
 }
 
 #[test]
+fn worktree_is_supervised_but_not_replayed() {
+    let launch = Launch::parse(&launch_args(&["--worktree", "-m", "gpt-5", "task"])).unwrap();
+    assert!(!launch.unsupervised);
+    assert_eq!(launch.replayed_options, launch_args(&["-m", "gpt-5"]));
+    let mut expected = launch_args(&["--worktree", "-m", "gpt-5", "task"]);
+    expected.push("-C".into());
+    expected.push(launch.cwd.clone().into_os_string());
+    assert_eq!(launch.initial, expected);
+    assert!(
+        Launch::parse(&launch_args(&["--worktree", "exec", "task"]))
+            .unwrap()
+            .unsupervised
+    );
+}
+
+#[test]
 fn permission_aliases_are_supervised() {
     for alias in ["--yolo", "--not-so-yolo"] {
         let launch = Launch::parse(&launch_args(&[alias, "prompt"])).unwrap();
