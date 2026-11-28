@@ -11,7 +11,7 @@ fn exact_snapshot_json_decodes() {
     assert_eq!(record.version, Some(1));
     assert_eq!(record.record_type.as_deref(), Some("snapshot"));
     assert_eq!(record.seq, Some(7));
-    assert_eq!(record.auth.as_deref(), Some("abc"));
+    assert_eq!(record.token.as_deref(), Some("abc"));
     assert_eq!(record.session_id.as_deref(), Some("ses_1"));
     assert_eq!(record.cwd.as_deref(), Some("/tmp/p"));
     assert_eq!(record.saved_history, Some(true));

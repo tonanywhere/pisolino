@@ -306,7 +306,7 @@ fn extension_value_valid(raw: &str, next: Option<&OsString>) -> bool {
 #[derive(Debug)]
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
-    pub(super) persistent: Vec<OsString>,
+    pub(super) replayed_options: Vec<OsString>,
     pub(super) unsupervised: bool,
     pub(super) replayable: bool,
     trusted_extension: bool,
@@ -318,13 +318,13 @@ impl Launch {
         if unsupervised {
             return Ok(Self {
                 initial: args.to_vec(),
-                persistent: Vec::new(),
+                replayed_options: Vec::new(),
                 unsupervised: true,
                 replayable: true,
                 trusted_extension: false,
             });
         }
-        let mut persistent = Vec::new();
+        let mut replayed_options = Vec::new();
         let mut index = 0;
         let mut replayable = true;
         let mut trusted_extension = false;
@@ -371,9 +371,9 @@ impl Launch {
                     replayable = false;
                     index += 2;
                 } else if known {
-                    persistent.push(arg.clone());
+                    replayed_options.push(arg.clone());
                     if consumed {
-                        persistent.push(args[index + 1].clone());
+                        replayed_options.push(args[index + 1].clone());
                         index += 2;
                     } else {
                         index += 1;
@@ -382,9 +382,9 @@ impl Launch {
                     if !value.starts_with("--") {
                         replayable = false;
                     }
-                    persistent.push(arg.clone());
+                    replayed_options.push(arg.clone());
                     if consumed {
-                        persistent.push(args[index + 1].clone());
+                        replayed_options.push(args[index + 1].clone());
                         index += 2;
                     } else {
                         index += 1;
@@ -401,23 +401,23 @@ impl Launch {
         }
         Ok(Self {
             initial: args.to_vec(),
-            persistent,
+            replayed_options,
             unsupervised,
             replayable,
             trusted_extension,
         })
     }
 
-    fn extension_flag(&self) -> &'static str {
+    fn reporter_flag(&self) -> &'static str {
         if self.trusted_extension {
             "--trusted-extension"
         } else {
             "--extension"
         }
     }
-    pub(crate) fn inject_extension(&self, args: &[OsString], path: &OsStr) -> Vec<OsString> {
+    pub(crate) fn inject_reporter(&self, args: &[OsString], path: &OsStr) -> Vec<OsString> {
         let mut injected = args.to_vec();
-        let values = [self.extension_flag().into(), path.to_os_string()];
+        let values = [self.reporter_flag().into(), path.to_os_string()];
         if let Some(index) = injected.iter().position(|arg| arg == "--") {
             injected.splice(index..index, values);
         } else {
@@ -427,7 +427,7 @@ impl Launch {
     }
 }
 
-pub(super) fn launch_auth() -> Result<String> {
+pub(super) fn launch_token() -> Result<String> {
     let mut file = std::fs::File::open("/dev/urandom")?;
     let mut bytes = [0u8; 32];
     file.read_exact(&mut bytes)?;

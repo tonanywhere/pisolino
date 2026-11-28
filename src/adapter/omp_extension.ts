@@ -11,7 +11,7 @@ import { LifecycleWriter } from "./omp_socket_writer";
 import { ShutdownGate, ControlBuffer, type Control, type Snapshot } from "./omp_shutdown_gate";
 
 const SOCKET_ENV = "PISOLINO_OMP_SOCKET";
-const AUTH_ENV = "PISOLINO_OMP_AUTH";
+const TOKEN_ENV = "PISOLINO_OMP_AUTH";
 const ROOT_AGENT_ENV = "PISOLINO_OMP_ROOT_AGENT_ID";
 const ACCEPTED_DELIVERY_TIMEOUT_MS = 1000;
 const MAX_RECORD_BYTES = 64 * 1024;
@@ -45,13 +45,13 @@ function pendingDeliveryCount(snapshot: AsyncJobSnapshot | null): number | undef
 	return snapshot.delivery.queued + (snapshot.delivery.delivering ? 1 : 0);
 }
 
-export default function ompExtension(pi: ExtensionAPI): void {
+export default function ompReporter(pi: ExtensionAPI): void {
 	const configuredSocketPath = Bun.env[SOCKET_ENV];
-	const configuredAuth = Bun.env[AUTH_ENV];
+	const configuredToken = Bun.env[TOKEN_ENV];
 	const rootAgentId = Bun.env[ROOT_AGENT_ENV] || undefined;
-	if (!configuredSocketPath || !configuredAuth) return;
+	if (!configuredSocketPath || !configuredToken) return;
 	const socketPath: string = configuredSocketPath;
-	const auth: string = configuredAuth;
+	const token: string = configuredToken;
 
 	let closed = false;
 	let nextSeq = 0;
@@ -173,7 +173,7 @@ export default function ompExtension(pi: ExtensionAPI): void {
 			session_file: request.session_file,
 			cwd: request.cwd,
 			seq: request.seq,
-			auth,
+			auth: token,
 		});
 		if (!queued || type !== "accepted") return queued;
 		const currentWriter = writer;
@@ -205,7 +205,7 @@ export default function ompExtension(pi: ExtensionAPI): void {
 			typeof record.request_id === "string" &&
 			typeof record.session_id === "string" &&
 			Number.isSafeInteger(record.seq) &&
-			record.auth === auth &&
+			record.auth === token &&
 			(record.session_file === null || typeof record.session_file === "string") &&
 			typeof record.cwd === "string"
 		);
@@ -313,7 +313,7 @@ export default function ompExtension(pi: ExtensionAPI): void {
 			version: 1,
 			type: "snapshot",
 			seq: ++nextSeq,
-			auth,
+			auth: token,
 			session_id: sessionId,
 			session_file: sessionFile,
 			cwd: ctx.cwd,

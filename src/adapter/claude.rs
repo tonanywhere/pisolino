@@ -1,6 +1,6 @@
 use self::{
-    launch::{launch_auth, Launch},
-    relay::{hook_command, relay_main, settings_json, AUTH_ENV, RELAY_ARG, SOCKET_ENV},
+    launch::{launch_token, Launch},
+    reporter::{hook_command, reporter_main, settings_json, REPORTER_ARG, SOCKET_ENV, TOKEN_ENV},
     runtime::ClaudeRuntime,
 };
 use super::{Agent, AgentDriver, AgentSpec, ManagedLaunch};
@@ -8,7 +8,7 @@ use crate::Result;
 use std::{ffi::OsString, os::unix::net::UnixDatagram, path::PathBuf};
 
 mod launch;
-mod relay;
+mod reporter;
 mod runtime;
 mod state;
 
@@ -16,7 +16,7 @@ const NAME: &str = "claude";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
-    helper: Some((RELAY_ARG, relay_main)),
+    reporter: Some((REPORTER_ARG, reporter_main)),
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
@@ -35,24 +35,24 @@ pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
 pub struct Driver {
     launch: Launch,
     cwd: PathBuf,
-    relay_command: String,
+    reporter_command: String,
 }
 
 impl Driver {
     pub fn new(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
         let mut launch = Launch::parse(args, stdin_is_tty)?;
-        let (relay_command, relay_ready) = if launch.unsupervised {
+        let (reporter_command, reporter_ready) = if launch.unsupervised {
             (String::new(), true)
         } else {
             hook_command()?
         };
-        if !relay_ready {
+        if !reporter_ready {
             launch.replayable = false;
         }
         Ok(Self {
             launch,
             cwd: std::env::current_dir()?,
-            relay_command,
+            reporter_command,
         })
     }
 }
@@ -84,10 +84,10 @@ impl AgentDriver for Driver {
         let socket_path = socket_directory.path().join("hook.sock");
         let socket = UnixDatagram::bind(&socket_path)?;
         socket.set_nonblocking(true)?;
-        let auth = launch_auth()?;
+        let token = launch_token()?;
         let mut connected = args.to_vec();
         if !self.launch.has_settings {
-            let settings = settings_json(&self.relay_command)?;
+            let settings = settings_json(&self.reporter_command)?;
             let values: [OsString; 2] = ["--settings".into(), settings.into()];
             if let Some(index) = connected.iter().position(|arg| arg == "--") {
                 connected.splice(index..index, values);
@@ -97,14 +97,14 @@ impl AgentDriver for Driver {
         }
         let env = vec![
             (OsString::from(SOCKET_ENV), socket_path.into_os_string()),
-            (OsString::from(AUTH_ENV), OsString::from(&auth)),
+            (OsString::from(TOKEN_ENV), OsString::from(&token)),
         ];
         let runtime = ClaudeRuntime::new(
             socket_directory,
             socket,
-            auth,
+            token,
             self.cwd.clone(),
-            self.launch.persistent.clone(),
+            self.launch.replayed_options.clone(),
             self.launch.replayable,
         );
         Ok(ManagedLaunch {

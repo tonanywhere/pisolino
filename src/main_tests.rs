@@ -34,7 +34,7 @@ fn only_supervisor_arguments_request_supervisor_version() {
 }
 
 #[test]
-fn helper_subcommands_come_from_the_adapter_registry() {
-    assert!(pisolino::adapter::helper(std::ffi::OsStr::new("__claude-hook")).is_some());
-    assert!(pisolino::adapter::helper(std::ffi::OsStr::new("claude")).is_none());
+fn reporter_subcommands_come_from_the_adapter_registry() {
+    assert!(pisolino::adapter::reporter(std::ffi::OsStr::new("__claude-hook")).is_some());
+    assert!(pisolino::adapter::reporter(std::ffi::OsStr::new("claude")).is_none());
 }

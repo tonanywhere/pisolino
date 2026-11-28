@@ -28,8 +28,8 @@ fn profile_flag_is_captured_in_every_accepted_shape() {
         let launch = Launch::parse(&args).unwrap();
         assert_eq!(launch.profile.as_deref(), Some("deepseek"), "{args:?}");
         assert!(
-            launch.persistent.contains(&"-p".into())
-                || launch.persistent.iter().any(|arg| {
+            launch.replayed_options.contains(&"-p".into())
+                || launch.replayed_options.iter().any(|arg| {
                     let value = arg.to_string_lossy();
                     value.starts_with("-p") || value.starts_with("--profile")
                 })

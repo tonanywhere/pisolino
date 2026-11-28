@@ -55,10 +55,10 @@ struct OutboundRecord {
 
 pub struct OmpRuntime {
     _socket_directory: TempDir,
-    _extension_directory: TempDir,
+    _reporter_directory: TempDir,
     listener: UnixListener,
-    auth: String,
-    persistent: Vec<OsString>,
+    token: String,
+    replayed_options: Vec<OsString>,
     replayable: bool,
     state: OmpState,
     decoder: OmpDecoder,
@@ -87,18 +87,18 @@ impl OmpRuntime {
     pub(super) fn new(
         socket_directory: TempDir,
         listener: UnixListener,
-        extension_directory: TempDir,
-        auth: String,
-        persistent: Vec<OsString>,
+        reporter_directory: TempDir,
+        token: String,
+        replayed_options: Vec<OsString>,
         replayable: bool,
     ) -> Self {
         let mut runtime = Self {
             _socket_directory: socket_directory,
-            _extension_directory: extension_directory,
+            _reporter_directory: reporter_directory,
             listener,
-            persistent,
+            replayed_options,
             replayable,
-            state: OmpState::new(auth.clone()),
+            state: OmpState::new(token.clone()),
             decoder: OmpDecoder::new(),
             stream: None,
             client_pid: None,
@@ -113,7 +113,7 @@ impl OmpRuntime {
             lost: false,
             lost_at: None,
             next_request_id: 0,
-            auth,
+            token,
         };
         runtime.refresh_fds();
         runtime
@@ -124,16 +124,16 @@ impl OmpRuntime {
         socket_directory: TempDir,
         listener: UnixListener,
         socket_path: PathBuf,
-        auth: String,
+        token: String,
     ) -> (Self, UnixStream) {
-        let extension_directory = tempfile::tempdir().unwrap();
+        let reporter_directory = tempfile::tempdir().unwrap();
         let peer = UnixStream::connect(&socket_path).unwrap();
         (
             Self::new(
                 socket_directory,
                 listener,
-                extension_directory,
-                auth,
+                reporter_directory,
+                token,
                 Vec::new(),
                 true,
             ),
@@ -271,7 +271,7 @@ impl OmpRuntime {
             "session_file": pending.session_file,
             "cwd": pending.cwd,
             "seq": pending.seq,
-            "auth": self.auth,
+            "auth": self.token,
         })
     }
 
@@ -328,7 +328,7 @@ impl OmpRuntime {
             }
             Some("ready") => {
                 if record.version != Some(OMP_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -350,7 +350,7 @@ impl OmpRuntime {
             }
             Some("rejected") => {
                 if record.version != Some(OMP_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -379,7 +379,7 @@ impl OmpRuntime {
             }
             Some("accepted") => {
                 if record.version != Some(OMP_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -605,7 +605,7 @@ impl AgentRuntime for OmpRuntime {
             return Err("OMP launch contains an ambiguous option; hibernation is disabled".into());
         }
         let mut args = vec!["--resume".into(), target.session_id.clone().into()];
-        args.extend(self.persistent.iter().cloned());
+        args.extend(self.replayed_options.iter().cloned());
         args.extend(["--cwd".into(), target.cwd.clone().into_os_string()]);
         Ok(args)
     }

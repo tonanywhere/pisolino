@@ -2,7 +2,7 @@ import { LifecycleWriter, type LifecycleSocket } from "./opencode_socket_writer"
 import { ShutdownGate, ControlBuffer, type Control, type Snapshot } from "./opencode_shutdown_gate";
 
 const SOCKET_ENV = "PISOLINO_OPENCODE_SOCKET";
-const AUTH_ENV = "PISOLINO_OPENCODE_AUTH";
+const TOKEN_ENV = "PISOLINO_OPENCODE_AUTH";
 const ACCEPTED_DELIVERY_TIMEOUT_MS = 1000;
 const OBSERVE_INTERVAL_MS = 250;
 const REQUEST_TIMEOUT_MS = 5000;
@@ -44,10 +44,10 @@ export default {
 
 async function tui(api: TuiApi): Promise<void> {
 	const configuredSocketPath = Bun.env[SOCKET_ENV];
-	const configuredAuth = Bun.env[AUTH_ENV];
-	if (!configuredSocketPath || !configuredAuth) return;
+	const configuredToken = Bun.env[TOKEN_ENV];
+	if (!configuredSocketPath || !configuredToken) return;
 	const socketPath: string = configuredSocketPath;
-	const auth: string = configuredAuth;
+	const token: string = configuredToken;
 
 	let closed = false;
 	let nextSeq = 0;
@@ -168,7 +168,7 @@ async function tui(api: TuiApi): Promise<void> {
 			session_id: request.session_id,
 			cwd: request.cwd,
 			seq: request.seq,
-			auth,
+			auth: token,
 		});
 		if (!queued || type !== "accepted") return queued;
 		const currentWriter = writer;
@@ -190,7 +190,7 @@ async function tui(api: TuiApi): Promise<void> {
 			typeof record.request_id === "string" &&
 			typeof record.session_id === "string" &&
 			Number.isSafeInteger(record.seq) &&
-			record.auth === auth &&
+			record.auth === token &&
 			typeof record.cwd === "string"
 		);
 	}
@@ -236,7 +236,7 @@ async function tui(api: TuiApi): Promise<void> {
 			version: 1,
 			type: "snapshot",
 			seq: ++nextSeq,
-			auth,
+			auth: token,
 			session_id: sessionID,
 			cwd: process.cwd(),
 			saved_history: history,

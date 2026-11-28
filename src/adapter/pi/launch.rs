@@ -209,7 +209,7 @@ fn injection_index(args: &[OsString]) -> usize {
 #[derive(Debug)]
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
-    pub(super) persistent: Vec<OsString>,
+    pub(super) replayed_options: Vec<OsString>,
     pub(super) unsupervised: bool,
     pub(super) replayable: bool,
 }
@@ -219,12 +219,12 @@ impl Launch {
         if unsupervised(args, stdin_is_tty) {
             return Ok(Self {
                 initial: args.to_vec(),
-                persistent: Vec::new(),
+                replayed_options: Vec::new(),
                 unsupervised: true,
                 replayable: true,
             });
         }
-        let mut persistent = Vec::new();
+        let mut replayed_options = Vec::new();
         let mut index = 0;
         let mut replayable = true;
         while index < args.len() {
@@ -245,9 +245,9 @@ impl Launch {
                 || in_table(CHECKED_VALUE_OPTIONS, value)
                 || in_table(VALUELESS_OPTIONS, value)
             {
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 if consumed {
-                    persistent.push(args[index + 1].clone());
+                    replayed_options.push(args[index + 1].clone());
                     index += 2;
                 } else {
                     index += 1;
@@ -261,7 +261,7 @@ impl Launch {
                     || is_option(next.unwrap())
                     || is_attachment(next.unwrap())
                 {
-                    persistent.push(arg.clone());
+                    replayed_options.push(arg.clone());
                     index += 1;
                 } else {
                     replayable = false;
@@ -278,13 +278,13 @@ impl Launch {
         }
         Ok(Self {
             initial: args.to_vec(),
-            persistent,
+            replayed_options,
             unsupervised: false,
             replayable,
         })
     }
 
-    pub(crate) fn inject_extension(&self, args: &[OsString], path: &OsStr) -> Vec<OsString> {
+    pub(crate) fn inject_reporter(&self, args: &[OsString], path: &OsStr) -> Vec<OsString> {
         let index = injection_index(args);
         let mut injected = Vec::with_capacity(args.len() + 2);
         injected.extend_from_slice(&args[..index]);
@@ -295,7 +295,7 @@ impl Launch {
     }
 }
 
-pub(super) fn launch_auth() -> Result<String> {
+pub(super) fn launch_token() -> Result<String> {
     let mut file = std::fs::File::open("/dev/urandom")?;
     let mut bytes = [0u8; 32];
     file.read_exact(&mut bytes)?;

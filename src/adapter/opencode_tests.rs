@@ -26,7 +26,7 @@ pub(super) fn snapshot(
         record_type: Some("snapshot".into()),
         request_id: None,
         seq: Some(seq),
-        auth: Some("secret".into()),
+        token: Some("secret".into()),
         session_id: session_id.map(str::to_owned),
         cwd: Some("/tmp".into()),
         saved_history,
@@ -89,7 +89,7 @@ fn a_user_tui_config_or_pure_launch_is_unsupervised() {
 }
 
 #[test]
-fn supervised_launch_installs_the_tui_plugin_without_touching_argv() {
+fn supervised_launch_installs_the_tui_reporter_without_touching_argv() {
     let mut driver = Driver::new(&[], true, false).unwrap();
     let initial = driver.initial_args();
     let launch = driver.launch(&initial).unwrap();
@@ -106,11 +106,11 @@ fn supervised_launch_installs_the_tui_plugin_without_touching_argv() {
         .and_then(Path::file_name)
         .is_some_and(|name| name.to_string_lossy().starts_with("pisolino-opencode-")));
 
-    let auth = env
+    let token = env
         .get(OsStr::new("PISOLINO_OPENCODE_AUTH"))
-        .expect("auth env");
-    assert_eq!(auth.len(), 64);
-    assert!(auth
+        .expect("token env");
+    assert_eq!(token.len(), 64);
+    assert!(token
         .to_str()
         .is_some_and(|value| value.bytes().all(|byte| byte.is_ascii_hexdigit())));
 
@@ -120,21 +120,21 @@ fn supervised_launch_installs_the_tui_plugin_without_touching_argv() {
     );
     let config: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
-    let plugin_path = PathBuf::from(config["plugin"][0].as_str().expect("plugin path"));
-    assert!(plugin_path.ends_with("opencode_plugin.ts"));
-    assert!(plugin_path.is_file());
-    let plugin_directory = plugin_path.parent().expect("plugin directory");
-    assert!(plugin_directory.file_name().is_some_and(|name| name
+    let reporter_path = PathBuf::from(config["plugin"][0].as_str().expect("reporter path"));
+    assert!(reporter_path.ends_with("opencode_plugin.ts"));
+    assert!(reporter_path.is_file());
+    let reporter_directory = reporter_path.parent().expect("reporter directory");
+    assert!(reporter_directory.file_name().is_some_and(|name| name
         .to_string_lossy()
         .starts_with("pisolino-opencode-plugin-")));
     for name in ["opencode_socket_writer.ts", "opencode_shutdown_gate.ts"] {
-        assert!(plugin_directory.join(name).is_file(), "{name}");
+        assert!(reporter_directory.join(name).is_file(), "{name}");
     }
     let socket_directory = socket_path.parent().unwrap().to_path_buf();
-    let plugin_directory = plugin_directory.to_path_buf();
+    let reporter_directory = reporter_directory.to_path_buf();
     drop(launch.runtime);
     assert!(!socket_directory.exists(), "socket directory leaked");
-    assert!(!plugin_directory.exists(), "plugin directory leaked");
+    assert!(!reporter_directory.exists(), "reporter directory leaked");
 }
 
 #[test]

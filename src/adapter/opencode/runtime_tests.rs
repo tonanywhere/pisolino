@@ -9,7 +9,7 @@ use crate::adapter::{
 use serde_json::Value;
 use std::{ffi::OsString, io::Write, os::unix::ffi::OsStringExt, time::Instant};
 
-const VALID_SNAPSHOT: &[u8] = b"{\"version\":1,\"type\":\"snapshot\",\"seq\":1,\"auth\":\"secret\",\"session_id\":\"session\",\"cwd\":\"/tmp\",\"saved_history\":true,\"busy\":false}\n";
+const VALID_OBSERVATION: &[u8] = b"{\"version\":1,\"type\":\"snapshot\",\"seq\":1,\"auth\":\"secret\",\"session_id\":\"session\",\"cwd\":\"/tmp\",\"saved_history\":true,\"busy\":false}\n";
 
 #[test]
 fn a_valid_record_after_fail_closed_cannot_restore_state() {
@@ -17,7 +17,7 @@ fn a_valid_record_after_fail_closed_cannot_restore_state() {
     runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     let mut payload = b"{\"version\":1,\"type\":\"bogus\",\"auth\":\"secret\"}\n".to_vec();
-    payload.extend_from_slice(VALID_SNAPSHOT);
+    payload.extend_from_slice(VALID_OBSERVATION);
     peer.write_all(&payload).unwrap();
     runtime.pump(&[]).unwrap();
     assert!(runtime.disconnected());
@@ -29,7 +29,7 @@ fn a_valid_record_after_fail_closed_cannot_restore_state() {
 fn a_peer_that_is_not_the_child_is_ignored() {
     let (mut runtime, mut peer) = test_runtime();
     runtime.set_client_pid(std::process::id().wrapping_add(1));
-    peer.write_all(VALID_SNAPSHOT).unwrap();
+    peer.write_all(VALID_OBSERVATION).unwrap();
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.state(), AgentState::Unknown);
     assert!(runtime.resume_target().is_none());
@@ -39,7 +39,7 @@ fn a_peer_that_is_not_the_child_is_ignored() {
 #[test]
 fn a_connection_without_a_client_pid_is_ignored() {
     let (mut runtime, mut peer) = test_runtime();
-    peer.write_all(VALID_SNAPSHOT).unwrap();
+    peer.write_all(VALID_OBSERVATION).unwrap();
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.state(), AgentState::Unknown);
     assert!(runtime.resume_target().is_none());
@@ -106,9 +106,9 @@ fn disconnect_window_requires_the_full_period() {
 }
 
 #[test]
-fn resume_args_put_cwd_then_session_then_persistent() {
+fn resume_args_put_cwd_then_session_then_replayed_options() {
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = args(&["--model", "a/b"]);
+    runtime.replayed_options = args(&["--model", "a/b"]);
     let mut record = snapshot(1, Some("ses_1"), Some(true), Some(false));
     record.cwd = Some("/tmp/p".into());
     runtime.observe_test(record);
@@ -143,12 +143,12 @@ fn initial_arguments_are_exact_bytes_and_resume_drops_one_shot_input() {
     let launch = Launch::parse(&original, true, false).unwrap();
     assert_eq!(launch.initial, original);
     assert_eq!(
-        launch.persistent,
+        launch.replayed_options,
         args(&["--model=opus", "--agent", "build"]),
     );
 
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     let mut record = snapshot(1, Some("exact-session-id"), Some(true), Some(false));
     record.cwd = Some("/tmp/actual".into());
     runtime.observe_test(record);
@@ -178,9 +178,9 @@ fn positionals_and_selectors_are_not_replayed() {
     ] {
         let launch = Launch::parse(&args(&values), true, false).unwrap();
         assert!(!launch.unsupervised, "{values:?}");
-        assert!(launch.persistent.is_empty(), "{values:?}");
+        assert!(launch.replayed_options.is_empty(), "{values:?}");
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.observe_test(snapshot(1, Some("new"), Some(true), Some(false)));
         assert_eq!(
             runtime.resume_args().unwrap(),
@@ -198,9 +198,9 @@ fn boolean_options_do_not_consume_positionals() {
         false,
     )
     .unwrap();
-    assert_eq!(launch.persistent, args(&["--no-replay", "--demo"]));
+    assert_eq!(launch.replayed_options, args(&["--no-replay", "--demo"]));
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert_eq!(
         runtime.resume_args().unwrap(),

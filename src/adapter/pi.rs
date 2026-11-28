@@ -1,5 +1,5 @@
 use self::{
-    launch::{launch_auth, Launch},
+    launch::{launch_token, Launch},
     runtime::PiRuntime,
 };
 use super::{Agent, AgentDriver, AgentSpec, ManagedLaunch};
@@ -15,7 +15,7 @@ const NAME: &str = "pi";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
-    helper: None,
+    reporter: None,
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
@@ -68,36 +68,34 @@ impl AgentDriver for Driver {
         let socket_path = socket_directory.path().join("control.sock");
         let listener = UnixListener::bind(&socket_path)?;
         listener.set_nonblocking(true)?;
-        let extension_directory = tempfile::Builder::new()
+        let reporter_directory = tempfile::Builder::new()
             .prefix("pisolino-pi-extension-")
             .tempdir()?;
-        let extension_path = extension_directory.path().join("pi_extension.ts");
-        std::fs::write(&extension_path, include_str!("pi_extension.ts"))?;
+        let reporter_path = reporter_directory.path().join("pi_extension.ts");
+        std::fs::write(&reporter_path, include_str!("pi_extension.ts"))?;
         std::fs::write(
-            extension_directory.path().join("pi_socket_writer.ts"),
+            reporter_directory.path().join("pi_socket_writer.ts"),
             include_str!("pi_socket_writer.ts"),
         )?;
         std::fs::write(
-            extension_directory.path().join("pi_shutdown_gate.ts"),
+            reporter_directory.path().join("pi_shutdown_gate.ts"),
             include_str!("pi_shutdown_gate.ts"),
         )?;
-        let auth = launch_auth()?;
-        let connected = self
-            .launch
-            .inject_extension(args, extension_path.as_os_str());
+        let token = launch_token()?;
+        let connected = self.launch.inject_reporter(args, reporter_path.as_os_str());
         let env = vec![
             (
                 "PISOLINO_PI_SOCKET".into(),
                 socket_path.clone().into_os_string(),
             ),
-            ("PISOLINO_PI_AUTH".into(), auth.clone().into()),
+            ("PISOLINO_PI_AUTH".into(), token.clone().into()),
         ];
         let runtime = PiRuntime::new(
             socket_directory,
             listener,
-            extension_directory,
-            auth,
-            self.launch.persistent.clone(),
+            reporter_directory,
+            token,
+            self.launch.replayed_options.clone(),
             self.launch.replayable,
         );
         Ok(ManagedLaunch {

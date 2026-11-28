@@ -287,7 +287,7 @@ fn idle_prompt_without_a_prompt_never_proves_saved_history() {
 }
 
 #[test]
-fn records_with_the_wrong_auth_or_version_change_nothing() {
+fn records_with_the_wrong_token_or_version_change_nothing() {
     let mut state = completed("s");
     let stale = json!({
         "version": 2,

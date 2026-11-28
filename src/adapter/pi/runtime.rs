@@ -55,10 +55,10 @@ struct OutboundRecord {
 
 pub struct PiRuntime {
     _socket_directory: TempDir,
-    _extension_directory: TempDir,
+    _reporter_directory: TempDir,
     listener: UnixListener,
-    auth: String,
-    persistent: Vec<OsString>,
+    token: String,
+    replayed_options: Vec<OsString>,
     replayable: bool,
     state: PiState,
     decoder: PiDecoder,
@@ -86,18 +86,18 @@ impl PiRuntime {
     pub(super) fn new(
         socket_directory: TempDir,
         listener: UnixListener,
-        extension_directory: TempDir,
-        auth: String,
-        persistent: Vec<OsString>,
+        reporter_directory: TempDir,
+        token: String,
+        replayed_options: Vec<OsString>,
         replayable: bool,
     ) -> Self {
         let mut runtime = Self {
             _socket_directory: socket_directory,
-            _extension_directory: extension_directory,
+            _reporter_directory: reporter_directory,
             listener,
-            persistent,
+            replayed_options,
             replayable,
-            state: PiState::new(auth.clone()),
+            state: PiState::new(token.clone()),
             decoder: PiDecoder::new(),
             stream: None,
             client_pid: None,
@@ -112,7 +112,7 @@ impl PiRuntime {
             lost: false,
             lost_at: None,
             next_request_id: 0,
-            auth,
+            token,
         };
         runtime.refresh_fds();
         runtime
@@ -123,16 +123,16 @@ impl PiRuntime {
         socket_directory: TempDir,
         listener: UnixListener,
         socket_path: PathBuf,
-        auth: String,
+        token: String,
     ) -> (Self, UnixStream) {
-        let extension_directory = tempfile::tempdir().unwrap();
+        let reporter_directory = tempfile::tempdir().unwrap();
         let peer = UnixStream::connect(&socket_path).unwrap();
         (
             Self::new(
                 socket_directory,
                 listener,
-                extension_directory,
-                auth,
+                reporter_directory,
+                token,
                 Vec::new(),
                 true,
             ),
@@ -271,7 +271,7 @@ impl PiRuntime {
             "session_file": pending.session_file,
             "cwd": pending.cwd,
             "seq": pending.seq,
-            "auth": self.auth,
+            "auth": self.token,
         })
     }
 
@@ -328,7 +328,7 @@ impl PiRuntime {
             }
             Some("ready") => {
                 if record.version != Some(PI_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -350,7 +350,7 @@ impl PiRuntime {
             }
             Some("rejected") => {
                 if record.version != Some(PI_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -379,7 +379,7 @@ impl PiRuntime {
             }
             Some("accepted") => {
                 if record.version != Some(PI_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -609,7 +609,7 @@ impl AgentRuntime for PiRuntime {
             .and_then(|identity| identity.session_file.as_deref())
             .ok_or("pi session has no session file")?;
         let mut args = vec!["--session".into(), session_file.into()];
-        args.extend(self.persistent.iter().cloned());
+        args.extend(self.replayed_options.iter().cloned());
         Ok(args)
     }
 

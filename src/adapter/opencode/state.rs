@@ -9,7 +9,7 @@ pub(super) struct OpencodeIdentity {
 }
 
 pub(crate) struct OpencodeState {
-    expected_auth: String,
+    expected_token: String,
     last_seq: Option<u64>,
     identity: Option<OpencodeIdentity>,
     identity_key: Option<String>,
@@ -20,9 +20,9 @@ pub(crate) struct OpencodeState {
 }
 
 impl OpencodeState {
-    pub(crate) fn new(expected_auth: String) -> Self {
+    pub(crate) fn new(expected_token: String) -> Self {
         Self {
-            expected_auth,
+            expected_token,
             last_seq: None,
             identity: None,
             identity_key: None,
@@ -59,8 +59,8 @@ impl OpencodeState {
         };
         if record.version != Some(OPENCODE_PROTOCOL_VERSION)
             || record.record_type.as_deref() != Some("snapshot")
-            || self.expected_auth.is_empty()
-            || record.auth.as_deref() != Some(self.expected_auth.as_str())
+            || self.expected_token.is_empty()
+            || record.token.as_deref() != Some(self.expected_token.as_str())
             || record.session_id.as_deref() == Some("")
             || record.cwd.as_deref().is_none_or(str::is_empty)
             || self.last_seq.is_some_and(|previous| seq <= previous)

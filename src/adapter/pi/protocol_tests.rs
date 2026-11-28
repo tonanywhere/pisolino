@@ -45,7 +45,7 @@ fn pi_decoder_accepts_the_exact_wire_snapshot() {
     assert_eq!(record.version, Some(PI_PROTOCOL_VERSION));
     assert_eq!(record.record_type.as_deref(), Some("snapshot"));
     assert_eq!(record.seq, Some(7));
-    assert_eq!(record.auth.as_deref(), Some("secret"));
+    assert_eq!(record.token.as_deref(), Some("secret"));
     assert_eq!(record.session_id.as_deref(), Some("session"));
     assert_eq!(record.session_file.as_deref(), Some("/tmp/session.jsonl"));
     assert_eq!(record.cwd.as_deref(), Some("/tmp"));

@@ -2,7 +2,7 @@ use super::*;
 use serde_json::{json, Value};
 
 #[test]
-fn relay_reduces_payloads_and_drops_subagent_context() {
+fn reporter_reduces_payloads_and_drops_subagent_context() {
     let payload = json!({
         "session_id": "s",
         "transcript_path": "/tmp/t.jsonl",
@@ -41,17 +41,17 @@ fn hook_command_quotes_and_strips_only_a_replaced_path() {
     assert_eq!(quote_exe("/tmp/pisolino"), "'/tmp/pisolino' __claude-hook");
     assert_eq!(quote_exe("/tmp/it's"), "'/tmp/it'\\''s' __claude-hook");
 
-    assert_eq!(relay_path("/tmp/pisolino"), ("/tmp/pisolino", false));
+    assert_eq!(reporter_path("/tmp/pisolino"), ("/tmp/pisolino", false));
 
     let directory = tempfile::tempdir().unwrap();
     let deleted_name = directory.path().join("pisolino (deleted)");
     std::fs::write(&deleted_name, b"").unwrap();
     let deleted_text = deleted_name.to_string_lossy().into_owned();
-    assert_eq!(relay_path(&deleted_text), (deleted_text.as_str(), true));
+    assert_eq!(reporter_path(&deleted_text), (deleted_text.as_str(), true));
 
     let replaced = directory.path().join("pisolino");
     std::fs::write(&replaced, b"").unwrap();
     let replaced_text = replaced.to_string_lossy().into_owned();
     let with_suffix = format!("{replaced_text} (deleted)");
-    assert_eq!(relay_path(&with_suffix), (replaced_text.as_str(), true));
+    assert_eq!(reporter_path(&with_suffix), (replaced_text.as_str(), true));
 }

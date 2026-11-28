@@ -11,7 +11,7 @@ fn snapshot(
         record_type: Some("snapshot".into()),
         request_id: None,
         seq: Some(seq),
-        auth: Some("secret".into()),
+        token: Some("secret".into()),
         session_id: session_id.map(str::to_owned),
         cwd: Some("/tmp".into()),
         saved_history,
@@ -166,7 +166,7 @@ fn empty_session_id_revokes() {
 fn invalid_records_revoke_idle_eligibility() {
     for mutate in [
         |record: &mut OpencodeRecord| record.version = Some(2),
-        |record: &mut OpencodeRecord| record.auth = Some("wrong".into()),
+        |record: &mut OpencodeRecord| record.token = Some("wrong".into()),
         |record: &mut OpencodeRecord| record.cwd = Some(String::new()),
         |record: &mut OpencodeRecord| record.record_type = Some("ready".into()),
     ] {

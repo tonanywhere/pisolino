@@ -268,7 +268,7 @@ fn launch_preserves_options_but_removes_prompt_and_attachments_on_resume() {
         "-C",
         "/tmp/a b",
     ];
-    let mut configured = Codex::new(launch.persistent);
+    let mut configured = Codex::new(launch.replayed_options);
     configured.observe_client(&json!({"id": 7, "method": "thread/resume"}));
     configured.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp/a b", "thread": {"id": "exact", "status": {"type": "idle"}}}}));
     assert_eq!(
@@ -299,7 +299,7 @@ fn exact_resume_wake_does_not_replay_picker_options() {
         .map(Into::into),
     )
     .unwrap();
-    let mut adapter = Codex::new(launch.persistent);
+    let mut adapter = Codex::new(launch.replayed_options);
     adapter.observe_client(&json!({"id": 7, "method": "thread/resume"}));
     adapter.observe_server(&json!({"id": 7, "result": {"cwd": "/tmp", "thread": {
         "id": "exact", "status": {"type": "idle"}, "turns": [1]

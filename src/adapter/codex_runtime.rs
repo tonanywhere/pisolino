@@ -58,7 +58,7 @@ impl CodexRuntime {
     pub fn new(
         endpoint: Endpoint,
         upstream: PathBuf,
-        persistent: Vec<OsString>,
+        replayed_options: Vec<OsString>,
         permissions: Option<String>,
         workspace_count: usize,
     ) -> Self {
@@ -68,7 +68,7 @@ impl CodexRuntime {
             proxies: Vec::new(),
             handshakes: Vec::new(),
             next_connection: 0,
-            adapter: Codex::with_config(persistent, permissions, workspace_count),
+            adapter: Codex::with_config(replayed_options, permissions, workspace_count),
             fds: Vec::new(),
             dropped: 0,
             disconnected_at: None,

@@ -95,8 +95,8 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
         && next.is_some_and(|token| matches!(token.to_str(), Some("true") | Some("false")))
 }
 
-fn unsupervised(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> bool {
-    if !stdin_is_tty || plugin_blocked {
+fn unsupervised(args: &[OsString], stdin_is_tty: bool, reporter_blocked: bool) -> bool {
+    if !stdin_is_tty || reporter_blocked {
         return true;
     }
     let mut index = 0;
@@ -137,7 +137,7 @@ fn unsupervised(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> 
 #[derive(Debug)]
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
-    pub(super) persistent: Vec<OsString>,
+    pub(super) replayed_options: Vec<OsString>,
     pub(super) unsupervised: bool,
 }
 
@@ -145,16 +145,16 @@ impl Launch {
     pub(super) fn parse(
         args: &[OsString],
         stdin_is_tty: bool,
-        plugin_blocked: bool,
+        reporter_blocked: bool,
     ) -> Result<Self> {
-        if unsupervised(args, stdin_is_tty, plugin_blocked) {
+        if unsupervised(args, stdin_is_tty, reporter_blocked) {
             return Ok(Self {
                 initial: args.to_vec(),
-                persistent: Vec::new(),
+                replayed_options: Vec::new(),
                 unsupervised: true,
             });
         }
-        let mut persistent = Vec::new();
+        let mut replayed_options = Vec::new();
         let mut index = 0;
         while index < args.len() {
             let arg = &args[index];
@@ -172,9 +172,9 @@ impl Launch {
                 continue;
             }
             if value.starts_with('-') {
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 if consumed {
-                    persistent.push(args[index + 1].clone());
+                    replayed_options.push(args[index + 1].clone());
                     index += 2;
                 } else {
                     index += 1;
@@ -185,13 +185,13 @@ impl Launch {
         }
         Ok(Self {
             initial: args.to_vec(),
-            persistent,
+            replayed_options,
             unsupervised: false,
         })
     }
 }
 
-pub(super) fn launch_auth() -> Result<String> {
+pub(super) fn launch_token() -> Result<String> {
     let mut file = std::fs::File::open("/dev/urandom")?;
     let mut bytes = [0u8; 32];
     file.read_exact(&mut bytes)?;

@@ -31,7 +31,7 @@ fn supervised_launch_preserves_arbitrary_option_values_for_resume() {
     let expected: Vec<std::ffi::OsString> = ["--profile", "custom", "-c", "model=x"]
         .map(Into::into)
         .to_vec();
-    assert_eq!(launch.persistent, expected);
+    assert_eq!(launch.replayed_options, expected);
     assert_eq!(&launch.initial[..args.len()], args);
 }
 
@@ -152,7 +152,7 @@ fn boolean_options_do_not_replay_the_initial_prompt() {
     let args = ["--worktree", "initial prompt"].map(Into::into).to_vec();
     let launch = Launch::parse(&args).unwrap();
     let expected: Vec<std::ffi::OsString> = ["--worktree"].map(Into::into).to_vec();
-    assert_eq!(launch.persistent, expected);
+    assert_eq!(launch.replayed_options, expected);
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn inline_images_are_not_replayed_and_inline_remote_is_replaced() {
         .iter()
         .any(|arg| arg == "--remote=unix:///tmp/external.sock"));
     let expected: Vec<std::ffi::OsString> = ["--profile", "custom"].map(Into::into).to_vec();
-    assert_eq!(launch.persistent, expected);
+    assert_eq!(launch.replayed_options, expected);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
     .to_vec();
     let launch = Launch::parse(&args).unwrap();
     assert!(!launch.unsupervised);
-    assert!(launch.persistent.is_empty());
+    assert!(launch.replayed_options.is_empty());
     assert_eq!(
         launch.initial,
         [

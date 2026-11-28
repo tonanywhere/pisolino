@@ -36,8 +36,11 @@ fn wants_version(args: &[std::ffi::OsString]) -> bool {
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if let Some(helper) = args.first().and_then(|arg| pisolino::adapter::helper(arg)) {
-        return helper();
+    if let Some(reporter) = args
+        .first()
+        .and_then(|arg| pisolino::adapter::reporter(arg))
+    {
+        return reporter();
     }
     if args
         .first()

@@ -34,7 +34,7 @@ fn direct_commands_are_unsupervised_while_option_values_stay_supervised() {
 }
 
 #[test]
-fn resume_replays_only_persistent_options() {
+fn resume_replays_only_replayed_options() {
     let launch = Launch::parse(
         &args(&[
             "--model",
@@ -51,7 +51,7 @@ fn resume_replays_only_persistent_options() {
     )
     .unwrap();
     assert_eq!(
-        launch.persistent,
+        launch.replayed_options,
         args(&["--model", "sonnet", "--add-dir", "a", "b"])
     );
     assert!(launch.replayable);
@@ -68,7 +68,7 @@ fn channel_options_consume_every_server() {
     assert!(!launch.unsupervised);
     assert!(!launch.replayable);
     assert_eq!(
-        launch.persistent,
+        launch.replayed_options,
         args(&["--channels", "server:a", "server:b", "agents"])
     );
 }
@@ -76,12 +76,12 @@ fn channel_options_consume_every_server() {
 #[test]
 fn inline_variadic_options_never_swallow_the_prompt() {
     let inline = Launch::parse(&args(&["--allowed-tools=Bash", "fix the bug"]), true).unwrap();
-    assert_eq!(inline.persistent, args(&["--allowed-tools=Bash"]));
+    assert_eq!(inline.replayed_options, args(&["--allowed-tools=Bash"]));
     assert!(inline.replayable);
 
     let separate = Launch::parse(&args(&["--add-dir", "/x", "fix the bug"]), true).unwrap();
     assert_eq!(
-        separate.persistent,
+        separate.replayed_options,
         args(&["--add-dir", "/x", "fix the bug"])
     );
 }
@@ -110,7 +110,7 @@ fn ambiguous_or_unreproducible_options_disable_hibernation() {
 #[test]
 fn separator_stops_parsing_and_settings_are_detected_in_both_forms() {
     let launch = Launch::parse(&args(&["--model", "sonnet", "--", "--resume", "x"]), true).unwrap();
-    assert_eq!(launch.persistent, args(&["--model", "sonnet"]));
+    assert_eq!(launch.replayed_options, args(&["--model", "sonnet"]));
     assert!(launch.replayable);
     assert!(!launch.has_settings);
 

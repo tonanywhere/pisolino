@@ -1,4 +1,4 @@
-use super::relay::{HOOK_EVENTS, PROTOCOL_VERSION};
+use super::reporter::{HOOK_EVENTS, PROTOCOL_VERSION};
 use crate::adapter::{AgentState, ResumeTarget};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ pub(super) struct Identity {
 }
 
 pub(crate) struct ClaudeState {
-    expected_auth: String,
+    expected_token: String,
     launch_cwd: PathBuf,
     pub(super) identity: Option<Identity>,
     pub(super) turn_active: bool,
@@ -22,9 +22,9 @@ pub(crate) struct ClaudeState {
 }
 
 impl ClaudeState {
-    pub(crate) fn new(expected_auth: String, launch_cwd: PathBuf) -> Self {
+    pub(crate) fn new(expected_token: String, launch_cwd: PathBuf) -> Self {
         Self {
-            expected_auth,
+            expected_token,
             launch_cwd,
             identity: None,
             turn_active: false,
@@ -61,7 +61,7 @@ impl ClaudeState {
         if object.get("version").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
             return;
         }
-        if object.get("auth").and_then(Value::as_str) != Some(self.expected_auth.as_str()) {
+        if object.get("auth").and_then(Value::as_str) != Some(self.expected_token.as_str()) {
             return;
         }
         let Some(session_id) = object

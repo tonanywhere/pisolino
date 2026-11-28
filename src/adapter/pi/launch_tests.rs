@@ -43,8 +43,8 @@ fn pi_interactive_launches_are_supervised() {
 }
 
 #[test]
-fn pi_persistent_options_drop_prompts_attachments_and_selectors() {
-    for (values, persistent) in [
+fn pi_replayed_options_drop_prompts_attachments_and_selectors() {
+    for (values, replayed_options) in [
         (vec![], vec![]),
         (
             vec!["--model", "sonnet", "fix it"],
@@ -58,7 +58,11 @@ fn pi_persistent_options_drop_prompts_attachments_and_selectors() {
         (vec!["@img.png", "hi"], vec![]),
     ] {
         let launch = Launch::parse(&args(&values), true).unwrap();
-        assert_eq!(launch.persistent, args(&persistent), "{values:?}");
+        assert_eq!(
+            launch.replayed_options,
+            args(&replayed_options),
+            "{values:?}"
+        );
     }
 }
 
@@ -66,14 +70,14 @@ fn pi_persistent_options_drop_prompts_attachments_and_selectors() {
 fn pi_inline_selector_spelling_is_an_extension_flag() {
     let launch = Launch::parse(&args(&["--session=/p"]), true).unwrap();
     assert!(launch.replayable);
-    assert_eq!(launch.persistent, args(&["--session=/p"]));
+    assert_eq!(launch.replayed_options, args(&["--session=/p"]));
 }
 
 #[test]
 fn pi_ambiguous_extension_flags_disable_hibernation() {
     let boolean_flag = Launch::parse(&args(&["--preset", "fast", "hi"]), true).unwrap();
     assert!(!boolean_flag.replayable);
-    assert!(boolean_flag.persistent.is_empty());
+    assert!(boolean_flag.replayed_options.is_empty());
 
     let inline_flag = Launch::parse(&args(&["--preset=fast"]), true).unwrap();
     assert!(inline_flag.replayable);
@@ -90,7 +94,7 @@ fn pi_extension_injection_keeps_the_option_boundary() {
     )
     .unwrap();
     assert_eq!(
-        launch.inject_extension(&launch.initial, OsStr::new("/tmp/owned.ts")),
+        launch.inject_reporter(&launch.initial, OsStr::new("/tmp/owned.ts")),
         args(&[
             "--extension",
             "/tmp/user.ts",
@@ -103,7 +107,7 @@ fn pi_extension_injection_keeps_the_option_boundary() {
 
     let bare = Launch::parse(&args(&["prompt"]), true).unwrap();
     assert_eq!(
-        bare.inject_extension(&bare.initial, OsStr::new("/tmp/owned.ts")),
+        bare.inject_reporter(&bare.initial, OsStr::new("/tmp/owned.ts")),
         args(&["prompt", "--extension", "/tmp/owned.ts"])
     );
 }
@@ -112,13 +116,13 @@ fn pi_extension_injection_keeps_the_option_boundary() {
 fn pi_extension_injection_does_not_become_an_option_value() {
     let missing_value = Launch::parse(&args(&["--model"]), true).unwrap();
     assert_eq!(
-        missing_value.inject_extension(&missing_value.initial, OsStr::new("/tmp/owned.ts")),
+        missing_value.inject_reporter(&missing_value.initial, OsStr::new("/tmp/owned.ts")),
         args(&["--extension", "/tmp/owned.ts", "--model"])
     );
 
     let separator_value = Launch::parse(&args(&["--system-prompt", "--", "foo"]), true).unwrap();
     assert_eq!(
-        separator_value.inject_extension(&separator_value.initial, OsStr::new("/tmp/owned.ts")),
+        separator_value.inject_reporter(&separator_value.initial, OsStr::new("/tmp/owned.ts")),
         args(&[
             "--system-prompt",
             "--",

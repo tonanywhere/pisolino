@@ -5,7 +5,7 @@ import { LifecycleWriter, type LifecycleSocket } from "./pi_socket_writer.ts";
 import { ShutdownGate, ControlBuffer, type Control, type Snapshot } from "./pi_shutdown_gate.ts";
 
 const SOCKET_ENV = "PISOLINO_PI_SOCKET";
-const AUTH_ENV = "PISOLINO_PI_AUTH";
+const TOKEN_ENV = "PISOLINO_PI_AUTH";
 const ACCEPTED_DELIVERY_TIMEOUT_MS = 1000;
 const MAX_RECORD_BYTES = 64 * 1024;
 const SNAPSHOT_INTERVAL_MS = 250;
@@ -30,12 +30,12 @@ function hasSavedHistory(sessionFile: string | undefined, sessionManager: Extens
 		.some(entry => entry.type === "message" && (entry.message.role === "user" || entry.message.role === "assistant"));
 }
 
-export default function piExtension(pi: ExtensionAPI): void {
+export default function piReporter(pi: ExtensionAPI): void {
 	const configuredSocketPath = process.env[SOCKET_ENV];
-	const configuredAuth = process.env[AUTH_ENV];
-	if (!configuredSocketPath || !configuredAuth) return;
+	const configuredToken = process.env[TOKEN_ENV];
+	if (!configuredSocketPath || !configuredToken) return;
 	const socketPath: string = configuredSocketPath;
-	const auth: string = configuredAuth;
+	const token: string = configuredToken;
 
 	let closed = false;
 	let connection: Socket | undefined;
@@ -162,7 +162,7 @@ export default function piExtension(pi: ExtensionAPI): void {
 			session_file: request.session_file,
 			cwd: request.cwd,
 			seq: request.seq,
-			auth,
+			auth: token,
 		});
 		if (!queued || type !== "accepted") return queued;
 		const currentWriter = writer;
@@ -197,7 +197,7 @@ export default function piExtension(pi: ExtensionAPI): void {
 			typeof record.request_id === "string" &&
 			typeof record.session_id === "string" &&
 			Number.isSafeInteger(record.seq) &&
-			record.auth === auth &&
+			record.auth === token &&
 			(record.session_file === null || typeof record.session_file === "string") &&
 			typeof record.cwd === "string"
 		);
@@ -259,7 +259,7 @@ export default function piExtension(pi: ExtensionAPI): void {
 			version: 1,
 			type: "snapshot",
 			seq: nextSequence(),
-			auth,
+			auth: token,
 			session_id: sessionId,
 			session_file: sessionFile,
 			cwd: ctx.cwd,

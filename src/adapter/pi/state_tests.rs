@@ -108,7 +108,7 @@ fn pi_malformed_snapshots_revoke_a_confirmed_target() {
         |record| record.seq = None,
         |record| record.record_type = Some("other".into()),
         |record| record.version = None,
-        |record| record.auth = None,
+        |record| record.token = None,
     ];
     for mutate in mutations {
         let mut state = PiState::new("secret".into());
@@ -157,9 +157,9 @@ fn pi_invalid_records_revoke_idle_eligibility() {
 
     state.observe(valid(3));
     assert_eq!(state.state(), AgentState::Idle);
-    let mut wrong_auth = valid(4);
-    wrong_auth.auth = Some("wrong".into());
-    state.observe(wrong_auth);
+    let mut wrong_token = valid(4);
+    wrong_token.token = Some("wrong".into());
+    state.observe(wrong_token);
     assert_eq!(state.state(), AgentState::Unknown);
     assert!(state.resume_target().is_none());
 

@@ -22,7 +22,7 @@ pub struct ClaudeRuntime {
     socket: UnixDatagram,
     fds: [PollFd; 1],
     state: ClaudeState,
-    persistent: Vec<OsString>,
+    replayed_options: Vec<OsString>,
     replayable: bool,
     shutdown_started: Option<Instant>,
     next_shutdown: Instant,
@@ -32,9 +32,9 @@ impl ClaudeRuntime {
     pub(crate) fn new(
         socket_directory: TempDir,
         socket: UnixDatagram,
-        auth: String,
+        token: String,
         launch_cwd: PathBuf,
-        persistent: Vec<OsString>,
+        replayed_options: Vec<OsString>,
         replayable: bool,
     ) -> Self {
         let fds = [PollFd {
@@ -45,8 +45,8 @@ impl ClaudeRuntime {
             _socket_directory: socket_directory,
             socket,
             fds,
-            state: ClaudeState::new(auth, launch_cwd),
-            persistent,
+            state: ClaudeState::new(token, launch_cwd),
+            replayed_options,
             replayable,
             shutdown_started: None,
             next_shutdown: Instant::now(),
@@ -92,7 +92,7 @@ impl AgentRuntime for ClaudeRuntime {
             OsString::from("--resume"),
             OsString::from(&target.session_id),
         ];
-        args.extend(self.persistent.iter().cloned());
+        args.extend(self.replayed_options.iter().cloned());
         Ok(args)
     }
 

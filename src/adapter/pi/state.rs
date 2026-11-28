@@ -10,7 +10,7 @@ pub(super) struct PiIdentity {
 }
 
 pub(crate) struct PiState {
-    expected_auth: String,
+    expected_token: String,
     last_seq: Option<u64>,
     identity: Option<PiIdentity>,
     identity_key: Option<String>,
@@ -21,9 +21,9 @@ pub(crate) struct PiState {
 }
 
 impl PiState {
-    pub(crate) fn new(expected_auth: String) -> Self {
+    pub(crate) fn new(expected_token: String) -> Self {
         Self {
-            expected_auth,
+            expected_token,
             last_seq: None,
             identity: None,
             identity_key: None,
@@ -62,8 +62,8 @@ impl PiState {
         };
         if record.version != Some(PI_PROTOCOL_VERSION)
             || record.record_type.as_deref() != Some("snapshot")
-            || self.expected_auth.is_empty()
-            || record.auth.as_deref() != Some(self.expected_auth.as_str())
+            || self.expected_token.is_empty()
+            || record.token.as_deref() != Some(self.expected_token.as_str())
             || record.session_id.as_deref().is_none_or(str::is_empty)
             || record.cwd.as_deref().is_none_or(str::is_empty)
             || record.session_file.as_deref().is_some_and(str::is_empty)

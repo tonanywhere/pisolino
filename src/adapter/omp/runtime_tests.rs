@@ -24,12 +24,12 @@ fn initial_arguments_are_exact_bytes_and_resume_drops_one_shot_input() {
     let launch = Launch::parse(&original, true).unwrap();
     assert_eq!(launch.initial, original);
     assert_eq!(
-        launch.persistent,
+        launch.replayed_options,
         args(&["--model=opus", "--extension=user-extension.ts",]),
     );
 
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     runtime.replayable = launch.replayable;
     let mut record = snapshot(
         1,
@@ -70,7 +70,7 @@ fn selectors_and_bare_picker_are_not_replayed() {
         let launch = Launch::parse(&args(&values), true).unwrap();
         assert!(!launch.unsupervised);
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.replayable = launch.replayable;
         runtime.observe_test(snapshot(
             1,
@@ -97,9 +97,12 @@ fn known_valueless_options_do_not_consume_prompts_attachments_or_commands() {
         true,
     )
     .unwrap();
-    assert_eq!(launch.persistent, args(&["--no-extensions", "--no-tools"]));
+    assert_eq!(
+        launch.replayed_options,
+        args(&["--no-extensions", "--no-tools"])
+    );
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     runtime.replayable = launch.replayable;
     runtime.observe_test(snapshot(
         1,
@@ -130,7 +133,7 @@ fn known_valueless_options_do_not_consume_prompts_attachments_or_commands() {
     )
     .unwrap();
     assert_eq!(
-        attachment.persistent,
+        attachment.replayed_options,
         args(&["--no-extensions", "--no-tools"])
     );
     assert!(
@@ -151,10 +154,10 @@ fn ambiguous_long_options_disable_hibernation_before_prepare() {
     )
     .unwrap();
     assert!(!extension_shadow.replayable);
-    assert_eq!(extension_shadow.persistent, args(&[]));
+    assert_eq!(extension_shadow.replayed_options, args(&[]));
 
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = unknown.persistent.clone();
+    runtime.replayed_options = unknown.replayed_options.clone();
     runtime.replayable = unknown.replayable;
     runtime.observe_test(snapshot(
         1,
@@ -201,13 +204,13 @@ fn extension_shadowed_arities_disable_hibernation_for_trusted_and_discovered_ext
         assert!(!launch.replayable, "{values:?}");
         assert!(
             launch
-                .persistent
+                .replayed_options
                 .iter()
                 .all(|arg| arg != &OsString::from("initial prompt")),
             "{values:?}"
         );
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.replayable = launch.replayable;
         runtime.observe_test(snapshot(
             1,
@@ -231,10 +234,10 @@ fn extension_loader_values_are_not_replayed_or_prepared_when_shadowable() {
         let launch = Launch::parse(&initial, true).unwrap();
         assert_eq!(launch.initial, initial);
         assert!(!launch.replayable, "{loader}");
-        assert!(launch.persistent.is_empty(), "{loader}");
+        assert!(launch.replayed_options.is_empty(), "{loader}");
 
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.replayable = launch.replayable;
         runtime.observe_test(snapshot(
             1,
@@ -258,7 +261,7 @@ fn extension_loader_values_are_not_replayed_or_prepared_when_shadowable() {
     ] {
         let launch = Launch::parse(&args(&[loader, "initial prompt"]), true).unwrap();
         assert!(launch.replayable, "{loader}");
-        assert_eq!(launch.persistent, args(&[loader]));
+        assert_eq!(launch.replayed_options, args(&[loader]));
     }
 }
 

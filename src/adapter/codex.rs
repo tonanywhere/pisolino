@@ -16,7 +16,7 @@ const NAME: &str = "codex";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
-    helper: None,
+    reporter: None,
 };
 
 pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
@@ -64,7 +64,7 @@ const NON_INTERACTIVE: &[&str] = &[
     "--help",
     "-h",
 ];
-const PERSISTENT_VALUE_OPTIONS: &[&str] = &[
+const REPLAYED_VALUE_OPTIONS: &[&str] = &[
     "-m",
     "--model",
     "-s",
@@ -82,7 +82,7 @@ const PERSISTENT_VALUE_OPTIONS: &[&str] = &[
     "--add-dir",
 ];
 
-const PERSISTENT_BOOLEAN_OPTIONS: &[&str] = &[
+const REPLAYED_BOOLEAN_OPTIONS: &[&str] = &[
     "--no-alt-screen",
     "--approve-for-me",
     "--oss",
@@ -182,14 +182,13 @@ fn non_interactive_command(args: &[OsString]) -> bool {
             index = skip_image_values(args, index);
             continue;
         }
-        if matches!(value, "-C" | "--cd" | "--remote") || PERSISTENT_VALUE_OPTIONS.contains(&value)
-        {
+        if matches!(value, "-C" | "--cd" | "--remote") || REPLAYED_VALUE_OPTIONS.contains(&value) {
             index += 2;
             continue;
         }
         if attached_cwd(value).is_some()
             || compact_option_value(value)
-            || PERSISTENT_VALUE_OPTIONS
+            || REPLAYED_VALUE_OPTIONS
                 .iter()
                 .any(|option| inline_option_value(value, option))
             || value.starts_with("--remote=")
@@ -197,7 +196,7 @@ fn non_interactive_command(args: &[OsString]) -> bool {
             index += 1;
             continue;
         }
-        if PERSISTENT_BOOLEAN_OPTIONS.contains(&value) {
+        if REPLAYED_BOOLEAN_OPTIONS.contains(&value) {
             index += 1;
             continue;
         }
@@ -226,18 +225,17 @@ fn help_request(args: &[OsString]) -> bool {
             index = skip_image_values(args, index);
             continue;
         }
-        if matches!(value, "-C" | "--cd" | "--remote") || PERSISTENT_VALUE_OPTIONS.contains(&value)
-        {
+        if matches!(value, "-C" | "--cd" | "--remote") || REPLAYED_VALUE_OPTIONS.contains(&value) {
             index += 2;
             continue;
         }
         if attached_cwd(value).is_some()
             || compact_option_value(value)
-            || PERSISTENT_VALUE_OPTIONS
+            || REPLAYED_VALUE_OPTIONS
                 .iter()
                 .any(|option| inline_option_value(value, option))
             || value.starts_with("--remote=")
-            || PERSISTENT_BOOLEAN_OPTIONS.contains(&value)
+            || REPLAYED_BOOLEAN_OPTIONS.contains(&value)
         {
             index += 1;
             continue;
@@ -277,7 +275,7 @@ fn permission_config_override(value: &str) -> bool {
 #[derive(Debug)]
 pub struct Launch {
     pub initial: Vec<OsString>,
-    pub persistent: Vec<OsString>,
+    pub replayed_options: Vec<OsString>,
     /// `-p/--profile`: Codex's own config layer, served by the app server.
     pub profile: Option<String>,
     pub cwd: PathBuf,
@@ -295,8 +293,9 @@ pub struct Driver {
 }
 
 /// An app server started for one Codex profile. Codex applies `-p` on the
-/// client only, and a remote session is served with the daemon's provider, so
-/// a profile launch gets its own server carrying the profile's values.
+/// client only, and a remote session is served with the shared server's
+/// provider, so a profile launch gets its own server carrying the profile's
+/// values.
 struct ProfileServer {
     name: String,
     overrides: Vec<String>,
@@ -307,7 +306,7 @@ struct ProfileServer {
 
 impl Driver {
     /// A profile launch is served by its own app server; everything else keeps
-    /// using the shared daemon.
+    /// using the shared server.
     fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
         if let Some(name) = launch.profile.as_deref() {
             let path = self.home.join(format!("{name}.config.toml"));
@@ -482,7 +481,7 @@ impl AgentDriver for Driver {
         let runtime = CodexRuntime::new(
             endpoint,
             self.upstream.clone(),
-            self.launch.persistent.clone(),
+            self.launch.replayed_options.clone(),
             self.permissions.clone(),
             self.workspace_count,
         );
@@ -563,14 +562,14 @@ impl Launch {
         if non_interactive_command(args) || help_request(args) {
             return Ok(Self {
                 initial: Vec::new(),
-                persistent: Vec::new(),
+                replayed_options: Vec::new(),
                 profile: None,
                 cwd: std::env::current_dir()?,
                 raw: args.to_vec(),
                 unsupervised: true,
             });
         }
-        let mut persistent = Vec::new();
+        let mut replayed_options = Vec::new();
         let mut profile = None;
         let mut cwd = std::env::current_dir()?;
         let mut index = 0;
@@ -627,12 +626,12 @@ impl Launch {
                 if let Some(name) = attached_profile(value) {
                     profile = name.map(str::to_owned);
                 }
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 index += 1;
                 continue;
             }
-            if PERSISTENT_VALUE_OPTIONS.contains(&value) {
-                persistent.push(arg.clone());
+            if REPLAYED_VALUE_OPTIONS.contains(&value) {
+                replayed_options.push(arg.clone());
                 if let Some(next) = args.get(index + 1).filter(|next| *next != "--") {
                     if matches!(value, "-p" | "--profile") {
                         profile = next
@@ -640,7 +639,7 @@ impl Launch {
                             .filter(|name| profile_file_name(name))
                             .map(str::to_owned);
                     }
-                    persistent.push(next.clone());
+                    replayed_options.push(next.clone());
                     index += 2;
                 } else {
                     if matches!(value, "-p" | "--profile") {
@@ -650,8 +649,8 @@ impl Launch {
                 }
                 continue;
             }
-            if PERSISTENT_BOOLEAN_OPTIONS.contains(&value) {
-                persistent.push(arg.clone());
+            if REPLAYED_BOOLEAN_OPTIONS.contains(&value) {
+                replayed_options.push(arg.clone());
                 index += 1;
                 continue;
             }
@@ -659,7 +658,7 @@ impl Launch {
                 if let Some(name) = attached_profile(value) {
                     profile = name.map(str::to_owned);
                 }
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
             }
             index += 1;
         }
@@ -702,7 +701,7 @@ impl Launch {
         }
         Ok(Self {
             initial,
-            persistent,
+            replayed_options,
             profile,
             cwd,
             raw: args.to_vec(),
@@ -715,7 +714,7 @@ impl Launch {
 ///
 /// `None` when the file needs Codex's own layering — a table header, an array,
 /// an inline table, a multi-line string, or a line this reader cannot forward
-/// exactly. Those launches keep the shared daemon instead of starting a server
+/// exactly. Those launches keep the shared server instead of starting a server
 /// that is missing part of the profile.
 fn profile_overrides(text: &str) -> Option<Vec<String>> {
     let mut overrides = Vec::new();
@@ -870,13 +869,13 @@ pub struct Codex {
     state_owners: HashMap<String, u64>,
     requests: HashSet<(u64, String)>,
     commands: HashSet<(u64, String)>,
-    persistent: Vec<OsString>,
+    replayed_options: Vec<OsString>,
     fault: bool,
     session_selections: usize,
 }
 
 impl Codex {
-    pub fn new(persistent: Vec<OsString>) -> Self {
+    pub fn new(replayed_options: Vec<OsString>) -> Self {
         Self {
             permissions: None,
             effective_permissions: None,
@@ -892,17 +891,17 @@ impl Codex {
             state_owners: HashMap::new(),
             requests: HashSet::new(),
             commands: HashSet::new(),
-            persistent,
+            replayed_options,
             fault: false,
             session_selections: 0,
         }
     }
     pub(crate) fn with_config(
-        persistent: Vec<OsString>,
+        replayed_options: Vec<OsString>,
         permissions: Option<String>,
         workspace_count: usize,
     ) -> Self {
-        let mut adapter = Self::new(persistent);
+        let mut adapter = Self::new(replayed_options);
         adapter.permissions = permissions;
         adapter.configured_workspace_count = workspace_count;
         adapter.workspace_count = workspace_count;
@@ -911,7 +910,7 @@ impl Codex {
 
     pub(crate) fn reset_connection(&self) -> Self {
         Self::with_config(
-            self.persistent.clone(),
+            self.replayed_options.clone(),
             self.permissions.clone(),
             self.configured_workspace_count,
         )
@@ -1335,7 +1334,7 @@ impl Codex {
             .filter(|_| self.persisted)
             .ok_or("no saved Codex conversation is available for resume")?;
         let mut args = vec!["resume".into(), target.session_id.clone().into()];
-        args.extend(self.persistent.clone());
+        args.extend(self.replayed_options.clone());
         args.extend(["-C".into(), target.cwd.clone().into_os_string()]);
         Ok(args)
     }

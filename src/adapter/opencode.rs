@@ -1,5 +1,5 @@
 use self::{
-    launch::{launch_auth, Launch},
+    launch::{launch_token, Launch},
     runtime::OpencodeRuntime,
 };
 use super::{Agent, AgentDriver, AgentSpec, ManagedLaunch};
@@ -15,7 +15,7 @@ const NAME: &str = "opencode";
 pub const SPEC: AgentSpec = AgentSpec {
     name: NAME,
     build: agent,
-    helper: None,
+    reporter: None,
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
@@ -27,8 +27,8 @@ fn agent_with(
     stdin_is_tty: bool,
     is_set: impl Fn(&str) -> bool,
 ) -> Result<Agent> {
-    let plugin_blocked = is_set("OPENCODE_TUI_CONFIG") || is_set("OPENCODE_PURE");
-    let driver = Driver::new(args, stdin_is_tty, plugin_blocked)?;
+    let reporter_blocked = is_set("OPENCODE_TUI_CONFIG") || is_set("OPENCODE_PURE");
+    let driver = Driver::new(args, stdin_is_tty, reporter_blocked)?;
     Ok(if driver.launch.unsupervised {
         Agent::Unsupervised {
             program: NAME,
@@ -45,9 +45,9 @@ pub struct Driver {
 }
 
 impl Driver {
-    pub fn new(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> Result<Self> {
+    pub fn new(args: &[OsString], stdin_is_tty: bool, reporter_blocked: bool) -> Result<Self> {
         Ok(Self {
-            launch: Launch::parse(args, stdin_is_tty, plugin_blocked)?,
+            launch: Launch::parse(args, stdin_is_tty, reporter_blocked)?,
         })
     }
 }
@@ -79,32 +79,32 @@ impl AgentDriver for Driver {
         let socket_path = socket_directory.path().join("control.sock");
         let listener = UnixListener::bind(&socket_path)?;
         listener.set_nonblocking(true)?;
-        let plugin_directory = tempfile::Builder::new()
+        let reporter_directory = tempfile::Builder::new()
             .prefix("pisolino-opencode-plugin-")
             .tempdir()?;
-        let plugin_path = plugin_directory.path().join("opencode_plugin.ts");
-        std::fs::write(&plugin_path, include_str!("opencode_plugin.ts"))?;
+        let reporter_path = reporter_directory.path().join("opencode_plugin.ts");
+        std::fs::write(&reporter_path, include_str!("opencode_plugin.ts"))?;
         std::fs::write(
-            plugin_directory.path().join("opencode_socket_writer.ts"),
+            reporter_directory.path().join("opencode_socket_writer.ts"),
             include_str!("opencode_socket_writer.ts"),
         )?;
         std::fs::write(
-            plugin_directory.path().join("opencode_shutdown_gate.ts"),
+            reporter_directory.path().join("opencode_shutdown_gate.ts"),
             include_str!("opencode_shutdown_gate.ts"),
         )?;
-        let tui_config_path = plugin_directory.path().join("tui.json");
-        let plugin = plugin_path
+        let tui_config_path = reporter_directory.path().join("tui.json");
+        let reporter = reporter_path
             .to_str()
             .ok_or("opencode plugin path is not valid UTF-8")?;
-        let tui_config = serde_json::json!({ "plugin": [plugin] });
+        let tui_config = serde_json::json!({ "plugin": [reporter] });
         std::fs::write(&tui_config_path, serde_json::to_vec(&tui_config)?)?;
-        let auth = launch_auth()?;
+        let token = launch_token()?;
         let env = vec![
             (
                 "PISOLINO_OPENCODE_SOCKET".into(),
                 socket_path.clone().into_os_string(),
             ),
-            ("PISOLINO_OPENCODE_AUTH".into(), auth.clone().into()),
+            ("PISOLINO_OPENCODE_AUTH".into(), token.clone().into()),
             (
                 "OPENCODE_TUI_CONFIG".into(),
                 tui_config_path.into_os_string(),
@@ -113,9 +113,9 @@ impl AgentDriver for Driver {
         let runtime = OpencodeRuntime::new(
             socket_directory,
             listener,
-            plugin_directory,
-            auth,
-            self.launch.persistent.clone(),
+            reporter_directory,
+            token,
+            self.launch.replayed_options.clone(),
         );
         Ok(ManagedLaunch {
             args: args.to_vec(),

@@ -68,7 +68,7 @@ const ONE_SHOT_VALUE_OPTIONS: &[&str] = &[
 
 const ONE_SHOT_FLAGS: &[&str] = &["--continue", "-c", "--fork-session"];
 
-const NON_REPLAYABLE: &[&str] = &[
+const NON_REPLAYED_OPTIONS: &[&str] = &[
     "--worktree",
     "-w",
     "--environment",
@@ -168,7 +168,7 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
             next.is_some()
         };
     }
-    if in_table(OPTIONAL_OPTIONS, name) || in_table(NON_REPLAYABLE, name) {
+    if in_table(OPTIONAL_OPTIONS, name) || in_table(NON_REPLAYED_OPTIONS, name) {
         return optional_value(next);
     }
     false
@@ -220,7 +220,7 @@ fn unsupervised(args: &[OsString], stdin_is_tty: bool) -> bool {
 #[derive(Debug)]
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
-    pub(super) persistent: Vec<OsString>,
+    pub(super) replayed_options: Vec<OsString>,
     pub(super) unsupervised: bool,
     pub(super) replayable: bool,
     pub(super) has_settings: bool,
@@ -231,13 +231,13 @@ impl Launch {
         if unsupervised(args, stdin_is_tty) {
             return Ok(Self {
                 initial: args.to_vec(),
-                persistent: Vec::new(),
+                replayed_options: Vec::new(),
                 unsupervised: true,
                 replayable: true,
                 has_settings: false,
             });
         }
-        let mut persistent = Vec::new();
+        let mut replayed_options = Vec::new();
         let mut replayable = true;
         let mut has_settings = false;
         let mut index = 0;
@@ -263,26 +263,26 @@ impl Launch {
                 index += 1;
                 continue;
             }
-            if in_table(NON_REPLAYABLE, name) {
+            if in_table(NON_REPLAYED_OPTIONS, name) {
                 replayable = false;
             }
             if in_table(VARIADIC_OPTIONS, name) {
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 index += 1;
                 if inline_value(value).is_none() {
                     while index < args.len() && !is_option(&args[index]) {
-                        persistent.push(args[index].clone());
+                        replayed_options.push(args[index].clone());
                         index += 1;
                     }
                 }
             } else if in_table(STRING_OPTIONS, name)
                 || in_table(VALUELESS_OPTIONS, name)
                 || in_table(OPTIONAL_OPTIONS, name)
-                || in_table(NON_REPLAYABLE, name)
+                || in_table(NON_REPLAYED_OPTIONS, name)
             {
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 if consumed {
-                    persistent.push(args[index + 1].clone());
+                    replayed_options.push(args[index + 1].clone());
                     index += 2;
                 } else {
                     index += 1;
@@ -294,13 +294,13 @@ impl Launch {
                 {
                     replayable = false;
                 }
-                persistent.push(arg.clone());
+                replayed_options.push(arg.clone());
                 index += 1;
             }
         }
         Ok(Self {
             initial: args.to_vec(),
-            persistent,
+            replayed_options,
             unsupervised: false,
             replayable,
             has_settings,
@@ -308,7 +308,7 @@ impl Launch {
     }
 }
 
-pub(super) fn launch_auth() -> Result<String> {
+pub(super) fn launch_token() -> Result<String> {
     let mut file = std::fs::File::open("/dev/urandom")?;
     let mut bytes = [0u8; 32];
     file.read_exact(&mut bytes)?;

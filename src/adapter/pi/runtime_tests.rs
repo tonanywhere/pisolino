@@ -15,7 +15,7 @@ use std::{
 };
 
 #[test]
-fn resume_args_use_session_file_and_persistent_options() {
+fn resume_args_use_session_file_and_replayed_options() {
     let original = vec![
         OsString::from("--model"),
         OsString::from("opus"),
@@ -31,12 +31,12 @@ fn resume_args_use_session_file_and_persistent_options() {
     let launch = Launch::parse(&original, true).unwrap();
     assert_eq!(launch.initial, original);
     assert_eq!(
-        launch.persistent,
+        launch.replayed_options,
         args(&["--model", "opus", "--extension", "user.ts"])
     );
 
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     runtime.replayable = launch.replayable;
     let mut record = snapshot(
         1,
@@ -77,9 +77,9 @@ fn pi_selectors_and_bare_picker_are_not_replayed() {
     ] {
         let launch = Launch::parse(&args(&values), true).unwrap();
         assert!(!launch.unsupervised, "{values:?}");
-        assert!(launch.persistent.is_empty(), "{values:?}");
+        assert!(launch.replayed_options.is_empty(), "{values:?}");
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.replayable = launch.replayable;
         runtime.observe_test(snapshot(
             1,
@@ -102,9 +102,12 @@ fn pi_known_valueless_options_do_not_consume_prompts_or_attachments() {
         true,
     )
     .unwrap();
-    assert_eq!(launch.persistent, args(&["--no-extensions", "--no-tools"]));
+    assert_eq!(
+        launch.replayed_options,
+        args(&["--no-extensions", "--no-tools"])
+    );
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = launch.persistent.clone();
+    runtime.replayed_options = launch.replayed_options.clone();
     runtime.replayable = launch.replayable;
     runtime.observe_test(snapshot(
         1,
@@ -129,7 +132,7 @@ fn pi_known_valueless_options_do_not_consume_prompts_or_attachments() {
     )
     .unwrap();
     assert_eq!(
-        attachment.persistent,
+        attachment.replayed_options,
         args(&["--no-extensions", "--no-tools"])
     );
 }
@@ -140,7 +143,7 @@ fn pi_ambiguous_extension_flags_disable_hibernation_before_prepare() {
     assert!(!unknown.replayable);
 
     let (mut runtime, _peer) = test_runtime();
-    runtime.persistent = unknown.persistent.clone();
+    runtime.replayed_options = unknown.replayed_options.clone();
     runtime.replayable = unknown.replayable;
     runtime.observe_test(snapshot(
         1,
@@ -158,15 +161,15 @@ fn pi_inline_extension_flags_stay_replayable_but_separate_ones_do_not() {
     for loader in ["--preset=/tmp/user", "--extension=/tmp/user.ts"] {
         let launch = Launch::parse(&args(&[loader, "initial prompt"]), true).unwrap();
         assert!(launch.replayable, "{loader}");
-        assert_eq!(launch.persistent, args(&[loader]));
+        assert_eq!(launch.replayed_options, args(&[loader]));
     }
     for loader in ["--preset", "-zz"] {
         let launch = Launch::parse(&args(&[loader, "/tmp/user"]), true).unwrap();
         assert!(!launch.replayable, "{loader}");
-        assert!(launch.persistent.is_empty(), "{loader}");
+        assert!(launch.replayed_options.is_empty(), "{loader}");
 
         let (mut runtime, _peer) = test_runtime();
-        runtime.persistent = launch.persistent.clone();
+        runtime.replayed_options = launch.replayed_options.clone();
         runtime.replayable = launch.replayable;
         runtime.observe_test(snapshot(
             1,
@@ -927,7 +930,7 @@ fn pi_ready_requires_the_prepared_session_file() {
 }
 
 #[test]
-fn pi_ready_with_wrong_auth_fails_closed() {
+fn pi_ready_with_wrong_token_fails_closed() {
     let (mut runtime, mut peer) = test_runtime();
     runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
@@ -993,7 +996,7 @@ fn pi_ready_with_wrong_version_fails_closed() {
 }
 
 #[test]
-fn pi_accepted_with_wrong_auth_fails_closed() {
+fn pi_accepted_with_wrong_token_fails_closed() {
     let (mut runtime, mut peer) = test_runtime();
     runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();

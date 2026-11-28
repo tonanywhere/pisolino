@@ -101,18 +101,18 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`,
 OMP's driver (`omp.rs`) delegates to `src/adapter/omp/`: `protocol.rs`
 (lifecycle records and decoder), `state.rs` (identity and state), `runtime.rs`
 (runtime and shutdown), and `launch.rs` (argument classification and launch
-auth). pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. opencode's
+token). pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. opencode's
 driver (`opencode.rs`) mirrors that layout under `src/adapter/opencode/` and
 injects its reporter, a Bun TUI plugin, from `src/adapter/opencode_plugin.ts`
 through `OPENCODE_TUI_CONFIG`. Claude's driver (`claude.rs`) does the same
-under `src/adapter/claude/`: `relay.rs` (hook relay and settings), `state.rs`,
+under `src/adapter/claude/`: `reporter.rs` (hook reporter and settings), `state.rs`,
 `runtime.rs`, and `launch.rs`.
 
 Codex's driver (`codex.rs`) keeps its WebSocket-proxying runtime in
 `src/adapter/codex_runtime.rs` and its JSON-RPC decoding in
-`src/adapter/codex/protocol.rs`. An `AgentSpec` may set `helper` to register a
+`src/adapter/codex/protocol.rs`. An `AgentSpec` may set `reporter` to register a
 hidden subcommand that the binary runs instead of supervising (Claude's hook
-relay).
+reporter).
 
 ## Steps
 

@@ -3,9 +3,9 @@ use serde_json::{Map, Value};
 use std::{io::Read, os::unix::net::UnixDatagram, time::Duration};
 
 pub(super) const PROTOCOL_VERSION: u64 = 1;
-pub(super) const RELAY_ARG: &str = "__claude-hook";
+pub(super) const REPORTER_ARG: &str = "__claude-hook";
 pub(super) const SOCKET_ENV: &str = "PISOLINO_CLAUDE_SOCKET";
-pub(super) const AUTH_ENV: &str = "PISOLINO_CLAUDE_AUTH";
+pub(super) const TOKEN_ENV: &str = "PISOLINO_CLAUDE_AUTH";
 
 pub(super) const HOOK_EVENTS: &[&str] = &[
     "SessionStart",
@@ -30,7 +30,7 @@ fn count_field(object: &Map<String, Value>, key: &str) -> Value {
         .map_or(Value::Null, |items| Value::from(items.len() as u64))
 }
 
-fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
+fn reduce(stdin: &[u8], token: &str) -> Option<Vec<u8>> {
     let value: Value = serde_json::from_slice(stdin).ok()?;
     let object = value.as_object()?;
     if object.contains_key("agent_id") {
@@ -46,7 +46,7 @@ fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     }
     let record = serde_json::json!({
         "version": PROTOCOL_VERSION,
-        "auth": auth,
+        "auth": token,
         "event": event,
         "session_id": session_id,
         "transcript_path": string_field(object, "transcript_path"),
@@ -60,13 +60,13 @@ fn reduce(stdin: &[u8], auth: &str) -> Option<Vec<u8>> {
     serde_json::to_vec(&record).ok()
 }
 
-pub(super) fn relay_main() -> Result<()> {
-    let (Ok(socket_path), Ok(auth)) = (std::env::var(SOCKET_ENV), std::env::var(AUTH_ENV)) else {
+pub(super) fn reporter_main() -> Result<()> {
+    let (Ok(socket_path), Ok(token)) = (std::env::var(SOCKET_ENV), std::env::var(TOKEN_ENV)) else {
         return Ok(());
     };
     let mut input = Vec::new();
     let _ = std::io::stdin().read_to_end(&mut input);
-    let Some(bytes) = reduce(&input, &auth) else {
+    let Some(bytes) = reduce(&input, &token) else {
         return Ok(());
     };
     let Ok(datagram) = UnixDatagram::unbound() else {
@@ -78,10 +78,10 @@ pub(super) fn relay_main() -> Result<()> {
 }
 
 fn quote_exe(exe: &str) -> String {
-    format!("'{}' {RELAY_ARG}", exe.replace('\'', "'\\''"))
+    format!("'{}' {REPORTER_ARG}", exe.replace('\'', "'\\''"))
 }
 
-fn relay_path(exe: &str) -> (&str, bool) {
+fn reporter_path(exe: &str) -> (&str, bool) {
     let path = exe
         .strip_suffix(" (deleted)")
         .filter(|path| std::path::Path::new(path).exists())
@@ -92,7 +92,7 @@ fn relay_path(exe: &str) -> (&str, bool) {
 pub(super) fn hook_command() -> Result<(String, bool)> {
     let exe = std::env::current_exe()?;
     let text = exe.to_string_lossy();
-    let (path, exists) = relay_path(&text);
+    let (path, exists) = reporter_path(&text);
     if !exists {
         crate::debug::emit(&format!("hook relay path is not usable: {path}"));
     }
@@ -120,5 +120,5 @@ pub(super) fn settings_json(command: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-#[path = "relay_tests.rs"]
+#[path = "reporter_tests.rs"]
 mod tests;

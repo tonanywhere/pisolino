@@ -54,10 +54,10 @@ struct OutboundRecord {
 
 pub struct OpencodeRuntime {
     _socket_directory: TempDir,
-    _plugin_directory: TempDir,
+    _reporter_directory: TempDir,
     listener: UnixListener,
-    auth: String,
-    persistent: Vec<OsString>,
+    token: String,
+    replayed_options: Vec<OsString>,
     state: OpencodeState,
     decoder: OpencodeDecoder,
     stream: Option<UnixStream>,
@@ -84,16 +84,16 @@ impl OpencodeRuntime {
     pub(super) fn new(
         socket_directory: TempDir,
         listener: UnixListener,
-        plugin_directory: TempDir,
-        auth: String,
-        persistent: Vec<OsString>,
+        reporter_directory: TempDir,
+        token: String,
+        replayed_options: Vec<OsString>,
     ) -> Self {
         let mut runtime = Self {
             _socket_directory: socket_directory,
-            _plugin_directory: plugin_directory,
+            _reporter_directory: reporter_directory,
             listener,
-            persistent,
-            state: OpencodeState::new(auth.clone()),
+            replayed_options,
+            state: OpencodeState::new(token.clone()),
             decoder: OpencodeDecoder::new(),
             stream: None,
             client_pid: None,
@@ -108,7 +108,7 @@ impl OpencodeRuntime {
             lost: false,
             lost_at: None,
             next_request_id: 0,
-            auth,
+            token,
         };
         runtime.refresh_fds();
         runtime
@@ -119,16 +119,16 @@ impl OpencodeRuntime {
         socket_directory: TempDir,
         listener: UnixListener,
         socket_path: PathBuf,
-        auth: String,
+        token: String,
     ) -> (Self, UnixStream) {
-        let plugin_directory = tempfile::tempdir().unwrap();
+        let reporter_directory = tempfile::tempdir().unwrap();
         let peer = UnixStream::connect(&socket_path).unwrap();
         (
             Self::new(
                 socket_directory,
                 listener,
-                plugin_directory,
-                auth,
+                reporter_directory,
+                token,
                 Vec::new(),
             ),
             peer,
@@ -264,7 +264,7 @@ impl OpencodeRuntime {
             "session_id": pending.session_id,
             "cwd": pending.cwd,
             "seq": pending.seq,
-            "auth": self.auth,
+            "auth": self.token,
         })
     }
 
@@ -320,7 +320,7 @@ impl OpencodeRuntime {
             }
             Some("ready") => {
                 if record.version != Some(OPENCODE_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -342,7 +342,7 @@ impl OpencodeRuntime {
             }
             Some("rejected") => {
                 if record.version != Some(OPENCODE_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -371,7 +371,7 @@ impl OpencodeRuntime {
             }
             Some("accepted") => {
                 if record.version != Some(OPENCODE_PROTOCOL_VERSION)
-                    || record.auth.as_deref() != Some(self.auth.as_str())
+                    || record.token.as_deref() != Some(self.token.as_str())
                     || record.request_id.is_none()
                     || record.session_id.is_none()
                     || record.seq.is_none()
@@ -601,7 +601,7 @@ impl AgentRuntime for OpencodeRuntime {
             "--session".into(),
             target.session_id.clone().into(),
         ];
-        args.extend(self.persistent.iter().cloned());
+        args.extend(self.replayed_options.iter().cloned());
         Ok(args)
     }
 

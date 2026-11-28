@@ -58,13 +58,13 @@ fn trusted_extension_mode_rejects_upstream_forbidden_mixing() {
     assert_eq!(
         Launch::parse(&args(&["--trusted-extension", "/tmp/user.ts"]), true)
             .unwrap()
-            .extension_flag(),
+            .reporter_flag(),
         "--trusted-extension"
     );
     assert_eq!(
         Launch::parse(&args(&["--extension", "/tmp/user.ts"]), true)
             .unwrap()
-            .extension_flag(),
+            .reporter_flag(),
         "--extension"
     );
     assert!(Launch::parse(
@@ -87,7 +87,7 @@ fn injected_extension_preserves_user_extensions_and_option_boundary() {
     )
     .unwrap();
     assert_eq!(
-        ordinary.inject_extension(&ordinary.initial, OsStr::new("/tmp/owned.ts"),),
+        ordinary.inject_reporter(&ordinary.initial, OsStr::new("/tmp/owned.ts"),),
         args(&[
             "--extension",
             "/tmp/user.ts",
@@ -104,7 +104,7 @@ fn injected_extension_preserves_user_extensions_and_option_boundary() {
     )
     .unwrap();
     assert_eq!(
-        trusted.inject_extension(&trusted.initial, OsStr::new("/tmp/owned.ts")),
+        trusted.inject_reporter(&trusted.initial, OsStr::new("/tmp/owned.ts")),
         args(&[
             "--trusted-extension",
             "/tmp/user.ts",
@@ -119,5 +119,5 @@ fn injected_extension_preserves_user_extensions_and_option_boundary() {
 fn separator_keeps_flag_shaped_prompt_out_of_classification_and_resume() {
     let launch = Launch::parse(&args(&["--model=opus", "--", "--print", "prompt"]), true).unwrap();
     assert!(!launch.unsupervised);
-    assert_eq!(launch.persistent, args(&["--model=opus"]));
+    assert_eq!(launch.replayed_options, args(&["--model=opus"]));
 }
