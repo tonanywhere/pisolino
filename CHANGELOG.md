@@ -16,8 +16,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - crates.io packaging metadata.
 - A dependency license policy checked by `cargo deny` in the gate and hosted
   CI.
-- `PISOLINO_DISABLED_AGENTS` in the Zsh plugin: listed agents get no wrapper,
-  and a listed agent's stale pisolino wrapper is removed on re-source.
+- `PISOLINO_DISABLED_AGENTS` in the Zsh and bash plugins: listed agents get no
+  wrapper, and a listed agent's stale pisolino wrapper is removed on re-source.
 
 ### Changed
 
