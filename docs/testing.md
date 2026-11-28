@@ -37,9 +37,10 @@ fail if the checkout is missing; they do not silently skip.
 
 ## Shell wrapper tests
 
-Each shell plugin has a contract test, run with and without `HERDR_ENV=1`. The
-gate syntax-checks each plugin and runs its test; a shell not installed is
-reported as skipped, never as passed.
+Each shell wrapper has a contract test, run with and without `HERDR_ENV=1`.
+The gate syntax-checks each wrapper and runs its test; a shell not installed is
+reported as skipped, never as passed. Each test also loads the wrapper through
+`pisolino init` from a directory outside the checkout.
 
 ```zsh
 zsh tests/shells/zsh.zsh
@@ -50,8 +51,10 @@ bash tests/shells/bash.bash
 ```
 
 The installer test builds a local release archive in a temporary directory,
-checks both installer paths with and without an Oh My Zsh checkout, and checks
-that a pre-bash archive is rejected before anything is installed:
+checks a clean install, an install with an Oh My Zsh checkout, and an install
+shadowed by another `pisolino` on `PATH`, and checks that a checksum mismatch,
+an archive without the binary, and a release that cannot provide `pisolino
+init` are rejected before anything is installed:
 
 ```sh
 sh tests/install.sh
@@ -68,8 +71,10 @@ tests require Linux `/proc`; they skip elsewhere. The harness runs the binary
 under `setsid --ctty` (from util-linux) so each supervisor run has a controlling
 terminal; a Python `preexec_fn` would deadlock after fork. A hung supervisor
 run's process group is killed so no server outlives a test. It also fails if
-`target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
-`src/**/*.rs`, so a stale build cannot produce a green run.
+`target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, the
+non-test `src/**/*.rs`, or `shells/**`, so a stale build cannot produce a green
+run. Unit-test siblings (`src/**/*_tests.rs`) are ignored because a release
+build does not compile them.
 
 ## Screen snapshots
 

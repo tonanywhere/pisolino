@@ -48,9 +48,9 @@ source scripts/prepare-shell.zsh
 ```
 
 The script builds that checkout's release binary, sets `PISOLINO_BIN`, sets
-`PISOLINO_MINUTES=0.2` (12 seconds), and loads its `codex`, `omp`, `claude`,
-`pi`, and `opencode` wrappers. Unset or override `PISOLINO_MINUTES` when a
-test needs the built-in 15-minute default.
+`PISOLINO_MINUTES=0.2` (12 seconds), sets `PISOLINO_SHELLSAVER=static`, and
+loads its `codex`, `omp`, `claude`, `pi`, and `opencode` wrappers. Unset or
+override those variables when a test needs other values.
 It launches no agent and changes no global configuration.
 
 Launch an agent yourself when ready. An eligible saved session must be idle
@@ -77,8 +77,8 @@ cargo deny check licenses
 Shell wrapper checks:
 
 ```zsh
-zsh -n pisolino.plugin.zsh && zsh -n shells/zsh/pisolino.plugin.zsh &&
-  zsh tests/shells/zsh.zsh
+cargo build --release
+zsh -n shells/zsh/pisolino.plugin.zsh && zsh tests/shells/zsh.zsh
 bash -n shells/bash/pisolino.bash && bash tests/shells/bash.bash
 sh tests/install.sh
 ```

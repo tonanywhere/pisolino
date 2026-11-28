@@ -7,8 +7,7 @@ Closes an idle AI agent terminal client and resumes
 its saved session with a keypress. One small Rust supervisor runs per
 terminal; the agents' shared servers keep running.
 
-Requires Linux, bash or Zsh, and at least one supported agent CLI on `PATH`. The
-Zsh plugin needs an Oh My Zsh checkout.
+Requires Linux, bash or Zsh, and at least one supported agent CLI on `PATH`.
 
 ## Supported agents
 
@@ -34,22 +33,27 @@ cd pisolino
 just install   # ~/.cargo/bin/pisolino
 ```
 
-### 2. Plugin
+### 2. Enable the shell wrapper
 
-Load the plugin, then start a new shell.
+Load the wrapper from the installed binary, then start a new shell.
 
-- **bash:** add this line to `~/.bashrc` (from source, use
-  `/path/to/pisolino/shells/bash/pisolino.bash` instead):
+**bash** (`~/.bashrc`):
 
-  ```bash
-  source "$HOME/.local/share/pisolino/pisolino.bash"
-  ```
+```bash
+eval "$(pisolino init bash)"
+```
 
-- **Zsh** with Oh My Zsh: add `pisolino` to the existing `plugins=(...)` list
-  in `~/.zshrc` (from source, first link the checkout as in
-  [docs/install.md](docs/install.md#install-from-source)).
+**Zsh** (`~/.zshrc`):
 
-A wrapper exists only for agents already on `PATH` when the plugin loads, so
+```zsh
+eval "$(pisolino init zsh)"
+```
+
+With Oh My Zsh, either use that `eval` line or create
+`$ZSH_CUSTOM/plugins/pisolino/pisolino.plugin.zsh` containing
+`eval "$(pisolino init zsh)"` and add `pisolino` to `plugins=(...)`.
+
+A wrapper exists only for agents already on `PATH` when the wrapper loads, so
 export your agents' directories before starting the shell. Install options,
 verification, and uninstall are in [docs/install.md](docs/install.md).
 
@@ -66,7 +70,7 @@ animated idle screen, see [docs/configuration.md](docs/configuration.md#settings
 
 | I want to… | Read |
 | --- | --- |
-| Install the plugin | [docs/install.md](docs/install.md) |
+| Install and enable the shell wrapper | [docs/install.md](docs/install.md) |
 | Update an installed release | [docs/install.md](docs/install.md#update) |
 | Reinstall after rebuilding a checkout | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |

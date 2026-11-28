@@ -1,4 +1,4 @@
-# Shell plugins
+# Shell wrappers
 
 Shell wrappers live under `shells/`, one folder per shell. Each of `codex`,
 `omp`, `claude`, `pi`, and `opencode` is a separate wrapper function, and every
@@ -16,12 +16,16 @@ When a supported multiplexer is active, the helper exports its launch hint,
 because pisolino is the pane's foreground process; see
 [compatibility.md](compatibility.md#multiplexers).
 
-Current plugins:
+Current wrappers:
 
-- `shells/zsh/pisolino.plugin.zsh` — the Oh My Zsh plugin. The root
-  `pisolino.plugin.zsh` loads it, so Oh My Zsh, source installs, and
-  `scripts/prepare-shell.zsh` keep working.
-- `shells/bash/pisolino.bash` — sourced from `~/.bashrc`.
+- `shells/zsh/pisolino.plugin.zsh` — the Zsh wrapper. `pisolino init zsh`
+  prints it for `eval` in `~/.zshrc`.
+- `shells/bash/pisolino.bash` — the bash wrapper. `pisolino init bash` prints
+  it for `eval` in `~/.bashrc`.
+
+`src/init.rs` embeds both files with `include_str!`, so the installed binary
+supplies the wrapper and a binary upgrade upgrades it; `shells/` stays the
+source of truth.
 
 Each file owns one binary lookup, one launcher helper shared by its five
 functions, and the `PISOLINO_DISABLED_AGENTS` splitter and check: at load it

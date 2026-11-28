@@ -31,8 +31,8 @@ settings reach the binary through the environment
 
 ## Run without supervision
 
-The plugins define shell functions, so the agent's own binary is one `command`
-away:
+The shell wrappers define shell functions, so the agent's own binary is one
+`command` away:
 
 ```zsh
 command codex

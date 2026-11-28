@@ -4,7 +4,7 @@
 
 `pisolino` supervises idle Codex, OMP, Claude, pi, and opencode clients and
 resumes saved conversations. `shells/` provides the Zsh and bash agent shell
-wrappers; the root `pisolino.plugin.zsh` loads the Zsh one.
+wrappers; `pisolino init bash|zsh` embeds and prints them.
 
 - `src/adapter/`: agent-specific launch, configuration, and protocol handling.
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
@@ -21,11 +21,11 @@ wrappers; the root `pisolino.plugin.zsh` loads the Zsh one.
 
 ## External integrations
 
-- Shell: wrappers in `shells/zsh/pisolino.plugin.zsh` (loaded by the root
-  `pisolino.plugin.zsh`) and `shells/bash/pisolino.bash`. The Oh My Zsh scene
-  shellsavers come from an Oh My Zsh checkout:
-  <https://github.com/ohmyzsh/ohmyzsh> (`tools/shellsaver.zsh`); `cmatrix`
-  comes from its own program.
+- Shell: wrappers in `shells/zsh/pisolino.plugin.zsh` and
+  `shells/bash/pisolino.bash`, embedded by `src/init.rs` and printed with
+  `pisolino init bash|zsh`. The Oh My Zsh scene shellsavers come from an Oh My
+  Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh>
+  (`tools/shellsaver.zsh`); `cmatrix` comes from its own program.
 - Adapters: Codex (`src/adapter/codex.rs`, upstream
   <https://github.com/openai/codex>), Claude, OMP, pi, and opencode under
   `src/adapter/`. Supported agent protocol shapes are the `<agent>-<shape>`
@@ -45,12 +45,11 @@ cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
 bun run tests/omp_extension_runtime.ts     # OMP TypeScript runtime checks.
 bun run tests/opencode_plugin_runtime.ts   # opencode TypeScript runtime checks.
-zsh -n pisolino.plugin.zsh        # Check root plugin syntax.
 zsh -n shells/zsh/pisolino.plugin.zsh
 zsh tests/shells/zsh.zsh          # Verify Zsh wrapper arguments and errors.
 bash -n shells/bash/pisolino.bash
 bash tests/shells/bash.bash       # Verify bash wrapper arguments and errors.
-sh tests/install.sh               # Verify installer without zsh and with Oh My Zsh.
+sh tests/install.sh               # Verify the binary-only installer.
 python3 tests/pty_harness.py        # Run terminal lifecycle integration tests.
 ```
 
@@ -91,7 +90,7 @@ which need a real agent CLI and are never part of the gate.
 
 Use rustfmt for Rust formatting and snake_case for functions and modules.
 Match existing indentation: four spaces in Rust, Python, `install.sh`, and
-`tests/install.sh`; two in the shell plugins, `tests/shells/*`, and
+`tests/install.sh`; two in the shell wrappers, `tests/shells/*`, and
 `scripts/prepare-shell.zsh`; tabs in `scripts/verify_checks.sh`.
 Keep agent-specific behavior in adapters. Keep terminal and lifecycle behavior
 shared. Add comments that explain non-obvious constraints, not routine actions.
@@ -131,8 +130,8 @@ Link relevant issues and identify compatibility limits or omitted checks.
 
 ## Safety & Configuration
 
-Support only the latest release. Release archives, plugins, and settings from
-older pisolino versions get no compatibility code.
+Support only the latest release. Release archives and settings from older
+pisolino versions get no compatibility code.
 
 Hibernate only confirmed idle sessions with saved history. Preserve the exact
 resume ID and permission profile. Never replay initial prompts or attachments.

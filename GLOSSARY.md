@@ -150,7 +150,8 @@ _Avoid_: wake hint, manual command, reminder
 
 **Shell wrapper**:
 The Zsh or bash function that launches an agent through pisolino when the
-user types the agent's name.
+user types the agent's name. It is loaded by evaluating `pisolino init bash`
+or `pisolino init zsh` in the shell's rc file.
 _Avoid_: alias, shim
 
 **Terminal restoration**:

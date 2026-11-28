@@ -214,7 +214,7 @@ reconnection are outside this version.
   terminal where possible. The shared server is never stopped.
 - SIGKILL cannot run terminal restoration.
 - The agent's normal folder-trust prompt still applies. Complete it yourself
-  before using a new directory; this plugin does not change trust settings.
+  before using a new directory; pisolino does not change trust settings.
 
 ## Multiplexers
 
