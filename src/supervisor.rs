@@ -206,7 +206,7 @@ fn run_client(
     let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
     let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
     loop {
-        timer.update(runtime.state(), runtime.resume_identity(), Instant::now());
+        timer.update(runtime.state(), runtime.resume_target_id(), Instant::now());
         if !debug.is_off() {
             let diagnostics = runtime.diagnostics();
             if diagnostics != last_diagnostics {

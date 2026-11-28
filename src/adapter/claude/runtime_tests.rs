@@ -60,7 +60,7 @@ fn idle_runtime(transcript: Option<&Path>, replayable: bool) -> (ClaudeRuntime, 
 #[test]
 fn pump_folds_datagrams_into_idle_state() {
     let (runtime, _peer) = idle_runtime(None, true);
-    assert_eq!(runtime.resume_identity(), Some("s"));
+    assert_eq!(runtime.resume_target_id(), Some("s"));
 }
 
 #[test]

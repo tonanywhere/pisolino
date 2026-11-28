@@ -184,7 +184,7 @@ impl ClaudeState {
         self.target.as_ref()
     }
 
-    pub(crate) fn resume_identity(&self) -> Option<&str> {
+    pub(crate) fn resume_target_id(&self) -> Option<&str> {
         self.target
             .as_ref()
             .map(|target| target.session_id.as_str())

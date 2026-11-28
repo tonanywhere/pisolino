@@ -49,7 +49,7 @@ pub trait AgentRuntime {
     fn fds(&self) -> &[PollFd];
     fn pump(&mut self, revents: &[i16]) -> crate::Result<()>;
     fn state(&self) -> AgentState;
-    fn resume_identity(&self) -> Option<&str>;
+    fn resume_target_id(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn diagnostics(&self) -> String;
     /// Start hibernating the client. `false` declines; the supervisor re-arms the idle timer.

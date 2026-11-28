@@ -38,7 +38,7 @@ struct PendingShutdown {
     request_id: String,
     session_id: String,
     cwd: PathBuf,
-    identity: String,
+    target_id: String,
     seq: u64,
     phase: ShutdownPhase,
     started: Instant,
@@ -297,7 +297,7 @@ impl OpencodeRuntime {
         }
     }
 
-    fn pending_identity_matches(record: &OpencodeRecord, pending: &PendingShutdown) -> bool {
+    fn pending_session_matches(record: &OpencodeRecord, pending: &PendingShutdown) -> bool {
         record.session_id.as_deref() == Some(pending.session_id.as_str())
             && record.cwd.as_deref() == pending.cwd.to_str()
     }
@@ -305,15 +305,15 @@ impl OpencodeRuntime {
     fn handle_record(&mut self, record: OpencodeRecord) {
         match record.record_type.as_deref() {
             Some("snapshot") => {
-                let previous_identity = self.state.resume_identity().map(str::to_owned);
+                let previous_target_id = self.state.resume_target_id().map(str::to_owned);
                 if !self.state.observe(record) {
                     self.fail_closed();
                     return;
                 }
-                let current_identity = self.state.resume_identity().map(str::to_owned);
+                let current_target_id = self.state.resume_target_id().map(str::to_owned);
                 if self.pending.is_some()
                     && (self.state.state() != AgentState::Idle
-                        || previous_identity != current_identity)
+                        || previous_target_id != current_target_id)
                 {
                     self.cancel_shutdown_inner();
                 }
@@ -333,7 +333,7 @@ impl OpencodeRuntime {
                 };
                 if pending.phase != ShutdownPhase::Preparing
                     || record.request_id.as_deref() != Some(pending.request_id.as_str())
-                    || !Self::pending_identity_matches(&record, pending)
+                    || !Self::pending_session_matches(&record, pending)
                     || record.seq.is_none_or(|seq| seq < pending.seq)
                 {
                     return;
@@ -352,12 +352,12 @@ impl OpencodeRuntime {
                 }
                 let pending_matches = self.pending.as_ref().is_some_and(|pending| {
                     record.request_id.as_deref() == Some(pending.request_id.as_str())
-                        && Self::pending_identity_matches(&record, pending)
+                        && Self::pending_session_matches(&record, pending)
                         && record.seq.is_none_or(|seq| seq >= pending.seq)
                 });
                 let accepted_matches = self.accepted_request.as_ref().is_some_and(|pending| {
                     record.request_id.as_deref() == Some(pending.request_id.as_str())
-                        && Self::pending_identity_matches(&record, pending)
+                        && Self::pending_session_matches(&record, pending)
                         && record.seq.is_none_or(|seq| seq >= pending.seq)
                 });
                 if pending_matches {
@@ -382,7 +382,7 @@ impl OpencodeRuntime {
                 let matches = self.pending.as_ref().is_some_and(|pending| {
                     pending.phase == ShutdownPhase::Committing
                         && record.request_id.as_deref() == Some(pending.request_id.as_str())
-                        && Self::pending_identity_matches(&record, pending)
+                        && Self::pending_session_matches(&record, pending)
                         && record.seq.is_none_or(|seq| seq >= pending.seq)
                 });
                 if matches {
@@ -415,7 +415,7 @@ impl OpencodeRuntime {
         };
         if pending.phase != ShutdownPhase::Ready
             || !self.state.shutdown_eligible()
-            || self.state.resume_identity() != Some(pending.identity.as_str())
+            || self.state.resume_target_id() != Some(pending.target_id.as_str())
         {
             self.cancel_shutdown_inner();
             return;
@@ -505,9 +505,9 @@ impl AgentRuntime for OpencodeRuntime {
             .resume_target()
             .cloned()
             .ok_or("opencode idle state has no resume target")?;
-        let identity = self
+        let target_id = self
             .state
-            .resume_identity()
+            .resume_target_id()
             .ok_or("opencode idle state has no identity")?
             .to_owned();
         let expected = self
@@ -523,7 +523,7 @@ impl AgentRuntime for OpencodeRuntime {
             request_id: format!("opencode-{}", self.next_request_id),
             session_id: target.session_id,
             cwd: expected.cwd.clone(),
-            identity,
+            target_id,
             seq,
             phase: ShutdownPhase::Preparing,
             started: Instant::now(),
@@ -587,8 +587,8 @@ impl AgentRuntime for OpencodeRuntime {
         self.state.state()
     }
 
-    fn resume_identity(&self) -> Option<&str> {
-        self.state.resume_identity()
+    fn resume_target_id(&self) -> Option<&str> {
+        self.state.resume_target_id()
     }
 
     fn resume_args(&self) -> Result<Vec<OsString>> {

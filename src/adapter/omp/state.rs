@@ -139,7 +139,7 @@ impl OmpState {
         self.last_seq
     }
 
-    pub(super) fn resume_identity(&self) -> Option<&str> {
+    pub(super) fn resume_target_id(&self) -> Option<&str> {
         self.target.as_ref().and(self.identity_key.as_deref())
     }
 

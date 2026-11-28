@@ -280,7 +280,7 @@ impl AgentRuntime for CodexRuntime {
         self.adapter.state()
     }
 
-    fn resume_identity(&self) -> Option<&str> {
+    fn resume_target_id(&self) -> Option<&str> {
         self.adapter
             .resume_target()
             .map(|target| target.session_id.as_str())

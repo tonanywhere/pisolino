@@ -133,7 +133,7 @@ fn resume_session_start_is_idle() {
     let mut state = state();
     state.observe(&record("SessionStart", "s", json!({"source": "resume"})));
     assert_eq!(state.state(), AgentState::Idle);
-    assert_eq!(state.resume_identity(), Some("s"));
+    assert_eq!(state.resume_target_id(), Some("s"));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn foreign_session_events_never_replace_the_target() {
         state.observe(&record(event, "other", json!({"prompt_id": "p9"})));
     }
     assert_eq!(state.state(), AgentState::Idle);
-    assert_eq!(state.resume_identity(), Some("s"));
+    assert_eq!(state.resume_target_id(), Some("s"));
     assert_eq!(
         state.resume_target(),
         Some(&ResumeTarget {
@@ -174,7 +174,7 @@ fn a_fork_during_a_live_turn_is_ignored() {
     state.observe(&record("UserPromptSubmit", "s", json!({"prompt_id": "p2"})));
     state.observe(&record("SessionStart", "forked", json!({"source": "fork"})));
     assert_eq!(state.state(), AgentState::Busy);
-    assert_eq!(state.resume_identity(), None);
+    assert_eq!(state.resume_target_id(), None);
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn a_fork_session_start_switches_a_confirmed_target() {
     let mut state = completed("s");
     state.observe(&record("SessionStart", "forked", json!({"source": "fork"})));
     assert_eq!(state.state(), AgentState::Idle);
-    assert_eq!(state.resume_identity(), Some("forked"));
+    assert_eq!(state.resume_target_id(), Some("forked"));
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn a_cleared_session_readopts_on_the_next_event() {
     state.observe(&record("SessionEnd", "old", json!({"reason": "clear"})));
     assert_eq!(state.state(), AgentState::Unknown);
     state.observe(&record("Stop", "old", json!({"prompt_id": "p1"})));
-    assert_eq!(state.resume_identity(), None);
+    assert_eq!(state.resume_target_id(), None);
     state.observe(&record(
         "UserPromptSubmit",
         "new",
@@ -217,7 +217,7 @@ fn a_cleared_session_readopts_on_the_next_event() {
         json!({"prompt_id": "p2", "background_tasks": 0, "session_crons": 0}),
     ));
     assert_eq!(state.state(), AgentState::Idle);
-    assert_eq!(state.resume_identity(), Some("new"));
+    assert_eq!(state.resume_target_id(), Some("new"));
 }
 
 #[test]
@@ -349,6 +349,6 @@ fn resume_switch_marks_the_new_identity_idle() {
     state.observe(&record("SessionEnd", "old", json!({"reason": "resume"})));
     state.observe(&record("SessionStart", "new", json!({"source": "resume"})));
     assert_eq!(state.state(), AgentState::Idle);
-    assert_eq!(state.resume_identity(), Some("new"));
+    assert_eq!(state.resume_target_id(), Some("new"));
     assert_eq!(state.resume_target().unwrap().cwd, PathBuf::from("/work"));
 }

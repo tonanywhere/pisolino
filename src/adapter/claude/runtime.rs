@@ -75,8 +75,8 @@ impl AgentRuntime for ClaudeRuntime {
         self.state.state()
     }
 
-    fn resume_identity(&self) -> Option<&str> {
-        self.state.resume_identity()
+    fn resume_target_id(&self) -> Option<&str> {
+        self.state.resume_target_id()
     }
 
     fn resume_args(&self) -> Result<Vec<OsString>> {

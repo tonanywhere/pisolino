@@ -8,7 +8,7 @@ use std::{
 pub struct IdleTimer {
     timeout: Duration,
     deadline: Option<Instant>,
-    selection: Option<String>,
+    resume_target_id: Option<String>,
     state: AgentState,
 }
 
@@ -17,21 +17,21 @@ impl IdleTimer {
         Self {
             timeout,
             deadline: None,
-            selection: None,
+            resume_target_id: None,
             state: AgentState::Unknown,
         }
     }
-    pub fn update(&mut self, state: AgentState, selection: Option<&str>, now: Instant) {
-        if state != AgentState::Idle || selection.is_none() || self.timeout.is_zero() {
+    pub fn update(&mut self, state: AgentState, resume_target_id: Option<&str>, now: Instant) {
+        if state != AgentState::Idle || resume_target_id.is_none() || self.timeout.is_zero() {
             self.deadline = None;
         } else if self.state != state
-            || self.selection.as_deref() != selection
+            || self.resume_target_id.as_deref() != resume_target_id
             || self.deadline.is_none()
         {
             self.deadline = Some(now + self.timeout);
         }
         self.state = state;
-        self.selection = selection.map(str::to_owned);
+        self.resume_target_id = resume_target_id.map(str::to_owned);
     }
     pub fn input(&mut self, now: Instant) {
         if self.deadline.is_some() {
