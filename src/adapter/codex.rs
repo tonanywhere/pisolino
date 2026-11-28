@@ -850,9 +850,9 @@ fn check_configuration(upstream: &std::path::Path, cwd: &std::path::Path) -> Res
     })
 }
 
-enum PendingThread {
+enum PendingSession {
     User { resumed: bool },
-    Auxiliary,
+    SideSession,
 }
 
 pub struct Codex {
@@ -865,14 +865,14 @@ pub struct Codex {
     target_connection: Option<u64>,
     target_lost: bool,
     persisted: bool,
-    pending: HashMap<(u64, String), PendingThread>,
+    pending: HashMap<(u64, String), PendingSession>,
     states: HashMap<String, AgentState>,
     state_owners: HashMap<String, u64>,
     requests: HashSet<(u64, String)>,
     commands: HashSet<(u64, String)>,
     persistent: Vec<OsString>,
     fault: bool,
-    selections: usize,
+    session_selections: usize,
 }
 
 impl Codex {
@@ -894,7 +894,7 @@ impl Codex {
             commands: HashSet::new(),
             persistent,
             fault: false,
-            selections: 0,
+            session_selections: 0,
         }
     }
     pub(crate) fn with_config(
@@ -927,7 +927,9 @@ impl Codex {
         let before = self.pending.len();
         self.pending
             .retain(|(candidate, _), _| *candidate != connection);
-        self.selections = self.selections.saturating_sub(before - self.pending.len());
+        self.session_selections = self
+            .session_selections
+            .saturating_sub(before - self.pending.len());
         self.requests
             .retain(|(candidate, _)| *candidate != connection);
         self.commands
@@ -960,7 +962,7 @@ impl Codex {
             "state={:?} saved={} selections={} requests={} commands={} threads={:?} profile={:?} network={:?} roots={} target={} fault={}",
             self.state(),
             self.persisted,
-            self.selections,
+            self.session_selections,
             self.requests.len(),
             self.commands.len(),
             self.states,
@@ -996,14 +998,14 @@ impl Codex {
     }
 }
 
-fn auxiliary_request(value: &Value) -> bool {
+fn side_session_request(value: &Value) -> bool {
     value["params"]["ephemeral"].as_bool() == Some(true)
         && value["params"]["threadSource"]
             .as_str()
             .is_some_and(|source| source != "user")
 }
 
-fn auxiliary_message(message: &protocol::Message) -> bool {
+fn side_session_message(message: &protocol::Message) -> bool {
     message.params.ephemeral == Some(true)
         && message
             .params
@@ -1024,15 +1026,15 @@ impl Codex {
                     self.fault = true;
                     return;
                 }
-                let pending = if auxiliary_message(message) {
-                    PendingThread::Auxiliary
+                let pending = if side_session_message(message) {
+                    PendingSession::SideSession
                 } else {
-                    PendingThread::User {
+                    PendingSession::User {
                         resumed: method == "thread/resume",
                     }
                 };
                 if self.pending.insert((connection, id), pending).is_none() {
-                    self.selections += 1;
+                    self.session_selections += 1;
                 }
             }
         }
@@ -1055,9 +1057,9 @@ impl Codex {
     fn observe_server_message(&mut self, connection: u64, message: &protocol::Message) {
         if let Some(id) = message.id.as_ref().filter(|_| !message.method_present) {
             if let Some(pending) = self.pending.remove(&(connection, id.clone())) {
-                self.selections = self.selections.saturating_sub(1);
+                self.session_selections = self.session_selections.saturating_sub(1);
                 let thread = &message.result.thread;
-                if matches!(pending, PendingThread::Auxiliary) {
+                if matches!(pending, PendingSession::SideSession) {
                     if let Some(id) = thread.id.as_deref() {
                         self.set_state(
                             connection,
@@ -1089,7 +1091,7 @@ impl Codex {
                     });
                     self.target_connection = Some(connection);
                     self.target_lost = false;
-                    self.persisted = matches!(pending, PendingThread::User { resumed: true })
+                    self.persisted = matches!(pending, PendingSession::User { resumed: true })
                         || thread
                             .path
                             .as_deref()
@@ -1224,7 +1226,7 @@ impl Codex {
 
 impl Codex {
     pub fn prepare_client(&mut self, message: &mut Value) -> bool {
-        if auxiliary_request(message) {
+        if side_session_request(message) {
             return false;
         }
         let Some(profile) = &self.permissions else {
@@ -1254,7 +1256,7 @@ impl Codex {
             return false;
         };
         let mut changed = false;
-        if !auxiliary_message(&message) {
+        if !side_session_message(&message) {
             if let Some(profile) = self.permissions.as_deref() {
                 if matches!(
                     message.method.as_deref(),
@@ -1281,7 +1283,7 @@ impl Codex {
         }
     }
     pub fn state(&self) -> AgentState {
-        if self.fault || self.target_lost || self.selections > 0 {
+        if self.fault || self.target_lost || self.session_selections > 0 {
             return AgentState::Unknown;
         }
         let Some(target) = &self.target else {

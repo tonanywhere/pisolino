@@ -28,7 +28,7 @@ function isDescendant(refs: readonly AgentRef[], rootId: string, id: string): bo
 	return false;
 }
 
-function hasConversationalHistory(sessionFile: string | undefined, sessionManager: ExtensionContext["sessionManager"]): boolean {
+function hasSavedHistory(sessionFile: string | undefined, sessionManager: ExtensionContext["sessionManager"]): boolean {
 	if (!sessionFile) return false;
 	try {
 		if (!statSync(sessionFile).isFile()) return false;
@@ -307,7 +307,7 @@ export default function ompExtension(pi: ExtensionAPI): void {
 		const historyIdentity = `${sessionId}\u0000${sessionFile ?? ""}\u0000${ctx.cwd}`;
 		if (refreshHistory || historyKey !== historyIdentity) {
 			historyKey = historyIdentity;
-			savedHistory = hasConversationalHistory(sessionFile ?? undefined, ctx.sessionManager);
+			savedHistory = hasSavedHistory(sessionFile ?? undefined, ctx.sessionManager);
 		}
 		const record: Snapshot = {
 			version: 1,

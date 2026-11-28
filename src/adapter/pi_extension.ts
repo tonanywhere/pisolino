@@ -18,7 +18,7 @@ function nextSequence(): number {
 	return next;
 }
 
-function hasConversationalHistory(sessionFile: string | undefined, sessionManager: ExtensionContext["sessionManager"]): boolean {
+function hasSavedHistory(sessionFile: string | undefined, sessionManager: ExtensionContext["sessionManager"]): boolean {
 	if (!sessionFile) return false;
 	try {
 		if (!statSync(sessionFile).isFile()) return false;
@@ -253,7 +253,7 @@ export default function piExtension(pi: ExtensionAPI): void {
 		const historyIdentity = `${sessionId}\u0000${sessionFile ?? ""}\u0000${ctx.cwd}`;
 		if (refreshHistory || historyKey !== historyIdentity) {
 			historyKey = historyIdentity;
-			savedHistory = hasConversationalHistory(sessionFile ?? undefined, ctx.sessionManager);
+			savedHistory = hasSavedHistory(sessionFile ?? undefined, ctx.sessionManager);
 		}
 		const record: Snapshot = {
 			version: 1,

@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 
 #[test]
-fn feature_threads_keep_restricted_permissions_when_a_global_profile_is_selected() {
+fn side_sessions_keep_restricted_permissions_when_a_global_profile_is_selected() {
     let mut adapter = Codex::new(Vec::new());
     adapter.permissions = Some("workspace_write".into());
     let mut request = json!({"method": "thread/start", "params": {
@@ -119,7 +119,7 @@ fn text_permission_rewrite_preserves_unknown_payloads_and_state() {
     assert_eq!(value["params"]["permissions"], "workspace_write");
     assert!(value["params"]["sandbox"].is_null());
     assert!(adapter.pending.contains_key(&(0, "7".into())));
-    assert_eq!(adapter.selections, 1);
+    assert_eq!(adapter.session_selections, 1);
 }
 
 #[test]
