@@ -8,7 +8,7 @@ wrappers; the root `pisolino.plugin.zsh` loads the Zsh one.
 
 - `src/adapter/`: agent-specific launch, configuration, and protocol handling.
 - `src/supervisor.rs` and `src/lifecycle.rs`: event loop and hibernation decisions.
-- `src/terminal.rs`, `src/transport.rs`, and `src/interrupt.rs`: terminal control,
+- `src/terminal.rs`, `src/transport.rs`, and `src/eintr.rs`: terminal control,
   WebSocket transport, and interrupted I/O handling.
 - `src/**/*_tests.rs`: Rust unit tests, one sibling file per tested module,
   mounted with `#[cfg(test)] #[path = …] mod tests;`.
