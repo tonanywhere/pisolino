@@ -161,7 +161,7 @@ pub fn clear_screen() -> io::Result<()> {
 }
 
 pub struct Client {
-    pub child: Child,
+    pub process: Child,
     pub master: OwnedFd,
 }
 impl Client {
@@ -202,8 +202,8 @@ impl Client {
                 Ok(())
             });
         }
-        let child = command.spawn()?;
-        Ok(Self { child, master })
+        let process = command.spawn()?;
+        Ok(Self { process, master })
     }
     pub fn resize(&self) -> Result<()> {
         let dimensions = dimensions()?;
@@ -213,23 +213,23 @@ impl Client {
 }
 impl Drop for Client {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(Some(_))) {
+        if matches!(self.process.try_wait(), Ok(Some(_))) {
             return;
         }
         unsafe {
-            libc::kill(-(self.child.id() as i32), libc::SIGHUP);
+            libc::kill(-(self.process.id() as i32), libc::SIGHUP);
         }
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
+            if matches!(self.process.try_wait(), Ok(Some(_))) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
         unsafe {
-            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            libc::kill(-(self.process.id() as i32), libc::SIGKILL);
         }
-        let _ = self.child.wait();
+        let _ = self.process.wait();
     }
 }
 

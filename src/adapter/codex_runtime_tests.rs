@@ -362,7 +362,7 @@ fn shutdown_poll_sends_input_then_repeats_after_the_interval() {
 }
 
 #[test]
-fn shutdown_poll_fails_after_the_timeout() {
+fn shutdown_poll_fails_after_the_shutdown_window() {
     let endpoint = Endpoint::new().unwrap();
     let mut runtime =
         CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);

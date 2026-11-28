@@ -34,8 +34,8 @@ impl Write for InterruptedOnce {
 }
 
 #[test]
-fn interrupted_io_preserves_bytes_across_partial_writes() {
-    let mut stream = InterruptSafe(InterruptedOnce {
+fn eintr_preserves_bytes_across_partial_writes() {
+    let mut stream = EintrRetry(InterruptedOnce {
         data: Cursor::new(Vec::new()),
         read: true,
         write: true,
@@ -54,9 +54,9 @@ fn interrupted_io_preserves_bytes_across_partial_writes() {
 }
 
 #[test]
-fn non_interruption_errors_are_not_retried() {
+fn non_eintr_errors_are_not_retried() {
     let mut attempts = 0;
-    let result: io::Result<()> = retry(|| {
+    let result: io::Result<()> = retry_eintr(|| {
         attempts += 1;
         Err(io::ErrorKind::TimedOut.into())
     });

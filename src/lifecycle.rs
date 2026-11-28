@@ -69,7 +69,7 @@ impl Hibernation {
                 self.cancel_shutdown_bytes();
                 self.wake_input.extend(self.bytes.drain(..));
             }
-            ShutdownStatus::Inactive if previous == ShutdownStatus::Accepted => {
+            ShutdownStatus::NotRequested if previous == ShutdownStatus::Accepted => {
                 let queued = std::mem::take(&mut self.bytes);
                 self.bytes.extend(self.wake_input.drain(..));
                 self.bytes.extend(queued);
@@ -86,7 +86,7 @@ impl Hibernation {
         ) && !self.shutdown_delivered;
         if cancel {
             self.cancel_shutdown_bytes();
-            self.status = ShutdownStatus::Inactive;
+            self.status = ShutdownStatus::NotRequested;
         }
         if self.accepted() && bytes.contains(&3) {
             self.wake_input.extend(bytes);
@@ -122,7 +122,7 @@ impl Hibernation {
     }
 
     pub fn active(&self) -> bool {
-        self.status != ShutdownStatus::Inactive
+        self.status != ShutdownStatus::NotRequested
     }
 
     pub fn accepted(&self) -> bool {

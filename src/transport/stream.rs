@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use crate::interrupt::{retry, InterruptSafe};
+use crate::eintr::{retry_eintr, EintrRetry};
 
 const MAX_FRAME_HEADER: usize = 14;
 const HTTP_TERMINATOR: &[u8; 4] = b"\r\n\r\n";
@@ -15,10 +15,10 @@ const HTTP_TERMINATOR: &[u8; 4] = b"\r\n\r\n";
 type PeekFn<S> = fn(&S, &mut [u8]) -> io::Result<usize>;
 
 pub(crate) fn peek_unix_stream(
-    stream: &InterruptSafe<UnixStream>,
+    stream: &EintrRetry<UnixStream>,
     buffer: &mut [u8],
 ) -> io::Result<usize> {
-    retry(|| {
+    retry_eintr(|| {
         let read = unsafe {
             libc::recv(
                 stream.0.as_raw_fd(),

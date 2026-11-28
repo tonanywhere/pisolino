@@ -30,7 +30,7 @@ pub struct PollFd {
 pub enum ShutdownStatus {
     /// No request in flight.
     #[default]
-    Inactive,
+    NotRequested,
     /// Negotiating with the client; a client exit now is not a hibernation.
     Preparing,
     /// The client was asked to exit; a client exit now is a hibernation.
@@ -68,7 +68,7 @@ pub trait AgentRuntime {
     fn accepts_interrupt_exit(&self, _status: &std::process::ExitStatus) -> bool {
         false
     }
-    fn set_child_pid(&mut self, _pid: u32) {}
+    fn set_client_pid(&mut self, _pid: u32) {}
 }
 
 pub trait AgentDriver {

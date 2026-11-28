@@ -1,7 +1,7 @@
 mod stream;
 
 use crate::{
-    interrupt::{retry, InterruptSafe},
+    eintr::{retry_eintr, EintrRetry},
     Result,
 };
 use std::{
@@ -24,7 +24,7 @@ use self::stream::{peek_unix_stream, BoundedStream};
 const BUFFER_LIMIT: usize = 64 * 1024 * 1024;
 const RECLAIM_THRESHOLD: usize = 64 * 1024;
 
-type Socket = WebSocket<BoundedStream<InterruptSafe<UnixStream>>>;
+type Socket = WebSocket<BoundedStream<EintrRetry<UnixStream>>>;
 
 pub struct Endpoint {
     _directory: TempDir,
@@ -67,7 +67,7 @@ fn connect_upstream(upstream: &Path, timeout: Duration) -> io::Result<UnixStream
     let (sender, receiver) = std::sync::mpsc::channel();
     let path = upstream.to_path_buf();
     std::thread::spawn(move || {
-        let _ = sender.send(retry(|| UnixStream::connect(&path)));
+        let _ = sender.send(retry_eintr(|| UnixStream::connect(&path)));
     });
     match receiver.recv_timeout(timeout) {
         Ok(result) => result,
@@ -89,10 +89,10 @@ pub(crate) fn bridge(
         .saturating_duration_since(Instant::now())
         .min(upstream_timeout);
     let server = BoundedStream::new_with_peek(
-        InterruptSafe(connect_upstream(upstream, connect_timeout)?),
+        EintrRetry(connect_upstream(upstream, connect_timeout)?),
         peek_unix_stream,
     );
-    let downstream = BoundedStream::new_with_peek(InterruptSafe(downstream), peek_unix_stream);
+    let downstream = BoundedStream::new_with_peek(EintrRetry(downstream), peek_unix_stream);
     server.set_read_timeout(Some(upstream_timeout))?;
     server.set_write_timeout(Some(upstream_timeout))?;
     downstream.set_read_timeout(Some(downstream_timeout))?;
@@ -203,7 +203,7 @@ impl SocketSlot {
         self.needs_reclaim
     }
 
-    fn get_ref(&self) -> &BoundedStream<InterruptSafe<UnixStream>> {
+    fn get_ref(&self) -> &BoundedStream<EintrRetry<UnixStream>> {
         self.get().get_ref()
     }
 }

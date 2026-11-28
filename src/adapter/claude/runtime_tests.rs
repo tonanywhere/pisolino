@@ -119,7 +119,7 @@ fn shutdown_waits_for_an_old_non_empty_transcript() {
     assert_eq!(ready.shutdown_status(), ShutdownStatus::Requested);
     assert_eq!(ready.shutdown_poll(true).unwrap(), Some(&b"\x03"[..]));
     ready.cancel_shutdown();
-    assert_eq!(ready.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(ready.shutdown_status(), ShutdownStatus::NotRequested);
 
     let (mut disabled, _) = idle_runtime(Some(&path), false);
     assert!(!disabled.request_shutdown().unwrap());

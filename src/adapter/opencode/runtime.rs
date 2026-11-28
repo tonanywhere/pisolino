@@ -61,7 +61,7 @@ pub struct OpencodeRuntime {
     state: OpencodeState,
     decoder: OpencodeDecoder,
     stream: Option<UnixStream>,
-    child_pid: Option<u32>,
+    client_pid: Option<u32>,
     fds: [PollFd; 2],
     fd_count: usize,
     outbound: VecDeque<OutboundRecord>,
@@ -96,7 +96,7 @@ impl OpencodeRuntime {
             state: OpencodeState::new(auth.clone()),
             decoder: OpencodeDecoder::new(),
             stream: None,
-            child_pid: None,
+            client_pid: None,
             fds: [PollFd { fd: -1, events: 0 }; 2],
             fd_count: 0,
             outbound: VecDeque::new(),
@@ -212,10 +212,10 @@ impl OpencodeRuntime {
         let Ok((stream, _)) = self.listener.accept() else {
             return;
         };
-        let Some(child_pid) = self.child_pid else {
+        let Some(client_pid) = self.client_pid else {
             return;
         };
-        if Self::peer_pid(&stream).ok() != Some(child_pid) {
+        if Self::peer_pid(&stream).ok() != Some(client_pid) {
             return;
         }
         if stream.set_nonblocking(true).is_err() {
@@ -544,7 +544,7 @@ impl AgentRuntime for OpencodeRuntime {
         } else if self.pending.is_some() {
             ShutdownStatus::Preparing
         } else {
-            ShutdownStatus::Inactive
+            ShutdownStatus::NotRequested
         }
     }
 
@@ -628,8 +628,8 @@ impl AgentRuntime for OpencodeRuntime {
         &self.fds[..self.fd_count]
     }
 
-    fn set_child_pid(&mut self, pid: u32) {
-        self.child_pid = Some(pid);
+    fn set_client_pid(&mut self, pid: u32) {
+        self.client_pid = Some(pid);
     }
 }
 

@@ -102,7 +102,7 @@ fn revoked_acceptance_returns_held_input_first() {
     h.user_input(b"old");
     h.observe(ShutdownStatus::Accepted);
     h.user_input(b"new");
-    h.observe(ShutdownStatus::Inactive);
+    h.observe(ShutdownStatus::NotRequested);
     assert_eq!(drain(&mut h), b"oldnew");
     assert!(!h.exit_is_hibernation());
 }

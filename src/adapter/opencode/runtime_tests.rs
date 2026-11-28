@@ -14,7 +14,7 @@ const VALID_SNAPSHOT: &[u8] = b"{\"version\":1,\"type\":\"snapshot\",\"seq\":1,\
 #[test]
 fn a_valid_record_after_fail_closed_cannot_restore_state() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     let mut payload = b"{\"version\":1,\"type\":\"bogus\",\"auth\":\"secret\"}\n".to_vec();
     payload.extend_from_slice(VALID_SNAPSHOT);
@@ -28,7 +28,7 @@ fn a_valid_record_after_fail_closed_cannot_restore_state() {
 #[test]
 fn a_peer_that_is_not_the_child_is_ignored() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id().wrapping_add(1));
+    runtime.set_client_pid(std::process::id().wrapping_add(1));
     peer.write_all(VALID_SNAPSHOT).unwrap();
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.state(), AgentState::Unknown);
@@ -37,7 +37,7 @@ fn a_peer_that_is_not_the_child_is_ignored() {
 }
 
 #[test]
-fn a_connection_without_a_child_pid_is_ignored() {
+fn a_connection_without_a_client_pid_is_ignored() {
     let (mut runtime, mut peer) = test_runtime();
     peer.write_all(VALID_SNAPSHOT).unwrap();
     runtime.pump(&[]).unwrap();
@@ -47,22 +47,22 @@ fn a_connection_without_a_child_pid_is_ignored() {
 }
 
 #[test]
-fn a_prepare_phase_timeout_cancels_hibernation() {
+fn a_shutdown_prepare_window_cancels_hibernation() {
     let (mut runtime, _peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
     runtime.pending.as_mut().unwrap().started = Instant::now() - SHUTDOWN_TIMEOUT;
     runtime.pump(&[]).unwrap();
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     assert_eq!(runtime.state(), AgentState::Unknown);
 }
 
 #[test]
 fn a_ready_shutdown_times_out_inside_shutdown_poll() {
     let (mut runtime, _peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -72,7 +72,7 @@ fn a_ready_shutdown_times_out_inside_shutdown_poll() {
         pending.started = Instant::now() - SHUTDOWN_TIMEOUT;
     }
     runtime.shutdown_poll(true).unwrap();
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     assert_eq!(runtime.state(), AgentState::Unknown);
     assert!(runtime
         .outbound
@@ -83,7 +83,7 @@ fn a_ready_shutdown_times_out_inside_shutdown_poll() {
 #[test]
 fn a_full_control_queue_fails_closed_before_prepare() {
     let (mut runtime, _peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     runtime.outbound.push_back(OutboundRecord {
@@ -98,7 +98,7 @@ fn a_full_control_queue_fails_closed_before_prepare() {
 }
 
 #[test]
-fn disconnect_timeout_requires_the_full_window() {
+fn disconnect_window_requires_the_full_period() {
     let (mut runtime, _peer) = test_runtime();
     assert!(!runtime.disconnect_timed_out());
     runtime.lost_at = Some(Instant::now() - DISCONNECT_TIMEOUT);
@@ -216,17 +216,17 @@ fn runtime_fails_closed_on_malformed_control_eof_and_oversized_records() {
         oversized
     }] {
         let (mut runtime, mut peer) = test_runtime();
-        runtime.set_child_pid(std::process::id());
+        runtime.set_client_pid(std::process::id());
         runtime.pump(&[]).unwrap();
         peer.write_all(&payload).unwrap();
         runtime.pump(&[]).unwrap();
         assert!(runtime.disconnected());
         assert_eq!(runtime.state(), AgentState::Unknown);
-        assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+        assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     }
 
     let (mut runtime, peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     peer.shutdown(std::net::Shutdown::Write).unwrap();
     runtime.pump(&[]).unwrap();
@@ -238,7 +238,7 @@ fn runtime_fails_closed_on_malformed_control_eof_and_oversized_records() {
 #[test]
 fn orderly_control_eof_retains_confirmed_target_without_idle_eligibility() {
     let (mut runtime, peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert_eq!(runtime.state(), AgentState::Idle);
@@ -263,7 +263,7 @@ fn orderly_control_eof_retains_confirmed_target_without_idle_eligibility() {
 #[test]
 fn truncated_control_record_revokes_confirmed_target() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.resume_target().is_some());
@@ -280,7 +280,7 @@ fn truncated_control_record_revokes_confirmed_target() {
 #[test]
 fn malformed_control_record_revokes_confirmed_target() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.resume_target().is_some());
@@ -297,7 +297,7 @@ fn malformed_control_record_revokes_confirmed_target() {
 fn missing_or_non_string_record_type_revokes_confirmed_target_before_eof() {
     for payload in ["{}\n", "{\"type\":null}\n", "{\"type\":1}\n"] {
         let (mut runtime, mut peer) = test_runtime();
-        runtime.set_child_pid(std::process::id());
+        runtime.set_client_pid(std::process::id());
         runtime.pump(&[]).unwrap();
         runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
         assert_eq!(runtime.state(), AgentState::Idle);
@@ -315,7 +315,7 @@ fn missing_or_non_string_record_type_revokes_confirmed_target_before_eof() {
 #[test]
 fn prepared_shutdown_for_old_identity_cannot_commit_after_switch() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session-a"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -343,7 +343,7 @@ fn prepared_shutdown_for_old_identity_cannot_commit_after_switch() {
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.shutdown_status(), ShutdownStatus::Preparing);
     runtime.observe_test(snapshot(2, Some("session-b"), Some(true), Some(false)));
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     runtime.shutdown_poll(true).unwrap();
     runtime.pump(&[]).unwrap();
     let cancel = read_line(&mut peer);
@@ -357,7 +357,7 @@ fn prepared_shutdown_for_old_identity_cannot_commit_after_switch() {
 #[test]
 fn partial_control_records_are_buffered_without_authorizing_stale_ack() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -398,7 +398,7 @@ fn partial_control_records_are_buffered_without_authorizing_stale_ack() {
 #[test]
 fn busy_transition_cancels_ready_shutdown_and_stale_acceptance() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -426,7 +426,7 @@ fn busy_transition_cancels_ready_shutdown_and_stale_acceptance() {
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.shutdown_status(), ShutdownStatus::Preparing);
     runtime.observe_test(snapshot(2, Some("session"), Some(true), Some(true)));
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     runtime.shutdown_poll(true).unwrap();
     runtime.pump(&[]).unwrap();
     let cancel = read_line(&mut peer);
@@ -457,7 +457,7 @@ fn busy_transition_cancels_ready_shutdown_and_stale_acceptance() {
 #[test]
 fn accepted_shutdown_can_be_revoked_by_matching_rejection() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -506,7 +506,7 @@ fn accepted_shutdown_can_be_revoked_by_matching_rejection() {
     assert_eq!(runtime.shutdown_status(), ShutdownStatus::Accepted);
     peer.write_all(format!("{rejected}\n").as_bytes()).unwrap();
     runtime.pump(&[]).unwrap();
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
     assert!(!runtime.disconnected());
 }
 
@@ -527,7 +527,7 @@ fn accepted_shutdown_times_out_without_child_exit() {
 #[test]
 fn ready_request_commits_only_when_quiescent() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -565,7 +565,7 @@ fn ready_request_commits_only_when_quiescent() {
 #[test]
 fn accepted_then_connection_failure_reports_requested() {
     let (mut runtime, mut peer) = test_runtime();
-    runtime.set_child_pid(std::process::id());
+    runtime.set_client_pid(std::process::id());
     runtime.pump(&[]).unwrap();
     runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
     assert!(runtime.request_shutdown().unwrap());
@@ -600,5 +600,5 @@ fn accepted_then_connection_failure_reports_requested() {
     runtime.pump(&[]).unwrap();
     assert_eq!(runtime.shutdown_status(), ShutdownStatus::Requested);
     runtime.cancel_shutdown();
-    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Inactive);
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
 }

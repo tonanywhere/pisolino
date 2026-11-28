@@ -305,7 +305,7 @@ impl AgentRuntime for CodexRuntime {
         if self.shutdown_started.is_some() {
             ShutdownStatus::Requested
         } else {
-            ShutdownStatus::Inactive
+            ShutdownStatus::NotRequested
         }
     }
 

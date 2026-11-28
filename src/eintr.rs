@@ -3,7 +3,7 @@ use std::{
     ops::Deref,
 };
 
-pub(crate) fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn retry_eintr<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     loop {
         match operation() {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -12,9 +12,9 @@ pub(crate) fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Resu
     }
 }
 
-pub(crate) struct InterruptSafe<S>(pub S);
+pub(crate) struct EintrRetry<S>(pub S);
 
-impl<S> Deref for InterruptSafe<S> {
+impl<S> Deref for EintrRetry<S> {
     type Target = S;
 
     fn deref(&self) -> &S {
@@ -22,22 +22,22 @@ impl<S> Deref for InterruptSafe<S> {
     }
 }
 
-impl<S: Read> Read for InterruptSafe<S> {
+impl<S: Read> Read for EintrRetry<S> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        retry(|| self.0.read(buffer))
+        retry_eintr(|| self.0.read(buffer))
     }
 }
 
-impl<S: Write> Write for InterruptSafe<S> {
+impl<S: Write> Write for EintrRetry<S> {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        retry(|| self.0.write(buffer))
+        retry_eintr(|| self.0.write(buffer))
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        retry(|| self.0.flush())
+        retry_eintr(|| self.0.flush())
     }
 }
 
 #[cfg(test)]
-#[path = "interrupt_tests.rs"]
+#[path = "eintr_tests.rs"]
 mod tests;

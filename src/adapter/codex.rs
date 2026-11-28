@@ -798,7 +798,7 @@ fn check_configuration(upstream: &std::path::Path, cwd: &std::path::Path) -> Res
     use std::{os::unix::net::UnixStream, time::Duration};
     use tungstenite::Message;
     let stream =
-        crate::interrupt::InterruptSafe(crate::interrupt::retry(|| UnixStream::connect(upstream))?);
+        crate::eintr::EintrRetry(crate::eintr::retry_eintr(|| UnixStream::connect(upstream))?);
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let (mut socket, _) = tungstenite::client("ws://localhost/rpc", stream)?;

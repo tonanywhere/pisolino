@@ -96,7 +96,7 @@ pub fn run(mut config: Config) -> Result<()> {
                 terminal.saved(),
             )?;
             let mut runtime = launch.runtime;
-            runtime.set_child_pid(client.child.id());
+            runtime.set_client_pid(client.process.id());
             Ok((client, runtime))
         })();
         let (mut client, mut runtime) = match startup {
@@ -214,7 +214,7 @@ fn run_client(
                 last_diagnostics = diagnostics;
             }
         }
-        if let Some(status) = client.child.try_wait()? {
+        if let Some(status) = client.process.try_wait()? {
             runtime.pump(&[])?;
             hibernation.observe(runtime.shutdown_status());
             let mut drained = false;

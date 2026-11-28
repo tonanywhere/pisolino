@@ -154,7 +154,7 @@ impl AgentRuntime for ClaudeRuntime {
         if self.shutdown_started.is_some() {
             ShutdownStatus::Requested
         } else {
-            ShutdownStatus::Inactive
+            ShutdownStatus::NotRequested
         }
     }
 
