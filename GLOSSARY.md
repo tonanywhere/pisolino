@@ -1,40 +1,91 @@
 # pisolino
 
-pisolino supervises interactive AI agent clients in a terminal and hibernates
-idle conversations, preserving the ability to resume the exact same session.
+pisolino supervises interactive AI agents in a terminal and hibernates idle
+sessions, preserving the ability to resume the exact same session.
 
 ## Language
 
 ### Lifecycle
 
+**Agent**:
+The AI coding product pisolino wraps: Codex, OMP, Claude, pi, or opencode.
+_Avoid_: backend, tool
+
 **Client**:
-The supervised agent process (Codex, OMP, Claude, pi, or opencode) running inside
-the user's terminal.
-_Avoid_: agent, child, backend
+The running agent process pisolino launched and supervises inside the user's
+terminal.
+_Avoid_: child, backend
+
+**Supervisor**:
+The pisolino process that launches a client, watches it, and hibernates it.
+
+**Supervisor run**:
+One supervisor from launch to exit in one terminal. It can span many
+hibernations and wakes.
+_Avoid_: terminal session
 
 **Unsupervised launch**:
 An agent launch pisolino does not supervise: it runs unchanged, with no idle
 timer, hibernation, or resume hint. An unsupervised launch is not a client.
 _Avoid_: passthrough, bypass, direct launch
 
+**Session**:
+The agent's saved, resumable work: its history and identity, as the agent
+itself names it.
+_Avoid_: conversation, thread, chat
+
+**Session ID**:
+The agent's identifier for a session, used to resume it.
+_Avoid_: resume ID, thread ID, resume identity
+
+**Side session**:
+A session the agent opens beside the main one, such as a side chat. It never
+becomes the resume target.
+_Avoid_: auxiliary session
+
+**Turn**:
+One user prompt and the agent's complete response to it.
+
+**Busy**:
+The client is working on a turn or on background work. A busy client is never
+hibernated.
+_Avoid_: active, running
+
 **Hibernation**:
-Freeing the client process while its conversation is saved, so the same
-session can be relaunched later.
+Freeing the client process while its session is saved, so the same session
+can be relaunched later.
 _Avoid_: suspend, stop, kill
+
+**Hibernation blocker**:
+A condition that keeps a session from hibernating, such as an unknown state or
+a launch option that cannot be replayed.
+
+**Shutdown request**:
+The input pisolino sends to ask a confirmed idle client to exit before
+hibernation.
+_Avoid_: interrupt, prepare phase
+
+**Held input**:
+User input that arrives during a shutdown request; pisolino keeps it and
+delivers it after wake instead of losing it.
+_Avoid_: buffered input, drained input
 
 **Wake**:
 User input that ends hibernation and relaunches the client.
-_Avoid_: restart, resume (reserved for the relaunch of a specific conversation)
+_Avoid_: restart, resume (reserved for the relaunch of a specific session)
+
+**Wake key**:
+A key that wakes a hibernated session from the idle screen.
 
 **Resume**:
-Relaunching the client pointed at the exact conversation it had before
-hibernation, identified by a specific resume ID.
+Relaunching the client pointed at the exact session it had before
+hibernation, identified by its session ID.
 _Avoid_: restore, reopen
 
 **Resume target**:
-The confirmed conversation identity that a wake must return to. A side
-conversation or an unconfirmed identity never replaces the resume target.
-_Avoid_: selected thread, active session
+The confirmed session that a wake must return to. A side session or an
+unconfirmed session ID never replaces the resume target.
+_Avoid_: selected thread, active session, resume identity
 
 **Confirmed idle**:
 The adapter-reported state in which hibernation is allowed: the client is
@@ -47,9 +98,9 @@ hibernation.
 _Avoid_: ambiguous, busy
 
 **Saved history**:
-The client has persisted a completed, resumable turn. A conversation without
-saved history is never hibernated.
-_Avoid_: persisted state
+The client has persisted a completed, resumable turn. A session without saved
+history is never hibernated.
+_Avoid_: persisted state, empty session, fresh session
 
 **Draft**:
 Unsent user input typed by the user. A draft does not block hibernation.
@@ -68,31 +119,61 @@ The agent-specific boundary that observes the agent's protocol and decides
 state, session selection, and resume arguments.
 _Avoid_: plugin, integration
 
+**Reporter**:
+The small extension, plugin, or hook set pisolino injects into the agent so
+the agent reports its state to the adapter.
+_Avoid_: relay, helper
+
+**Replayed options**:
+The launch options pisolino passes again on resume so the session relaunches
+with the same settings.
+_Avoid_: persistent options, safe options
+
+**Shared server**:
+A long-lived agent server several clients connect to; pisolino never stops
+it. An owned server is one pisolino started for a single client.
+_Avoid_: daemon
+
 **Resume hint**:
 The instruction pisolino prints telling the user how to resume the exact
-hibernated session.
-_Avoid_: hint, reminder
+hibernated session: `Resume this session with:`.
+_Avoid_: wake hint, manual command, reminder
 
 ### Terminal
+
+**Shell wrapper**:
+The Zsh or bash function that launches an agent through pisolino when the
+user types the agent's name.
+_Avoid_: alias, shim
 
 **Terminal restoration**:
 Returning the user's terminal to the exact state it had before supervision
 began, including modes and screen contents.
 _Avoid_: cleanup, teardown
 
+**Idle screen**:
+What the terminal shows while a session is hibernated, drawn by the selected
+shellsaver.
+_Avoid_: static screen, lock screen
+
 **Shellsaver**:
 The named idle-screen mode selected by `PISOLINO_SHELLSAVER`. `static` is
 drawn by pisolino; the Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
-`party`) and `cmatrix` run their own programs while the conversation is
+`party`) and `cmatrix` run their own programs while the session is
 hibernated.
 _Avoid_: snapshot (reserved for test assertions)
 
 ### Testing
 
 **Fixture**:
-A checked-in fake agent that speaks a pinned version of a real agent's
-protocol; the protocol reference the test gate runs against.
+A checked-in stand-in agent that speaks one protocol shape of a real agent;
+the protocol reference the test gate runs against. A new agent release adds a
+fixture only when its protocol shape changes.
 _Avoid_: mock, stub, fake agent
+
+**Release file**:
+A file a test creates to let a waiting fixture continue.
+_Avoid_: gate (reserved for the verification gate)
 
 **Screen snapshot**:
 The rendered terminal screen (text, cursor, mode flags) decoded from a real
@@ -104,15 +185,17 @@ The pinned, expected screen snapshot for one test scenario.
 _Avoid_: expected output, baseline
 
 **Recorded corpus**:
-Captured real agent transcripts, pinned per upstream version, replayed to
-verify protocol decisions have not drifted from reality.
+Captured real agent transcripts, pinned per upstream version, that could be
+replayed to verify protocol decisions have not drifted from reality. Not built
+yet.
 _Avoid_: VCR, cassette
 
 **Gate**:
 The assembled verification (`verify.sh`) that must pass before work is
 accepted; includes format, lint, unit, fixture, and end-to-end suites, and the
-dependency license policy. The hosted workflow in `.github/workflows/ci.yml`
-runs most of it on pull requests only; see that file for its exact steps.
+dependency license policy when `cargo-deny` is installed. The hosted workflow
+in `.github/workflows/ci.yml` runs most of it on pull requests only; see that
+file for its exact steps.
 _Avoid_: pipeline
 
 **Live test**:
