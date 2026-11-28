@@ -315,9 +315,9 @@ document with `--settings <inline JSON>`; the user, project, and managed Claude
 configuration are never read or written. Every hook runs the pisolino
 executable itself, which forwards a reduced record (ids, event name, and
 background-task counts, never prompt or tool content) to a private Unix datagram
-socket owned by the supervisor. Only turn boundaries are relayed —
+socket owned by the supervisor. Only turn boundaries are forwarded —
 `SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`,
-and `SessionEnd`; per-tool and compaction events are dropped. The relay prints
+and `SessionEnd`; per-tool and compaction events are dropped. The reporter prints
 nothing and exits successfully on every failure path, because Claude shows hook
 failures in its UI and treats exit 2 as a block. The shutdown request is Ctrl-C
 sent through the PTY; as for Codex, input that arrives after the request is
