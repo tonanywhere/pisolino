@@ -46,7 +46,7 @@ PISOLINO_BIN=/absolute/path/to/pisolino codex
 The chosen shellsaver was not ready or exited without waking, so pisolino uses
 the static message. When the shellsaver is not ready, pisolino prints the reason
 at startup; when it exits without waking, the fallback message names the cause.
-Force the static screen deliberately:
+Force the plain idle screen deliberately:
 
 ```zsh
 PISOLINO_SHELLSAVER=static codex
@@ -76,8 +76,8 @@ and will not answer it for you.
 
 ## The terminal is left in a bad state
 
-Pisolino restores the terminal on error cleanup. SIGKILL cannot run that
-cleanup. Reset the terminal yourself:
+Pisolino restores the terminal when an error ends the supervisor. SIGKILL
+cannot run terminal restoration. Reset the terminal yourself:
 
 ```zsh
 reset

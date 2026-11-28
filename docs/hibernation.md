@@ -13,7 +13,7 @@ flowchart TD
     B -- Yes --> C[Idle timer runs]
     C -- Keystroke --> C
     C -- Busy or unknown --> A
-    C -- Timeout --> D[Ask client to exit]
+    C -- Idle timer expires --> D[Ask client to exit]
     D -- Declined, or typed before it is delivered --> C
     D -- Exits --> E[Idle screen]
 ```
@@ -36,8 +36,8 @@ else clears it:
 - **Busy**: a turn, command, subagent, queued message, or open request.
 - **Unknown**: state cannot be established. Unknown always blocks.
 
-Typing resets the timer. If the client declines to exit, the timer re-arms for a
-full timeout. `PISOLINO_MINUTES=0` disables hibernation.
+Typing resets the timer. If the client declines to exit, the idle timer
+re-arms for the full idle period. `PISOLINO_MINUTES=0` disables hibernation.
 
 ## Waiting prompts block hibernation
 

@@ -70,7 +70,7 @@ animated idle screen, see [docs/configuration.md](docs/configuration.md#settings
 | Update an installed release | [docs/install.md](docs/install.md#update) |
 | Reinstall after rebuilding a checkout | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |
-| Change timeouts or the shellsaver | [docs/configuration.md](docs/configuration.md) |
+| Change the idle timer or the shellsaver | [docs/configuration.md](docs/configuration.md) |
 | Try a shellsaver without a session | [docs/usage.md](docs/usage.md#try-shellsavers) |
 | Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
 | Know the known limitations | [docs/limitations.md](docs/limitations.md) |

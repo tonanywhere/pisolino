@@ -32,12 +32,12 @@ the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
 not require a version increase against any other branch.
 
 `just verify` runs the same script; `just verify BRANCH [required|none]` runs
-the integration merge described below.
+the merge check described below.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
 release build, the OMP and opencode TypeScript runtime checks through Bun, the
 pi TypeScript runtime checks through Node, Zsh and bash wrapper checks, the
-installer test, and the fake agent PTY tests. It stops at the first failure and
+installer test, and the fixture PTY tests. It stops at the first failure and
 never runs live Codex, OMP, pi, or Claude tests.
 
 ## Test a local build in this shell
@@ -91,11 +91,11 @@ python3 tests/pty_harness.py
 
 # Merging to main
 
-## Check an integration merge
+## Check a merge
 
 **STOP: read before running.** This executes candidate code. It is not a
 sandbox for untrusted branches. Run it from a **clean checkout of the target
-branch**, normally `main`. Only committed source changes are included. Integrate
+branch**, normally `main`. Only committed source changes are included. Merge
 one branch at a time.
 
 ```zsh
@@ -107,8 +107,8 @@ The script pins target HEAD and the local source branch to exact commit IDs,
 builds their merge in a disposable local clone, and runs checks on the combined
 tree. The check list and version policy come from the invoking checkout. The
 temporary clone is removed on normal success, failure, or keyboard interruption;
-neither original branch, index, nor worktree registry is changed. No actual
-integration is performed.
+neither original branch, index, nor worktree registry is changed. No merge is
+performed.
 
 `verify_merge.py` clears inherited Git repository variables (`GIT_DIR`,
 `GIT_WORK_TREE`, and similar), so the caller's repository cannot redirect the
@@ -117,7 +117,7 @@ the target before its cleanliness check. Shellsaver discovery resolves a sibling
 `ohmyzsh` against the invoking checkout, because the temporary clone has no
 siblings.
 
-Integration requires the merged stable version to exceed target HEAD and match
+A merge requires the merged stable version to exceed target HEAD and match
 `Cargo.lock`.
 
 ## Skip the version bump
@@ -133,10 +133,10 @@ exemption in the pull request. `--bump` is valid only together with `--merge`.
 
 ## After a successful check
 
-Integrate only the printed target/source commit pair. Rerun verification if
+Merge only the printed target/source commit pair. Rerun verification if
 either commit changes, including after a rebase or version correction.
 
-The integrator allocates versions: patch for compatible fixes, minor for
+Whoever merges allocates versions: patch for compatible fixes, minor for
 compatible features, and ask the maintainer about breaking changes. The gate
 checks ordering, not whether a bump's size matches the change, and never edits
 versions. After one branch lands, a rerun catches a parallel task that picked

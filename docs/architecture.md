@@ -69,14 +69,14 @@ fallback, so it returns when the shellsaver ends.
 `src/shellsaver/cli/`, and the runner lives in `src/idle_screen.rs`.
 
 A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
-stdin; pisolino reads the keys with the same wake filter as the static screen,
-stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal reports and
-SIGWINCH are ignored, and a shellsaver that exits on its own falls back to
-`static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes) reads its
-own keys: exit 0 wakes, and a SIGINT that pisolino receives while it runs exits
-the supervisor, whatever the shellsaver's exit status. Any other exit or launch
-failure falls back to `static` with a message. The terminal is restored on
-every path.
+stdin; pisolino reads the keys with the same wake filter as the `static`
+shellsaver, stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal
+reports and SIGWINCH are ignored, and a shellsaver that exits on its own falls
+back to `static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes)
+reads its own keys: exit 0 wakes, and a SIGINT that pisolino receives while it
+runs exits the supervisor, whatever the shellsaver's exit status. Any other
+exit or launch failure falls back to `static` with a message. The terminal is
+restored on every path.
 
 To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC` that
 declares `InputMode::DrawOnly` or `InputMode::OwnKeys`. Readiness may inspect

@@ -119,7 +119,7 @@ hibernation and wake then target the newly selected exact session ID.
 
 All of these must hold:
 
-- The idle timeout is greater than zero.
+- The idle timer duration is greater than zero.
 - The supervisor has seen a completed turn or an existing saved session.
   It never submits a prompt for you.
 - The session is idle and saved, with no active turn, approval, input request,
@@ -134,12 +134,12 @@ With `static` and `cmatrix`, pisolino reads the keys: press Enter, Space, or any
 printable key (a lone Esc also wakes). Escape sequences such as arrows, function
 keys, terminal reports, and mouse reports do not wake. The Oh My Zsh scenes
 (`aquarium`, `logo`, `hermit`, `party`) read their own keys and wake on any key.
-Resizes and tab switches never wake. The exact session resumes and the wake key
-is consumed.
+Resizes and tab switches never wake. The exact session is relaunched and the
+wake key is consumed.
 
 - Unsent text may be discarded.
 - Ctrl-C on the idle screen exits the supervisor instead of waking. This holds
-  on the static screen and on every shellsaver.
+  on the `static` shellsaver and on every other shellsaver.
 - Input typed before the shutdown request reaches the client cancels only that
   client's queued interrupt. Input after the request is delivered cannot revoke
   it. For Codex and Claude a client that ignores the interrupt ends the run
@@ -196,7 +196,8 @@ this session with` line followed by one shell-quoted command: `codex resume ...`
 for Codex, `omp --resume ...` or `claude --resume ...` for OMP and Claude,
 `pi '--session' ...` for pi, and the opencode session command (see
 [compatibility.md](compatibility.md#opencode-adapter) for its exact form). They
-appear after terminal restoration; empty or unconfirmed sessions print no hint.
+appear after terminal restoration; a session without saved history or without a
+confirmed session ID prints no hint.
 
 Ctrl-C from the idle screen replaces the wake message with that same final
 command.

@@ -74,7 +74,7 @@ even when other connections are active.
 The Codex driver uses a private local WebSocket proxy to observe the structured
 messages between the TUI and the shared server. Protocol payloads are not
 logged or retained as terminal history. The proxy directory is private to your
-user and is removed on normal cleanup. If the server is not already running,
+user and is removed on normal exit. If the server is not already running,
 the driver starts it through Codex's normal daemon command.
 
 Proxy limits:
@@ -170,9 +170,9 @@ reconnection are outside this version.
 
 - The supervisor exits after a deliberate client exit or an unexpected
   failure. A failed graceful exit does not trigger an automatic restart.
-- Error cleanup closes only the owned TUI process group and restores the
+- Error handling closes only the owned TUI process group and restores the
   terminal where possible. The shared server is never stopped.
-- SIGKILL cannot run terminal cleanup.
+- SIGKILL cannot run terminal restoration.
 - The agent's normal folder-trust prompt still applies. Complete it yourself
   before using a new directory; this plugin does not change trust settings.
 
@@ -190,8 +190,8 @@ process environment (`/proc/<pid>/environ`); pisolino cannot add it later.
 
 ### tmux
 
-All supported agents hibernate, wake, and exit normally inside tmux; no
-integration is needed. pi and Claude print advisory warnings about tmux's
+All supported agents hibernate, wake, and exit normally inside tmux; nothing
+else is needed. pi and Claude print advisory warnings about tmux's
 `extended-keys` and `focus-events`; they come from the agents. Set both to `on`
 in `~/.tmux.conf` to silence them.
 

@@ -5,10 +5,10 @@
   script, or a fork or subagent an agent opens itself runs unsupervised and
   can't be adopted.
   Supervision needs stdin and stdout on a terminal.
-- **No hibernation before the first saved turn.** A new session
-  never hibernates, because there is nothing to resume yet.
+- **No hibernation before the first saved turn.** A session without saved
+  history never hibernates, because there is nothing to resume yet.
 - **Unknown state blocks hibernation.** The session stays open rather than
-  risk interrupting live work. Returning to idle restarts the full idle period.
+  risk interrupting live work. Returning to idle resets the idle timer.
 - **Wrappers need agents on `PATH` at load.** An agent added to `PATH` after
   the shell starts isn't wrapped until you start a new shell.
 - **Unknown launch options are handled per agent.** opencode runs unsupervised.
@@ -62,7 +62,7 @@
   by a prompt, plus unknown long options with a separate value and
   `--extension`/`--hook`/`--trusted-extension` paths, disables it. Use the
   inline form (`--model=opus`) to keep hibernation.
-- **Hibernation kills a running `!` command.** Foreground `!` commands don't
+- **Hibernation ends a running `!` command.** Foreground `!` commands don't
   keep the session open.
 
 ## pi
