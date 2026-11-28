@@ -1332,7 +1332,7 @@ impl Codex {
             .target
             .as_ref()
             .filter(|_| self.persisted)
-            .ok_or("no saved Codex conversation is available for resume")?;
+            .ok_or("no saved Codex session is available for resume")?;
         let mut args = vec!["resume".into(), target.session_id.clone().into()];
         args.extend(self.replayed_options.clone());
         args.extend(["-C".into(), target.cwd.clone().into_os_string()]);
