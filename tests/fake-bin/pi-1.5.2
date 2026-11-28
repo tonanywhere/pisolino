@@ -45,7 +45,7 @@ tty.setraw(0)
 os.write(1, b'PI_READY fake-pi-session\r\n')
 snapshot(stream)
 buffer = b''
-accept_gate = os.environ.get('FAKE_PI_ACCEPT_GATE')
+accept_release = os.environ.get('FAKE_PI_ACCEPT_GATE')
 seq = 1
 if os.environ.get('FAKE_PI_SWITCH_IDENTITY') == '1':
     snapshot(stream, 2, 'fake-pi-new-session')
@@ -73,8 +73,8 @@ try:
                 if request.get('type') == 'prepare_shutdown':
                     send(stream, {**request, 'type': 'ready'})
                 elif request.get('type') == 'commit_shutdown':
-                    if accept_gate:
-                        while not Path(accept_gate).exists():
+                    if accept_release:
+                        while not Path(accept_release).exists():
                             time.sleep(0.001)
                     send(stream, {**request, 'type': 'accepted'})
                     time.sleep(0.25)

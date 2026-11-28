@@ -53,14 +53,14 @@ if NATIVE_FOOTER:
 os.write(1, b'OMP_READY fake-omp-session\r\n')
 snapshot(stream)
 buffer = b''
-accept_gate = os.environ.get('FAKE_OMP_ACCEPT_GATE')
+accept_release = os.environ.get('FAKE_OMP_ACCEPT_GATE')
 sent_marker = os.environ.get('FAKE_OMP_ACCEPT_SENT')
-fast_exit_gate = os.environ.get('FAKE_OMP_FAST_EXIT_GATE')
+fast_exit_release = os.environ.get('FAKE_OMP_FAST_EXIT_GATE')
 fast_exit = os.environ.get('FAKE_OMP_FAST_EXIT') == '1'
 revoke_accept = os.environ.get('FAKE_OMP_REVOKE_ACCEPT') == '1'
-reject_gate = os.environ.get('FAKE_OMP_REJECT_GATE')
+reject_release = os.environ.get('FAKE_OMP_REJECT_GATE')
 reject_sent = os.environ.get('FAKE_OMP_REJECT_SENT')
-eof_gate = os.environ.get('FAKE_OMP_EOF_GATE')
+eof_release = os.environ.get('FAKE_OMP_EOF_GATE')
 seq = 1
 if os.environ.get('FAKE_OMP_SWITCH_IDENTITY') == '1':
     snapshot(stream, 2, 'fake-omp-new-session')
@@ -88,24 +88,24 @@ try:
                 if request.get('type') == 'prepare_shutdown':
                     send(stream, {**request, 'type': 'ready'})
                 elif request.get('type') == 'commit_shutdown':
-                    if accept_gate:
+                    if accept_release:
                         os.write(1, b'OMP_COMMITTING\r\n')
-                        while not Path(accept_gate).exists():
+                        while not Path(accept_release).exists():
                             time.sleep(0.001)
                     send(stream, {**request, 'type': 'accepted'})
                     if sent_marker:
                         Path(sent_marker).touch()
                     accepted = True
                     if fast_exit:
-                        if fast_exit_gate:
-                            while not Path(fast_exit_gate).exists():
+                        if fast_exit_release:
+                            while not Path(fast_exit_release).exists():
                                 time.sleep(0.001)
                         sys.exit(0)
                     time.sleep(0.25)
                     os.write(1, b'OMP_ACCEPTED\r\n')
                     if revoke_accept:
-                        if reject_gate:
-                            while not Path(reject_gate).exists():
+                        if reject_release:
+                            while not Path(reject_release).exists():
                                 time.sleep(0.001)
                         else:
                             time.sleep(0.25)
@@ -128,8 +128,8 @@ try:
                 os.write(1, b'OMP_QUIT\\r\\n')
                 stream.close()
                 os.write(1, b'OMP_SOCKET_CLOSED\r\n')
-                if eof_gate:
-                    while not Path(eof_gate).exists():
+                if eof_release:
+                    while not Path(eof_release).exists():
                         time.sleep(0.001)
                 break
             if b'x' in data and revoke_accept:

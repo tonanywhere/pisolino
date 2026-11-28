@@ -853,8 +853,8 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
 
     def test_omp_orderly_socket_eof_keeps_confirmed_hint_until_child_exit(self):
-        eof_gate = Path(self.directory.name) / 'omp-eof-gate'
-        self.env['FAKE_OMP_EOF_GATE'] = str(eof_gate)
+        eof_release = Path(self.directory.name) / 'omp-eof-release'
+        self.env['FAKE_OMP_EOF_GATE'] = str(eof_release)
         session = TerminalSession(self.env, minutes='0', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
@@ -863,7 +863,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertIsNone(session.process.poll())
         session.read(.1)
         self.assertNotIn(b'Resume this session with', session.output)
-        eof_gate.touch()
+        eof_release.touch()
         session.finish()
         self.assertIn(b'Resume this session with', session.output)
 
@@ -1031,10 +1031,10 @@ class LifecycleTests(unittest.TestCase):
 
     def test_omp_held_terminal_reply_does_not_wake(self):
         accepted = Path(self.directory.name) / 'omp-held-accepted'
-        exit_gate = Path(self.directory.name) / 'omp-held-exit-gate'
+        exit_release = Path(self.directory.name) / 'omp-held-exit-release'
         self.env['FAKE_OMP_ACCEPT_SENT'] = str(accepted)
         self.env['FAKE_OMP_FAST_EXIT'] = '1'
-        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_gate)
+        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_release)
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
@@ -1048,7 +1048,7 @@ class LifecycleTests(unittest.TestCase):
         while offset < len(payload):
             offset += os.write(session.master, payload[offset:offset + 4096])
             time.sleep(.002)
-        exit_gate.touch()
+        exit_release.touch()
         session.wait(b'OMP client closed')
         self.assertEqual(bytes(session.output).count(b'OMP_READY fake-omp-session'), 1)
         session.send(b'\r')
@@ -1058,13 +1058,13 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_omp_fast_exit_after_acceptance_wakes_exact_session(self):
-        accept_gate = Path(self.directory.name) / 'omp-fast-accept-gate'
+        accept_release = Path(self.directory.name) / 'omp-fast-accept-release'
         accepted_marker = Path(self.directory.name) / 'omp-fast-accepted'
-        exit_gate = Path(self.directory.name) / 'omp-fast-exit-gate'
-        self.env['FAKE_OMP_ACCEPT_GATE'] = str(accept_gate)
+        exit_release = Path(self.directory.name) / 'omp-fast-exit-release'
+        self.env['FAKE_OMP_ACCEPT_GATE'] = str(accept_release)
         self.env['FAKE_OMP_ACCEPT_SENT'] = str(accepted_marker)
         self.env['FAKE_OMP_FAST_EXIT'] = '1'
-        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_gate)
+        self.env['FAKE_OMP_FAST_EXIT_GATE'] = str(exit_release)
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
@@ -1085,12 +1085,12 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(
                 Path(f'/proc/{session.process.pid}/stat').read_text().split()[2], 'T'
             )
-            accept_gate.touch()
+            accept_release.touch()
             deadline = time.monotonic() + 5
             while not accepted_marker.exists() and time.monotonic() < deadline:
                 time.sleep(.001)
             self.assertTrue(accepted_marker.exists())
-            exit_gate.touch()
+            exit_release.touch()
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 stat = Path(f'/proc/{child_pid}/stat')
@@ -1113,9 +1113,9 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_omp_input_simultaneous_with_acceptance_reaches_client_and_idle_screen_wakes(self):
-        gate = Path(self.directory.name) / 'omp-accept-gate'
+        accept_release = Path(self.directory.name) / 'omp-accept-release'
         sent = Path(self.directory.name) / 'omp-accept-sent'
-        self.env['FAKE_OMP_ACCEPT_GATE'] = str(gate)
+        self.env['FAKE_OMP_ACCEPT_GATE'] = str(accept_release)
         self.env['FAKE_OMP_ACCEPT_SENT'] = str(sent)
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
@@ -1123,7 +1123,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'OMP_COMMITTING')
         session.process.send_signal(signal.SIGSTOP)
         session.send(b'x')
-        gate.touch()
+        accept_release.touch()
         deadline = time.monotonic() + 5
         while not sent.exists() and time.monotonic() < deadline:
             time.sleep(.001)
@@ -1138,32 +1138,32 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
 
     def test_omp_rejected_acceptance_keeps_client_usable(self):
-        reject_gate = Path(self.directory.name) / 'omp-reject-gate'
+        reject_release = Path(self.directory.name) / 'omp-reject-release'
         self.env['FAKE_OMP_REVOKE_ACCEPT'] = '1'
-        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_gate)
+        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_release)
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
         session.wait(b'OMP_ACCEPTED')
         session.send(b'x\n')
         time.sleep(.5)
-        reject_gate.touch()
+        reject_release.touch()
         session.wait(b'OMP_REJECTED')
         session.wait(b'OMP_INPUT x')
         session.send(b'Q\n')
         session.finish()
 
     def test_omp_rejected_acceptance_redelivers_held_interrupt(self):
-        reject_gate = Path(self.directory.name) / 'omp-reject-gate'
+        reject_release = Path(self.directory.name) / 'omp-reject-release'
         self.env['FAKE_OMP_REVOKE_ACCEPT'] = '1'
-        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_gate)
+        self.env['FAKE_OMP_REJECT_GATE'] = str(reject_release)
         session = TerminalSession(self.env, minutes='.01', agent='omp')
         self.sessions.append(session)
         session.wait(b'OMP_READY fake-omp-session')
         session.wait(b'OMP_ACCEPTED')
         session.send(b'\x03')
         time.sleep(.2)
-        reject_gate.touch()
+        reject_release.touch()
         session.wait(b'OMP_REJECTED')
         session.wait(b'OMP_QUIT')
         session.finish()
