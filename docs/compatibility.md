@@ -104,8 +104,8 @@ configuration file is edited.
 A launch that selects a config profile (`-p/--profile`) is served by its own app
 server instead of the shared daemon. `--profile` layers
 `$CODEX_HOME/<name>.config.toml` on the client, and a remote client's provider
-override is not honoured by the daemon: resuming a chat whose provider differs
-fails with `modelProviderMismatch` (observed with `-c model_provider=…`).
+override is not honoured by the daemon: resuming a session whose provider
+differs fails with `modelProviderMismatch` (observed with `-c model_provider=…`).
 Pisolino starts `codex app-server --listen unix://<private socket>` with the
 profile's top-level scalar keys as `-c` overrides, and reuses that server while
 the forwarded values are unchanged; editing the profile file between
@@ -157,11 +157,11 @@ The supervisor keeps the client open while any of these is true:
 - Background work, subagents, queued messages, or pending result delivery
   (OMP) are outstanding.
 - State is unknown.
-- Side chats or subagent navigation make root selection ambiguous, which
+- Side sessions or subagent navigation make root selection ambiguous, which
   disables automatic hibernation.
 - A background command's exit is not observable.
 - A hidden feature thread, such as title generation, is working. Such threads
-  do not replace the saved conversation or inherit broader permissions.
+  do not replace the saved session or inherit broader permissions.
 
 Existing running clients are not adopted. Terminal focus and terminal
 reconnection are outside this version.
@@ -195,7 +195,7 @@ integration is needed. pi and Claude print advisory warnings about tmux's
 `extended-keys` and `focus-events`; they come from the agents. Set both to `on`
 in `~/.tmux.conf` to silence them.
 
-### Herdr sessions
+### Herdr restore
 
 Herdr is a terminal multiplexer that keeps agent panes running across app
 closes and restarts. Pisolino supervises one live client and keeps no state for
@@ -215,7 +215,7 @@ configuration.
 
 A non-TTY stdin runs OMP unsupervised, without a PTY.
 
-Hibernation requires a saved history file and a confirmed idle session; an
+Hibernation requires saved history and a confirmed idle session; an
 allocated session path alone is not enough.
 
 Unknown long options with a separate following token, and built-in options

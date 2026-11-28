@@ -5,7 +5,7 @@
 Check, in order:
 
 1. `PISOLINO_MINUTES` is greater than zero.
-2. The session has a completed turn or an existing saved conversation.
+2. The client has completed a turn, or its session already has saved history.
 3. Nothing in [hibernation blockers](compatibility.md#hibernation-blockers) is
    active.
 
@@ -83,7 +83,7 @@ cleanup. Reset the terminal yourself:
 reset
 ```
 
-## Ctrl-C ended the session instead of waking it
+## Ctrl-C ended the supervisor instead of waking it
 
 Ctrl-C on the idle screen exits the supervisor by design. To wake, press the
 wake key your shellsaver accepts: with `static` or `cmatrix`, Enter or a

@@ -156,9 +156,9 @@ just build     # target/release/pisolino, for PISOLINO_BIN testing
 just install   # copy to ~/.cargo/bin, which the wrappers find on PATH
 ```
 
-A running Codex session keeps the binary it started with; a Claude session
+A running Codex client keeps the binary it started with; a Claude client
 does not, because each hook re-execs the on-disk path captured at launch.
-Restart a Claude session after reinstalling.
+Restart a Claude client after reinstalling.
 
 ## Publish a release
 

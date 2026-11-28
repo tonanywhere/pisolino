@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Closes an idle AI agent terminal client and resumes
-its saved conversation with a keypress. One small Rust supervisor runs per
-managed terminal session; the agents' shared services keep running.
+its saved session with a keypress. One small Rust supervisor runs per
+terminal; the agents' shared services keep running.
 
 Requires Linux, bash or Zsh, and at least one supported agent CLI on `PATH`. The
 Zsh plugin needs an Oh My Zsh checkout.

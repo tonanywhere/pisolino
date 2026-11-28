@@ -5,7 +5,7 @@
   script, or a fork or subagent an agent opens itself runs unsupervised and
   can't be adopted.
   Supervision needs stdin and stdout on a terminal.
-- **No hibernation before the first saved turn.** A new empty conversation
+- **No hibernation before the first saved turn.** A new session
   never hibernates, because there is nothing to resume yet.
 - **Unknown state blocks hibernation.** The session stays open rather than
   risk interrupting live work. Returning to idle restarts the full idle period.
@@ -28,7 +28,7 @@
   unreadable, is not forwarded to an owned server. The shared server does not
   apply the profile.
 - **Herdr restores Codex only after a prompt in that pane.** Herdr learns the
-  Codex session at the first turn, so a resumed or new conversation with no
+  Codex session at the first turn, so a resumed or new session with no
   prompt sent yet is not restored after a Herdr restart.
 - **No-profile Codex panes may not be restored by Herdr.** They share one
   app server bound to the pane that started it, so other panes' sessions are

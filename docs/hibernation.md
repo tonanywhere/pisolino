@@ -1,6 +1,6 @@
 # How hibernation works
 
-pisolino frees an idle client and relaunches the exact same conversation when
+pisolino frees an idle client and relaunches the exact same session when
 you press a key. This page explains when it decides to hibernate and why a
 waiting prompt never triggers it.
 
@@ -22,7 +22,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Idle screen] -- Enter, Space, or a letter --> B[Relaunch with the exact resume ID]
+    A[Idle screen] -- Enter, Space, or a letter --> B[Relaunch with the exact session ID]
     B --> C[Client running]
     A -- Ctrl-C --> D[Exit and print resume hint]
 ```
@@ -30,7 +30,7 @@ flowchart TD
 ## What starts the idle timer
 
 The timer starts only while the adapter reports **confirmed idle**: the client
-is idle, its history is saved, and the conversation identity is known. Anything
+is idle, its history is saved, and the session ID is known. Anything
 else clears it:
 
 - **Busy**: a turn, command, subagent, queued message, or open request.
@@ -70,7 +70,7 @@ Files answer only "is there saved history?", never "is it idle?":
 
 ## Recovering a session
 
-The conversation is always saved by the client. pisolino keeps the resume
+The session is always saved by the client. pisolino keeps the resume
 command (session ID, directory, persistent options) in memory and prints it as
 `Resume this session with …` when it exits, or `Resume manually: …` after a
 failure. If the supervisor is killed while hibernated, nothing is printed;

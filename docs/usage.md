@@ -43,7 +43,7 @@ wake, or resume hint, and applies only to that invocation. To keep an agent
 unsupervised in every shell, list it in `PISOLINO_DISABLED_AGENTS`; see
 [configuration.md](configuration.md#settings).
 
-## Resume a saved conversation
+## Resume a saved session
 
 Codex:
 
@@ -120,7 +120,7 @@ hibernation and wake then target the newly selected exact session ID.
 All of these must hold:
 
 - The idle timeout is greater than zero.
-- The supervisor has seen a completed turn or an existing saved conversation.
+- The supervisor has seen a completed turn or an existing saved session.
   It never submits a prompt for you.
 - The session is idle and saved, with no active turn, approval, input request,
   background work, or running command. Unknown state also blocks hibernation.
@@ -160,7 +160,7 @@ Each line names one shellsaver and says `ready`, or what it needs, such as
 the saved config-file choice). An invalid selected name prints a warning and
 marks nothing; the list still exits 0.
 
-Save a choice for later sessions:
+Save a choice for later runs:
 
 ```zsh
 pisolino shellsaver set cmatrix
@@ -170,7 +170,7 @@ This writes `~/.config/pisolino/config.toml` and leaves other keys alone. A
 shell that exports `PISOLINO_SHELLSAVER` still overrides the saved choice; see
 [configuration.md](configuration.md#settings) for the file and precedence.
 
-Watch one without starting a session:
+Watch one without starting a client:
 
 ```zsh
 pisolino shellsaver preview cmatrix
@@ -213,9 +213,9 @@ agent's version. An unknown supervisor word prints `unknown command`, an
 unknown flag prints `unknown option`; both follow with the usage text and exit
 with status 2 without starting a client.
 
-## Change settings for one session
+## Change settings for one launch
 
-Settings are read when the session starts. Set them before launching; see
+Settings are read when the launch starts. Set them before launching; see
 [configuration.md](configuration.md).
 
 ## Test a local build in the current shell

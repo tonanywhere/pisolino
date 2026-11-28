@@ -96,7 +96,7 @@ binary path.
 
 ## Update
 
-Rerun the quick install command. A running session keeps its old binary; see
+Rerun the quick install command. A running client keeps its old binary; see
 [development.md](development.md#rebuild-and-reinstall) for restart rules.
 
 ## Install from source

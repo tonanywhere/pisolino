@@ -1,6 +1,6 @@
 # Configuration
 
-Settings apply when a supervised session starts. Nothing edits your shell or
+Settings apply when a supervisor run starts. Nothing edits your shell or
 agent configuration.
 
 ## Settings
