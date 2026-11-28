@@ -53,7 +53,6 @@ fn launch(profile: &str) -> Vec<OsString> {
         .collect()
 }
 
-/// Kills the shared fake even when an assertion panics mid-test.
 struct KillOnDrop(std::process::Child);
 
 impl Drop for KillOnDrop {
@@ -71,7 +70,6 @@ fn wait_for(path: &Path) {
     assert!(path.exists(), "{} never appeared", path.display());
 }
 
-/// Wait for a killed process or zombie to leave /proc.
 fn wait_gone(pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(2);
     while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < deadline {

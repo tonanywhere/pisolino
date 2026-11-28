@@ -390,8 +390,6 @@ fn subcommand(value: &str) -> Option<&'static Subcommand> {
         .find(|entry| entry.names.contains(&value))
 }
 
-/// A profile name is one file under CODEX_HOME: no separators, traversal, or
-/// flag-like names.
 fn profile_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -450,8 +448,6 @@ struct ProfileServer {
 }
 
 impl Driver {
-    /// A profile launch is served by its own app server; everything else keeps
-    /// using the shared server.
     fn upstream_for(&mut self, launch: &Launch) -> Result<PathBuf> {
         if let Some(name) = launch.profile.as_deref() {
             let path = self.home.join(format!("{name}.config.toml"));
@@ -825,8 +821,6 @@ fn profile_overrides(text: &str) -> Option<Vec<String>> {
     Some(overrides)
 }
 
-/// One closed scalar on a single line: arrays, inline tables, and multi-line
-/// strings need Codex's own parser.
 fn flat_value(value: &str) -> bool {
     let mut characters = value.chars();
     match characters.next() {

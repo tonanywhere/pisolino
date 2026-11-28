@@ -28,7 +28,6 @@ pub struct PollFd {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ShutdownStatus {
-    /// No request in flight.
     #[default]
     NotRequested,
     /// Negotiating with the client; a client exit now is not a hibernation.
@@ -79,7 +78,6 @@ pub trait AgentDriver {
     fn resume_hint(&self, args: &[OsString]) -> String;
 }
 
-/// What to run for an agent invocation.
 pub enum Agent {
     /// Run the real program unchanged; `exec` replaces the supervisor process.
     Unsupervised {
@@ -115,7 +113,6 @@ pub fn agent(name: &str, args: &[OsString]) -> crate::Result<Agent> {
     (spec.build)(args, stdin_is_tty)
 }
 
-/// The reporter subcommand registered under `arg`, if any.
 pub fn reporter(arg: &std::ffi::OsStr) -> Option<fn() -> crate::Result<()>> {
     AGENTS
         .iter()

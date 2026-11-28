@@ -46,8 +46,6 @@ impl IdleTimer {
     }
 }
 
-/// Supervisor-side hibernation state: the client input queue, the input held
-/// for the wake, and the runtime's last reported shutdown status.
 #[derive(Default)]
 pub struct Hibernation {
     bytes: VecDeque<u8>,
@@ -60,7 +58,6 @@ pub struct Hibernation {
 }
 
 impl Hibernation {
-    /// Record the runtime's status and move queued input accordingly.
     pub fn observe(&mut self, status: ShutdownStatus) {
         let previous = self.status;
         self.status = status;
@@ -96,7 +93,6 @@ impl Hibernation {
         cancel
     }
 
-    /// Queue bytes that ask the client to exit.
     pub fn shutdown_input(&mut self, bytes: &[u8]) {
         let start = self.bytes.len();
         self.bytes.extend(bytes);
@@ -110,7 +106,6 @@ impl Hibernation {
         self.bytes.as_slices().0
     }
 
-    /// Report that `count` bytes of `pending()` were written.
     pub fn wrote(&mut self, count: usize) {
         self.bytes.drain(..count);
         self.consume(count);

@@ -53,7 +53,6 @@ impl DebugTarget {
     }
 }
 
-/// Emit one debug line through the configured target.
 pub(crate) fn emit(message: &str) {
     DebugTarget::from_env().write(message);
 }
