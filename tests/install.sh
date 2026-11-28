@@ -74,7 +74,8 @@ check_bash_plugin() {
         return 0
     fi
     for agent in codex omp claude pi opencode; do
-        PATH="$agents_bin:$PATH" bash -c 'source "$1"; declare -F "$2" > /dev/null' _ "$plugin" "$agent" ||
+        env -u PISOLINO_DISABLED_AGENTS PATH="$agents_bin:$PATH" \
+            bash -c 'source "$1"; declare -F "$2" > /dev/null' _ "$plugin" "$agent" ||
             fail "installed bash plugin does not define $agent"
     done
 }
