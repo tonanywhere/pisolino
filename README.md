@@ -1,7 +1,7 @@
 # pisolino
 
 [![CI](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml/badge.svg)](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
 Closes an idle AI agent terminal client and resumes
 its saved session with a keypress. One small Rust supervisor runs per
@@ -88,6 +88,7 @@ supervises.
 
 ## License
 
-pisolino is MIT licensed; see [LICENSE](LICENSE). The test-only packages under
+pisolino is dual licensed under [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE), at your option. The test-only packages under
 `tests/vendor/` keep their upstream licenses — pyte LGPL-3.0, wcwidth MIT — see
 [VENDORED.md](tests/vendor/VENDORED.md).

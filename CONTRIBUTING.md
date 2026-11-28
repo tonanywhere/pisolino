@@ -32,6 +32,12 @@ Do not change the version in a pull request. The maintainer allocates it at
 merge: patch for compatible fixes, minor for compatible features, and a
 maintainer decision for breaking changes.
 
+## License
+
+By submitting a contribution, you certify that you wrote it or have the right to
+submit it, and you agree to license it under the same terms as pisolino:
+MIT OR Apache-2.0, at the choice of whoever receives it.
+
 ## Security
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

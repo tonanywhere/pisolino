@@ -1,9 +1,9 @@
 [package]
 name = "pisolino"
-version = "0.15.2"
+version = "0.15.3"
 edition = "2021"
 description = "Hibernate idle terminal agents and resume their saved conversations"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/tonanywhere/pisolino"
 homepage = "https://github.com/tonanywhere/pisolino"
