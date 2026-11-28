@@ -382,7 +382,7 @@ fn losing_a_busy_target_does_not_leave_stale_busy_state() {
 }
 
 #[test]
-fn forgetting_a_connection_drops_its_auxiliary_thread_state() {
+fn forgetting_a_connection_drops_its_side_session_state() {
     let mut adapter = Codex::new(Vec::new());
     adapter.observe_client_from(
         0,
