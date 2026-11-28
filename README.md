@@ -22,7 +22,7 @@ Version limits are in [docs/compatibility.md](docs/compatibility.md).
 **a. Release** (recommended):
 
 ```sh
-curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
+curl -fsSL https://pisolino.dev/install.sh | sh
 ```
 
 **b. From source**, with Rust, Cargo, and

@@ -11,7 +11,7 @@
 ## Quick install
 
 ```sh
-curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
+curl -fsSL https://pisolino.dev/install.sh | sh
 ```
 
 The script downloads the latest release for your architecture and verifies it
@@ -73,7 +73,7 @@ Installer settings, passed as environment variables to `sh`:
 | `PISOLINO_RELEASE_URL` | GitHub release URL | Base URL override for mirrors and tests; takes precedence over `PISOLINO_VERSION` |
 
 ```sh
-curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | PISOLINO_BIN_DIR="$HOME/bin" sh
+curl -fsSL https://pisolino.dev/install.sh | PISOLINO_BIN_DIR="$HOME/bin" sh
 ```
 
 ## Verify

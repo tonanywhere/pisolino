@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install pisolino from a GitHub release.
-#   curl -fsSL https://github.com/tonanywhere/pisolino/releases/latest/download/install.sh | sh
+#   curl -fsSL https://pisolino.dev/install.sh | sh
 # Environment:
 #   PISOLINO_VERSION     release tag to install, such as v0.8.0 (default: latest)
 #   PISOLINO_BIN_DIR     binary destination (default: ~/.local/bin)
