@@ -148,7 +148,7 @@ pub fn run(mut config: Config) -> Result<()> {
                 input
             }
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         unsafe {
             libc::malloc_trim(0);
         }
