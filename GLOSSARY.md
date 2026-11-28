@@ -124,6 +124,13 @@ The small extension, plugin, or hook set pisolino injects into the agent so
 the agent reports its state to the adapter.
 _Avoid_: relay, helper
 
+**State snapshot**:
+One complete record of the client's state that the reporter sends to the
+adapter: which session is open, whether it has saved history, and whether the
+client is busy. Each one replaces the previous; the adapter judges confirmed
+idle from the latest.
+_Avoid_: observation, snapshot (say state snapshot or screen snapshot)
+
 **Replayed options**:
 The launch options pisolino passes again on resume so the session relaunches
 with the same settings.
@@ -161,7 +168,7 @@ The named idle-screen mode selected by `PISOLINO_SHELLSAVER`. `static` is
 drawn by pisolino; the Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
 `party`) and `cmatrix` run their own programs while the session is
 hibernated.
-_Avoid_: snapshot (reserved for test assertions)
+_Avoid_: snapshot (say screen snapshot or state snapshot)
 
 ### Testing
 
