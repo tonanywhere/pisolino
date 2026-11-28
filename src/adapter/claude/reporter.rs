@@ -94,7 +94,7 @@ pub(super) fn hook_command() -> Result<(String, bool)> {
     let text = exe.to_string_lossy();
     let (path, exists) = reporter_path(&text);
     if !exists {
-        crate::debug::emit(&format!("hook relay path is not usable: {path}"));
+        crate::debug::emit(&format!("hook reporter path is not usable: {path}"));
     }
     Ok((quote_exe(path), exists))
 }
