@@ -176,3 +176,15 @@ tag, so each release needs a new bump.
 builds static musl binaries for x86_64 and aarch64, and publishes them with
 `SHA256SUMS` and `install.sh` as a GitHub release. The quick install in
 [install.md](install.md) downloads the latest release.
+
+After the GitHub release succeeds, a final job publishes the same version to
+crates.io with `cargo publish --locked`, so `cargo install pisolino` and
+`cargo binstall pisolino` resolve it. The job needs a crates.io API token with
+publish scope in the repository secret `CARGO_REGISTRY_TOKEN`. Without that
+secret only this job fails; the GitHub release and its archives stand.
+
+The repository must be public before the first tag. `install.sh` and
+`cargo binstall` download release archives without credentials, and readers
+without access cannot open the crate page's repository links or the CI badge,
+so a private repository answers them with 404. `cargo install pisolino` still
+works from crates.io.
