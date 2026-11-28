@@ -20,8 +20,8 @@ pub const SPEC: AgentSpec = AgentSpec {
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
     let driver = Driver::new(args, stdin_is_tty)?;
-    Ok(if driver.launch.passthrough {
-        Agent::Passthrough {
+    Ok(if driver.launch.unsupervised {
+        Agent::Unsupervised {
             program: NAME,
             args: args.to_vec(),
             exec: true,

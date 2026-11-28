@@ -21,8 +21,8 @@ pub const SPEC: AgentSpec = AgentSpec {
 
 pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
     let driver = Driver::new(args)?;
-    Ok(if driver.launch.passthrough {
-        Agent::Passthrough {
+    Ok(if driver.launch.unsupervised {
+        Agent::Unsupervised {
             program: NAME,
             args: args.to_vec(),
             exec: false,
@@ -282,7 +282,7 @@ pub struct Launch {
     pub profile: Option<String>,
     pub cwd: PathBuf,
     pub raw: Vec<OsString>,
-    pub passthrough: bool,
+    pub unsupervised: bool,
 }
 
 pub struct Driver {
@@ -567,7 +567,7 @@ impl Launch {
                 profile: None,
                 cwd: std::env::current_dir()?,
                 raw: args.to_vec(),
-                passthrough: true,
+                unsupervised: true,
             });
         }
         let mut persistent = Vec::new();
@@ -706,7 +706,7 @@ impl Launch {
             profile,
             cwd,
             raw: args.to_vec(),
-            passthrough: false,
+            unsupervised: false,
         })
     }
 }

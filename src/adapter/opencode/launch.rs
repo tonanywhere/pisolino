@@ -67,7 +67,7 @@ const SUBCOMMANDS: &[&str] = &[
 
 const ONE_SHOT_OPTIONS: &[&str] = &["--continue", "-c", "--session", "-s", "--fork", "--prompt"];
 
-const PASSTHROUGH_OPTIONS: &[&str] = &["--help", "-h", "--version", "-v", "--pure"];
+const UNSUPERVISED_OPTIONS: &[&str] = &["--help", "-h", "--version", "-v", "--pure"];
 
 fn long_option_name(value: &str) -> &str {
     if value.starts_with("--") {
@@ -95,7 +95,7 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
         && next.is_some_and(|token| matches!(token.to_str(), Some("true") | Some("false")))
 }
 
-fn passthrough(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> bool {
+fn unsupervised(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> bool {
     if !stdin_is_tty || plugin_blocked {
         return true;
     }
@@ -111,7 +111,7 @@ fn passthrough(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> b
             break;
         }
         let name = long_option_name(value);
-        if in_table(PASSTHROUGH_OPTIONS, name) {
+        if in_table(UNSUPERVISED_OPTIONS, name) {
             return true;
         }
         if value.starts_with('-') {
@@ -138,7 +138,7 @@ fn passthrough(args: &[OsString], stdin_is_tty: bool, plugin_blocked: bool) -> b
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
     pub(super) persistent: Vec<OsString>,
-    pub(super) passthrough: bool,
+    pub(super) unsupervised: bool,
 }
 
 impl Launch {
@@ -147,11 +147,11 @@ impl Launch {
         stdin_is_tty: bool,
         plugin_blocked: bool,
     ) -> Result<Self> {
-        if passthrough(args, stdin_is_tty, plugin_blocked) {
+        if unsupervised(args, stdin_is_tty, plugin_blocked) {
             return Ok(Self {
                 initial: args.to_vec(),
                 persistent: Vec::new(),
-                passthrough: true,
+                unsupervised: true,
             });
         }
         let mut persistent = Vec::new();
@@ -186,7 +186,7 @@ impl Launch {
         Ok(Self {
             initial: args.to_vec(),
             persistent,
-            passthrough: false,
+            unsupervised: false,
         })
     }
 }

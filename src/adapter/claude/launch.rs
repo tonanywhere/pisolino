@@ -174,7 +174,7 @@ fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
     false
 }
 
-fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
+fn unsupervised(args: &[OsString], stdin_is_tty: bool) -> bool {
     if !stdin_is_tty {
         return true;
     }
@@ -221,18 +221,18 @@ fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
     pub(super) persistent: Vec<OsString>,
-    pub(super) passthrough: bool,
+    pub(super) unsupervised: bool,
     pub(super) replayable: bool,
     pub(super) has_settings: bool,
 }
 
 impl Launch {
     pub(super) fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
-        if passthrough(args, stdin_is_tty) {
+        if unsupervised(args, stdin_is_tty) {
             return Ok(Self {
                 initial: args.to_vec(),
                 persistent: Vec::new(),
-                passthrough: true,
+                unsupervised: true,
                 replayable: true,
                 has_settings: false,
             });
@@ -301,7 +301,7 @@ impl Launch {
         Ok(Self {
             initial: args.to_vec(),
             persistent,
-            passthrough: false,
+            unsupervised: false,
             replayable,
             has_settings,
         })

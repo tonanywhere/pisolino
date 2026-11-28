@@ -29,8 +29,8 @@ fn agent_with(
 ) -> Result<Agent> {
     let plugin_blocked = is_set("OPENCODE_TUI_CONFIG") || is_set("OPENCODE_PURE");
     let driver = Driver::new(args, stdin_is_tty, plugin_blocked)?;
-    Ok(if driver.launch.passthrough {
-        Agent::Passthrough {
+    Ok(if driver.launch.unsupervised {
+        Agent::Unsupervised {
             program: NAME,
             args: args.to_vec(),
             exec: true,

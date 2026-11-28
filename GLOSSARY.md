@@ -12,6 +12,11 @@ The supervised agent process (Codex, OMP, Claude, pi, or opencode) running insid
 the user's terminal.
 _Avoid_: agent, child, backend
 
+**Unsupervised launch**:
+An agent launch pisolino does not supervise: it runs unchanged, with no idle
+timer, hibernation, or resume hint. An unsupervised launch is not a client.
+_Avoid_: passthrough, bypass, direct launch
+
 **Hibernation**:
 Freeing the client process while its conversation is saved, so the same
 session can be relaunched later.

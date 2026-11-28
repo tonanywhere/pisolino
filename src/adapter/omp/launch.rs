@@ -259,7 +259,7 @@ fn management_command(value: &str) -> bool {
     in_table(MANAGEMENT_COMMANDS, value)
 }
 
-fn passthrough(args: &[OsString], stdin_is_tty: bool) -> bool {
+fn unsupervised(args: &[OsString], stdin_is_tty: bool) -> bool {
     if !stdin_is_tty {
         return true;
     }
@@ -307,19 +307,19 @@ fn extension_value_valid(raw: &str, next: Option<&OsString>) -> bool {
 pub(super) struct Launch {
     pub(super) initial: Vec<OsString>,
     pub(super) persistent: Vec<OsString>,
-    pub(super) passthrough: bool,
+    pub(super) unsupervised: bool,
     pub(super) replayable: bool,
     trusted_extension: bool,
 }
 
 impl Launch {
     pub(super) fn parse(args: &[OsString], stdin_is_tty: bool) -> Result<Self> {
-        let passthrough = passthrough(args, stdin_is_tty);
-        if passthrough {
+        let unsupervised = unsupervised(args, stdin_is_tty);
+        if unsupervised {
             return Ok(Self {
                 initial: args.to_vec(),
                 persistent: Vec::new(),
-                passthrough: true,
+                unsupervised: true,
                 replayable: true,
                 trusted_extension: false,
             });
@@ -402,7 +402,7 @@ impl Launch {
         Ok(Self {
             initial: args.to_vec(),
             persistent,
-            passthrough,
+            unsupervised,
             replayable,
             trusted_extension,
         })

@@ -18,7 +18,7 @@ fn unsupported_interactive_options_are_forwarded_to_codex() {
         vec!["resume", "--last"],
     ] {
         let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
-        assert!(!launch.passthrough);
+        assert!(!launch.unsupervised);
     }
 }
 
@@ -46,7 +46,7 @@ fn attached_cwd_is_preserved_without_duplicate_injection() {
 }
 
 #[test]
-fn noninteractive_aliases_are_exact_passthroughs_after_options() {
+fn noninteractive_aliases_are_exact_unsupervised_launches_after_options() {
     for args in [
         vec!["--profile", "custom", "exec", "echo"],
         vec!["--profile", "custom", "e", "echo"],
@@ -60,7 +60,7 @@ fn noninteractive_aliases_are_exact_passthroughs_after_options() {
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
         let launch = Launch::parse(&args).unwrap();
-        assert!(launch.passthrough);
+        assert!(launch.unsupervised);
         assert_eq!(launch.raw, args);
     }
 }
@@ -73,7 +73,7 @@ fn interactive_subcommand_positionals_do_not_promote_noninteractive_names() {
         vec!["fork", "session-id", "--"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(!Launch::parse(&args).unwrap().passthrough);
+        assert!(!Launch::parse(&args).unwrap().unsupervised);
     }
 }
 
@@ -90,7 +90,7 @@ fn help_flags_after_positionals_skip_option_values_and_boundaries() {
         vec!["fork", "help", "-h"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(Launch::parse(&args).unwrap().passthrough);
+        assert!(Launch::parse(&args).unwrap().unsupervised);
     }
     for args in [
         vec!["hello", "--profile", "--help"],
@@ -99,12 +99,12 @@ fn help_flags_after_positionals_skip_option_values_and_boundaries() {
         vec!["hello", "--", "--help"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(!Launch::parse(&args).unwrap().passthrough);
+        assert!(!Launch::parse(&args).unwrap().unsupervised);
     }
 }
 
 #[test]
-fn image_values_are_not_commands_and_codex_help_stays_passthrough() {
+fn image_values_are_not_commands_and_codex_help_stays_unsupervised() {
     for args in [
         vec!["--image", "/tmp/one.png", "exec"],
         vec!["--image=/tmp/one.png", "exec"],
@@ -114,14 +114,14 @@ fn image_values_are_not_commands_and_codex_help_stays_passthrough() {
         vec!["fork", "--", "-h"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(!Launch::parse(&args).unwrap().passthrough);
+        assert!(!Launch::parse(&args).unwrap().unsupervised);
     }
     for args in [
         vec!["exec", "--image", "/tmp/one.png"],
         vec!["--image", "/tmp/one.png", "exec", "--help"],
     ] {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-        assert!(Launch::parse(&args).unwrap().passthrough);
+        assert!(Launch::parse(&args).unwrap().unsupervised);
     }
 }
 
@@ -134,16 +134,16 @@ fn fork_remains_supervised_after_options() {
         "prompt".into(),
     ])
     .unwrap();
-    assert!(!launch.passthrough);
+    assert!(!launch.unsupervised);
 }
 
 #[test]
-fn noninteractive_commands_remain_exact_passthroughs() {
+fn noninteractive_commands_remain_exact_unsupervised_launches() {
     let args = ["exec", "--profile", "custom", "echo"]
         .map(Into::into)
         .to_vec();
     let launch = Launch::parse(&args).unwrap();
-    assert!(launch.passthrough);
+    assert!(launch.unsupervised);
     assert_eq!(launch.raw, args);
 }
 
@@ -209,7 +209,7 @@ fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
     .map(Into::into)
     .to_vec();
     let launch = Launch::parse(&args).unwrap();
-    assert!(!launch.passthrough);
+    assert!(!launch.unsupervised);
     assert!(launch.persistent.is_empty());
     assert_eq!(
         launch.initial,
@@ -223,7 +223,7 @@ fn codex_disconnect_resume_command_parses_and_strips_the_stale_remote() {
 }
 
 #[test]
-fn non_interactive_commands_pass_through() {
+fn non_interactive_commands_are_unsupervised() {
     for args in [
         vec!["exec"],
         vec!["login"],
@@ -231,19 +231,19 @@ fn non_interactive_commands_pass_through() {
         vec!["--help"],
     ] {
         let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
-        assert!(launch.passthrough);
+        assert!(launch.unsupervised);
     }
 }
 
 #[test]
-fn interactive_launches_are_supervised_not_passthrough() {
+fn interactive_launches_are_supervised() {
     for args in [
         vec![],
         vec!["-m", "gpt-5.6-luna"],
         vec!["resume", "abc-123"],
     ] {
         let launch = Launch::parse(&args.into_iter().map(Into::into).collect::<Vec<_>>()).unwrap();
-        assert!(!launch.passthrough);
+        assert!(!launch.unsupervised);
     }
 }
 
@@ -254,7 +254,7 @@ fn bare_resume_picker_is_supervised_and_reparsable_for_preparation() {
         launch.initial.first(),
         Some(&std::ffi::OsString::from("resume"))
     );
-    assert!(!launch.passthrough);
+    assert!(!launch.unsupervised);
     assert_eq!(
         Launch::parse(&launch.initial).unwrap().initial,
         launch.initial
@@ -268,7 +268,7 @@ fn bare_resume_picker_is_supervised_and_reparsable_for_preparation() {
         let args = args.into_iter().map(Into::into).collect::<Vec<_>>();
         let launch = Launch::parse(&args).unwrap();
         assert!(launch.initial.iter().any(|arg| arg == "resume"));
-        assert!(!launch.passthrough);
+        assert!(!launch.unsupervised);
         assert_eq!(
             Launch::parse(&launch.initial).unwrap().initial,
             launch.initial
@@ -297,34 +297,34 @@ fn initial_arguments_are_consumed_once_and_never_replayed() {
 }
 
 #[test]
-fn omp_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
+fn omp_non_tty_launch_is_unsupervised_and_execs_with_the_original_argv() {
     let args = ["--model", "opus", "initial prompt"]
         .map(std::ffi::OsString::from)
         .to_vec();
     assert!(matches!(
         omp::agent(&args, false).unwrap(),
-        Agent::Passthrough { args: a, exec: true, .. } if a == args
+        Agent::Unsupervised { args: a, exec: true, .. } if a == args
     ));
 }
 
 #[test]
-fn pi_non_tty_launch_is_a_passthrough_that_execs_with_the_original_argv() {
+fn pi_non_tty_launch_is_unsupervised_and_execs_with_the_original_argv() {
     let args = ["-p", "hi"].map(std::ffi::OsString::from).to_vec();
     assert!(matches!(
         pi::agent(&args, false).unwrap(),
-        Agent::Passthrough { args: a, exec: true, .. } if a == args
+        Agent::Unsupervised { args: a, exec: true, .. } if a == args
     ));
 }
 
 #[test]
-fn opencode_noninteractive_commands_are_passthroughs_that_exec_the_original_argv() {
+fn opencode_noninteractive_commands_are_unsupervised_and_exec_the_original_argv() {
     let args = ["run", "hi"].map(std::ffi::OsString::from).to_vec();
     assert!(matches!(
         opencode::agent(&args, true).unwrap(),
-        Agent::Passthrough { program: "opencode", args: a, exec: true } if a == args
+        Agent::Unsupervised { program: "opencode", args: a, exec: true } if a == args
     ));
     assert!(matches!(
         opencode::agent(&args, false).unwrap(),
-        Agent::Passthrough { args: a, exec: true, .. } if a == args
+        Agent::Unsupervised { args: a, exec: true, .. } if a == args
     ));
 }

@@ -50,7 +50,7 @@ fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
 pub fn run(mut config: Config) -> Result<()> {
     let agent_args = std::mem::take(&mut config.args);
     let mut driver = match adapter::agent(&config.agent, &agent_args)? {
-        adapter::Agent::Passthrough {
+        adapter::Agent::Unsupervised {
             program,
             args,
             exec,

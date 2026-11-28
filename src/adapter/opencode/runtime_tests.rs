@@ -177,7 +177,7 @@ fn positionals_and_selectors_are_not_replayed() {
         vec!["../project"],
     ] {
         let launch = Launch::parse(&args(&values), true, false).unwrap();
-        assert!(!launch.passthrough, "{values:?}");
+        assert!(!launch.unsupervised, "{values:?}");
         assert!(launch.persistent.is_empty(), "{values:?}");
         let (mut runtime, _peer) = test_runtime();
         runtime.persistent = launch.persistent.clone();

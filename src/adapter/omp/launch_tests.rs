@@ -18,29 +18,29 @@ fn actual_omp_direct_launches_are_classified_without_promoting_option_values() {
         vec!["auth"],
         vec!["acp"],
     ] {
-        assert!(Launch::parse(&args(&values), true).unwrap().passthrough);
+        assert!(Launch::parse(&args(&values), true).unwrap().unsupervised);
     }
     for values in [
         vec!["--model", "auth"],
         vec!["--extension", "auth", "prompt"],
         vec!["--unknown-extension", "auth", "prompt"],
     ] {
-        assert!(!Launch::parse(&args(&values), true).unwrap().passthrough);
+        assert!(!Launch::parse(&args(&values), true).unwrap().unsupervised);
     }
     assert!(
         !Launch::parse(&args(&["launch", "prompt"]), true)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
     assert!(
         !Launch::parse(&args(&["--", "--help"]), true)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
     assert!(
         Launch::parse(&args(&["anything"]), false)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
 }
 
@@ -48,7 +48,7 @@ fn actual_omp_direct_launches_are_classified_without_promoting_option_values() {
 fn every_registered_management_command_bypasses_supervision() {
     for command in MANAGEMENT_COMMANDS {
         assert!(
-            Launch::parse(&args(&[command]), true).unwrap().passthrough,
+            Launch::parse(&args(&[command]), true).unwrap().unsupervised,
             "{command}"
         );
     }
@@ -118,6 +118,6 @@ fn injected_extension_preserves_user_extensions_and_option_boundary() {
 #[test]
 fn separator_keeps_flag_shaped_prompt_out_of_classification_and_resume() {
     let launch = Launch::parse(&args(&["--model=opus", "--", "--print", "prompt"]), true).unwrap();
-    assert!(!launch.passthrough);
+    assert!(!launch.unsupervised);
     assert_eq!(launch.persistent, args(&["--model=opus"]));
 }

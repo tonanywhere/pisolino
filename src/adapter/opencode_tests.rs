@@ -67,17 +67,17 @@ fn noninteractive_invocations_exec_the_real_opencode() {
     let command = args(&["run", "hi"]);
     assert!(matches!(
         agent(&command, true).unwrap(),
-        Agent::Passthrough { program: "opencode", args: a, exec: true } if a == command
+        Agent::Unsupervised { program: "opencode", args: a, exec: true } if a == command
     ));
 }
 
 #[test]
-fn a_user_tui_config_or_pure_launch_passes_through() {
+fn a_user_tui_config_or_pure_launch_is_unsupervised() {
     for blocked in ["OPENCODE_TUI_CONFIG", "OPENCODE_PURE"] {
         assert!(
             matches!(
                 agent_with(&[], true, |name| name == blocked).unwrap(),
-                Agent::Passthrough { .. }
+                Agent::Unsupervised { .. }
             ),
             "{blocked}"
         );

@@ -2219,7 +2219,7 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assert_screen(session, self._testMethodName)
 
-    def test_claude_passthrough_preserves_argv_exit_code_and_streams(self):
+    def test_claude_unsupervised_launch_preserves_argv_exit_code_and_streams(self):
         cases = [
             (('--version',), 0, b'2.1.311 (Claude Code)\n'),
             (('-p', 'hello'), 0, b'CLAUDE_READY fake-claude-session\r\n'),
@@ -2230,7 +2230,7 @@ class LifecycleTests(unittest.TestCase):
         ]
         for index, (args, status, output) in enumerate(cases):
             with self.subTest(args=args):
-                record = Path(self.directory.name) / f'claude-passthrough-{index}.json'
+                record = Path(self.directory.name) / f'claude-unsupervised-{index}.json'
                 env = {**self.env, 'FAKE_CLAUDE_RECORD_ARGS': str(record)}
                 result = subprocess.run(
                     [str(BINARY), '--minutes', '0', '--shellsaver', 'static',

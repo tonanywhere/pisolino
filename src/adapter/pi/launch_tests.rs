@@ -2,7 +2,7 @@ use super::*;
 use crate::adapter::pi::tests::args;
 
 #[test]
-fn pi_noninteractive_modes_and_management_commands_pass_through() {
+fn pi_noninteractive_modes_and_management_commands_are_unsupervised() {
     for values in [
         vec!["-p", "hi"],
         vec!["--mode", "rpc"],
@@ -12,14 +12,14 @@ fn pi_noninteractive_modes_and_management_commands_pass_through() {
         vec!["--no-session"],
     ] {
         assert!(
-            Launch::parse(&args(&values), true).unwrap().passthrough,
+            Launch::parse(&args(&values), true).unwrap().unsupervised,
             "{values:?}"
         );
     }
     assert!(
         Launch::parse(&args(&["anything"]), false)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
 }
 
@@ -36,7 +36,7 @@ fn pi_interactive_launches_are_supervised() {
         vec!["--export"],
     ] {
         assert!(
-            !Launch::parse(&args(&values), true).unwrap().passthrough,
+            !Launch::parse(&args(&values), true).unwrap().unsupervised,
             "{values:?}"
         );
     }

@@ -82,7 +82,7 @@ pub trait AgentDriver {
 /// What to run for an agent invocation.
 pub enum Agent {
     /// Run the real program unchanged; `exec` replaces the supervisor process.
-    Passthrough {
+    Unsupervised {
         program: &'static str,
         args: Vec<OsString>,
         exec: bool,

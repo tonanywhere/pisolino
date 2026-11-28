@@ -68,7 +68,7 @@ fn selectors_and_bare_picker_are_not_replayed() {
         vec!["--session=session", "prompt"],
     ] {
         let launch = Launch::parse(&args(&values), true).unwrap();
-        assert!(!launch.passthrough);
+        assert!(!launch.unsupervised);
         let (mut runtime, _peer) = test_runtime();
         runtime.persistent = launch.persistent.clone();
         runtime.replayable = launch.replayable;
@@ -136,7 +136,7 @@ fn known_valueless_options_do_not_consume_prompts_attachments_or_commands() {
     assert!(
         Launch::parse(&args(&["--no-title", "models"]), true)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
 }
 

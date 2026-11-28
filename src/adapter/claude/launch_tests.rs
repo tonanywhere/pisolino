@@ -2,7 +2,7 @@ use super::*;
 use crate::adapter::claude::tests::args;
 
 #[test]
-fn direct_commands_pass_through_while_option_values_stay_supervised() {
+fn direct_commands_are_unsupervised_while_option_values_stay_supervised() {
     for values in [
         vec!["-p", "x"],
         vec!["--version"],
@@ -11,7 +11,7 @@ fn direct_commands_pass_through_while_option_values_stay_supervised() {
         vec!["--model", "sonnet", "agents"],
     ] {
         assert!(
-            Launch::parse(&args(&values), true).unwrap().passthrough,
+            Launch::parse(&args(&values), true).unwrap().unsupervised,
             "{values:?}"
         );
     }
@@ -22,14 +22,14 @@ fn direct_commands_pass_through_while_option_values_stay_supervised() {
         vec!["--add-dir", "a", "mcp"],
     ] {
         assert!(
-            !Launch::parse(&args(&values), true).unwrap().passthrough,
+            !Launch::parse(&args(&values), true).unwrap().unsupervised,
             "{values:?}"
         );
     }
     assert!(
         Launch::parse(&args(&["--model", "sonnet"]), false)
             .unwrap()
-            .passthrough
+            .unsupervised
     );
 }
 
@@ -65,7 +65,7 @@ fn channel_options_consume_every_server() {
         true,
     )
     .unwrap();
-    assert!(!launch.passthrough);
+    assert!(!launch.unsupervised);
     assert!(!launch.replayable);
     assert_eq!(
         launch.persistent,

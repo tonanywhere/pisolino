@@ -302,7 +302,7 @@ positional are never replayed. opencode's own exit epilogue
 (`Continue  opencode -s <id>`) is left in place.
 
 The adapter tracks opencode 1.19.6. An option added upstream that this adapter
-does not know makes the launch a passthrough until the adapter is updated.
+does not know makes the launch unsupervised until the adapter is updated.
 
 ## Claude adapter
 

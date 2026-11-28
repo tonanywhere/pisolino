@@ -123,7 +123,7 @@ relay).
    shutdown contract (including the input that triggers exit), and the exact
    resume arguments.
 4. Add an `AgentSpec` to `AGENTS` in `src/adapter/mod.rs`. Its `build` returns
-   `Agent::Passthrough` for invocations to leave untouched, else
+   `Agent::Unsupervised` for invocations to leave untouched, else
    `Agent::Supervised` with the driver.
 5. Add a transport implementation if the agent uses a different event
    transport; see `src/transport.rs`.
