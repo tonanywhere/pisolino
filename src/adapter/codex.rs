@@ -19,17 +19,24 @@ pub const SPEC: AgentSpec = AgentSpec {
     reporter: None,
 };
 
-pub fn agent(args: &[OsString], _stdin_is_tty: bool) -> Result<Agent> {
+pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
+    if !stdin_is_tty {
+        return Ok(unsupervised(args));
+    }
     let driver = Driver::new(args)?;
     Ok(if driver.launch.unsupervised {
-        Agent::Unsupervised {
-            program: NAME,
-            args: args.to_vec(),
-            exec: false,
-        }
+        unsupervised(args)
     } else {
         Agent::Supervised(Box::new(driver))
     })
+}
+
+fn unsupervised(args: &[OsString]) -> Agent {
+    Agent::Unsupervised {
+        program: NAME,
+        args: args.to_vec(),
+        exec: true,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

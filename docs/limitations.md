@@ -39,9 +39,9 @@
   `--remote-auth-token-env` cannot work beside pisolino's `--remote`; Codex
   0.170.0 rejects them, so those launches run plain Codex, as typed, with no
   hibernation.
-- **A non-TTY stdin stops the launch.** Codex can't run piped stdin
-  unsupervised, so pisolino exits with "run in an interactive terminal". Use
-  `codex exec` or another non-interactive command for piped work.
+- **Piped stdin runs Codex unsupervised.** Piped input runs plain Codex with no
+  hibernation; see
+  [compatibility.md](compatibility.md#codex-command-handling).
 - **A permission option runs Codex unsupervised on resume.** The 0.170.0 Codex
   client rejects a permission override on a resume over `--remote`, and the app
   server keeps the session's saved permissions instead. A supervised launch

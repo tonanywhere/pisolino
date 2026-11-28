@@ -1,6 +1,9 @@
 use pisolino::{
     adapter,
-    adapter::{codex::Launch, omp, opencode, pi, Agent},
+    adapter::{
+        codex::{self, Launch},
+        omp, opencode, pi, Agent,
+    },
     config::Config,
 };
 
@@ -24,7 +27,7 @@ fn mapped_options_keep_the_launch_supervised() {
 fn transport_conflicts_run_plain_codex_unsupervised() {
     let args = ["--add-dir", "/tmp"].map(std::ffi::OsString::from).to_vec();
     assert!(matches!(
-        adapter::agent("codex", &args).unwrap(),
+        codex::agent(&args, true).unwrap(),
         Agent::Unsupervised { args: unchanged, .. } if unchanged == args
     ));
 }
@@ -69,7 +72,7 @@ fn noninteractive_aliases_are_exact_unsupervised_launches_after_options() {
         let launch = Launch::parse(&args).unwrap();
         assert!(launch.unsupervised);
         assert!(matches!(
-            adapter::agent("codex", &args).unwrap(),
+            codex::agent(&args, true).unwrap(),
             Agent::Unsupervised { args: unchanged, .. } if unchanged == args
         ));
     }
@@ -153,7 +156,7 @@ fn noninteractive_commands_remain_exact_unsupervised_launches() {
     let launch = Launch::parse(&args).unwrap();
     assert!(launch.unsupervised);
     assert!(matches!(
-        adapter::agent("codex", &args).unwrap(),
+        codex::agent(&args, true).unwrap(),
         Agent::Unsupervised { args: unchanged, .. } if unchanged == args
     ));
 }
@@ -193,7 +196,7 @@ fn inline_images_are_not_replayed_and_inline_remote_is_replaced() {
 #[test]
 fn hypervisor_arguments_precede_the_option_terminator() {
     let Agent::Supervised(mut driver) =
-        adapter::agent("codex", &["--".into(), "initial prompt".into()]).unwrap()
+        codex::agent(&["--".into(), "initial prompt".into()], true).unwrap()
     else {
         panic!("codex must be supervised");
     };
@@ -298,8 +301,7 @@ fn unknown_agents_and_invalid_shellsavers_produce_clear_errors() {
 
 #[test]
 fn initial_arguments_are_consumed_once_and_never_replayed() {
-    let Agent::Supervised(mut driver) =
-        adapter::agent("codex", &["initial prompt".into()]).unwrap()
+    let Agent::Supervised(mut driver) = codex::agent(&["initial prompt".into()], true).unwrap()
     else {
         panic!("codex must be supervised");
     };

@@ -612,6 +612,16 @@ class LifecycleTests(unittest.TestCase):
         self.sessions.append(session)
         return session
 
+    def run_with_tty_stdin(self, argv, env):
+        master, slave = pty.openpty()
+        try:
+            return subprocess.run(
+                argv, stdin=slave, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, env=env, timeout=8)
+        finally:
+            os.close(master)
+            os.close(slave)
+
     def assert_saver_reset(self, session):
         start = session.output.rfind(b'\x1b[?1049h')
         self.assertNotEqual(start, -1)
@@ -1866,17 +1876,34 @@ class LifecycleTests(unittest.TestCase):
         log = Path(self.directory.name) / 'codex-launches.jsonl'
         env = {**self.env, 'FAKE_CODEX_LAUNCH_LOG': str(log),
                'FAKE_CODEX_EXIT': '7'}
-        result = subprocess.run(
+        result = self.run_with_tty_stdin(
             [str(BINARY), '--minutes', '0', '--', 'codex', '--frobnicate', 'value'],
-            stdin=subprocess.DEVNULL,
+            env,
+        )
+        self.assertEqual(result.returncode, 7)
+        launches = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(launches, [['--frobnicate', 'value']])
+
+    def test_codex_piped_stdin_runs_unsupervised(self):
+        log = Path(self.directory.name) / 'codex-piped-launches.jsonl'
+        env = {**self.env, 'FAKE_CODEX_LAUNCH_LOG': str(log),
+               'FAKE_CODEX_EXIT': '42', 'PISOLINO_BIN': str(BINARY)}
+        wrapper = ROOT / 'shells/bash/pisolino.bash'
+        result = subprocess.run(
+            ['bash', '-c',
+             f'source {shlex.quote(str(wrapper))}; '
+             '[ "$(type -t codex)" = function ] || exit 99; '
+             'codex -m gpt-5 task'],
+            input=b'piped prompt\n',
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
             timeout=8,
         )
-        self.assertEqual(result.returncode, 7)
+        self.assertEqual(result.returncode, 42, result.stderr)
         launches = [json.loads(line) for line in log.read_text().splitlines()]
-        self.assertEqual(launches, [['--frobnicate', 'value']])
+        self.assertEqual(launches, [['-m', 'gpt-5', 'task']])
+        self.assertNotIn('--remote', launches[0])
 
     def test_codex_yolo_skips_default_permission_injection(self):
         self.daemon.config = {'default_permissions': 'custom'}
@@ -1891,7 +1918,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'Q')
         session.finish()
 
-    def test_help_boundary_and_interactive_subcommands_are_unsupervised_without_a_tty(self):
+    def test_help_boundary_and_interactive_subcommands_are_unsupervised(self):
         for index, args in enumerate([
             ('resume', '--help'),
             ('resume', '--all', '--help'),
@@ -1908,32 +1935,24 @@ class LifecycleTests(unittest.TestCase):
                 **self.env,
                 'FAKE_RECORD_ARGS': str(record),
             }
-            result = subprocess.run(
+            result = self.run_with_tty_stdin(
                 [
                     str(BINARY), '--minutes', '0', '--shellsaver', 'static',
                     '--', 'codex', *args,
                 ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=env,
-                timeout=8,
+                env,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(record.read_text()), list(args))
 
         record = Path(self.directory.name) / 'argv-help'
         env = {**self.env, 'FAKE_RECORD_ARGS': str(record)}
-        result = subprocess.run(
+        result = self.run_with_tty_stdin(
             [
                 str(BINARY), '--help', '--minutes', '0',
                 '--', 'codex', 'resume', '--help',
             ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-            timeout=8,
+            env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b'Usage: pisolino', result.stdout)

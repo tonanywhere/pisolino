@@ -168,9 +168,35 @@ fn unmapped_options_launch_unsupervised() {
         assert!(launch.unsupervised, "{args:?}");
         assert!(matches!(
             agent(&original, true).unwrap(),
-            Agent::Unsupervised { args: unchanged, .. } if unchanged == original
+            Agent::Unsupervised { args: unchanged, exec: true, .. } if unchanged == original
         ));
     }
+}
+
+#[test]
+fn piped_stdin_runs_unsupervised() {
+    for args in [
+        vec!["resume", "session-id", "-m", "gpt-5"],
+        vec!["-C", "/tmp", "prompt"],
+        vec![],
+    ] {
+        let original = launch_args(&args);
+        assert!(matches!(
+            agent(&original, false).unwrap(),
+            Agent::Unsupervised { program: "codex", args: unchanged, exec: true }
+                if unchanged == original
+        ));
+    }
+}
+
+#[test]
+fn unsupervised_codex_replaces_pisolino() {
+    let args = launch_args(&["exec", "task"]);
+    assert!(matches!(
+        agent(&args, true).unwrap(),
+        Agent::Unsupervised { program: "codex", args: unchanged, exec: true }
+            if unchanged == args
+    ));
 }
 
 #[test]
@@ -198,7 +224,7 @@ fn resume_with_a_permission_option_runs_unsupervised() {
         assert!(Launch::parse(&original).unwrap().unsupervised, "{args:?}");
         assert!(matches!(
             agent(&original, true).unwrap(),
-            Agent::Unsupervised { args: unchanged, .. } if unchanged == original
+            Agent::Unsupervised { args: unchanged, exec: true, .. } if unchanged == original
         ));
     }
     for args in [

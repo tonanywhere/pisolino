@@ -39,14 +39,22 @@ name a command are not mistaken for one; a subcommand a newer Codex release
 adds is read as a prompt and the launch stays supervised, and nothing detects
 it automatically.
 
+A non-TTY stdin makes the launch unsupervised too: piped input runs plain
+Codex, with no `--remote` and no idle timer. That is the same Codex you get
+without pisolino, and interactive Codex rejects piped stdin (`stdin is not a
+terminal`), so use `codex exec` for piped work. A redirected stdout gets no
+such fallback: only an unsupervised launch accepts one, and a supervised
+launch exits with `run in an interactive terminal`. Every unsupervised Codex
+launch replaces the pisolino process, so the original arguments, stdin,
+stdout, stderr, exit status, and signals reach the shell as if pisolino were
+not there.
+
 The non-interactive subcommands (`exec`/`e`, `review`, `login`, `logout`,
 `mcp`, `plugin`, `app-server`, `remote-control`, `completion`, `update`,
 `doctor`, `sandbox`, `debug`, `apply`/`a`, `queue`, `archive`, `delete`,
 `migrate-rollouts`, `migrate-nfs-db`, `unarchive`, `cloud`, `exec-server`,
-`features`, `help`, `agents`) and `--version` run unsupervised.
-`codex login` and `codex --version` (and the OMP, pi, and opencode
-equivalents) run the real agent unsupervised and without a PTY, preserving
-stdin, stdout, stderr, arguments, and exit status.
+`features`, `help`, `agents`) and `--version` run unsupervised, without a PTY;
+the OMP, pi, and opencode equivalents behave the same.
 
 Help and version flags run Codex unsupervised wherever they appear before
 Codex's own `--`, for example `codex --help`, `codex -V`, `hello --help`,
