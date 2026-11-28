@@ -42,7 +42,6 @@ struct Connection {
 }
 
 struct Handshake {
-    /// Read end of the pair the handshake thread writes to when it finishes.
     notify: UnixStream,
     result: mpsc::Receiver<std::result::Result<Proxy, String>>,
     /// Accepted while no connection was active: its failure ends the session.

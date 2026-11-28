@@ -51,11 +51,11 @@ pub trait AgentRuntime {
     fn resume_target_id(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn diagnostics(&self) -> String;
-    /// Start hibernating the client. `false` declines; the supervisor re-arms the idle timer.
+    /// `false` declines; the supervisor re-arms the idle timer.
     fn request_shutdown(&mut self) -> crate::Result<bool>;
     fn shutdown_status(&self) -> ShutdownStatus;
-    /// Advance an active request. `quiescent`: no queued or unread input on any
-    /// descriptor this iteration. Returns bytes to send to the client PTY.
+    /// `quiescent`: no queued or unread input on any descriptor this
+    /// iteration. Returns bytes to send to the client PTY.
     fn shutdown_poll(&mut self, quiescent: bool) -> crate::Result<Option<&'static [u8]>>;
     fn cancel_shutdown(&mut self);
     fn disconnected(&self) -> bool {
@@ -79,7 +79,7 @@ pub trait AgentDriver {
 }
 
 pub enum Agent {
-    /// Run the real program unchanged; `exec` replaces the supervisor process.
+    /// `exec` replaces the supervisor process.
     Unsupervised {
         program: &'static str,
         args: Vec<OsString>,

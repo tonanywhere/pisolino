@@ -75,7 +75,7 @@ impl Hibernation {
         }
     }
 
-    /// Queue user input. `true` means the caller must call `runtime.cancel_shutdown()`.
+    /// `true` means the caller must call `runtime.cancel_shutdown()`.
     pub fn user_input(&mut self, bytes: &[u8]) -> bool {
         let cancel = matches!(
             self.status,
@@ -101,7 +101,6 @@ impl Hibernation {
         }
     }
 
-    /// Next bytes to write to the client PTY.
     pub fn pending(&self) -> &[u8] {
         self.bytes.as_slices().0
     }
@@ -111,7 +110,6 @@ impl Hibernation {
         self.consume(count);
     }
 
-    /// Bytes held in the client queue plus the wake input (for the queue limit).
     pub fn queued(&self) -> usize {
         self.bytes.len() + self.wake_input.len()
     }
