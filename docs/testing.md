@@ -7,13 +7,13 @@ cargo build --release
 ```
 
 Python is used only by test fixtures. They use the standard library plus
-vendored test-only packages under `tests/vendor/` (no pip installs) and a fake
-Codex service; no live model calls happen unless you run the live test below.
+vendored test-only packages under `tests/vendor/` (no pip installs) and a fixture
+Codex app server; no live model calls happen unless you run the live test below.
 
 Live tests against real agents are optional and maintainer-only: they create
 real model requests and never run in the gate. The fixtures are the gate: they
 are what `scripts/verify.sh` and hosted CI run, and what a pull request must
-pass. See [Fake agent fixtures](#fake-agent-fixtures).
+pass. See [Fixtures](#fixtures).
 
 The Oh My Zsh scene tests additionally need an external Oh My Zsh checkout; the
 `cmatrix` tests use `tests/fake-bin/cmatrix`. See
@@ -65,16 +65,16 @@ python3 tests/pty_harness.py
 
 Covers terminal restoration and owned-process cleanup with the fixtures. These
 tests require Linux `/proc`; they skip elsewhere. The harness runs the binary
-under `setsid --ctty` (from util-linux) so each session has a controlling
-terminal; a Python `preexec_fn` would deadlock after fork. A hung session's
-process group is killed so no daemons outlive a test. It also fails if
+under `setsid --ctty` (from util-linux) so each supervisor run has a controlling
+terminal; a Python `preexec_fn` would deadlock after fork. A hung supervisor
+run's process group is killed so no server outlives a test. It also fails if
 `target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, or
 `src/**/*.rs`, so a stale build cannot produce a green run.
 
 ## Screen snapshots
 
-The lifecycle harness renders each session's captured PTY bytes through the
-vendored `pyte` terminal emulator and asserts on the rendered screen: the
+The lifecycle harness renders each supervisor run's captured PTY bytes through
+the vendored `pyte` terminal emulator and asserts on the rendered screen: the
 120x40 text grid, the cursor position, and the tracked DEC private mode flags
 (1049, 1000, 1002, 1003, 1006, 2004). Byte-marker `wait()` calls still gate
 timing; snapshots pin the visual result at those points, not mid-stream
@@ -99,7 +99,7 @@ python3 tests/pty_harness.py --update-golden LifecycleTests.test_name
 ```
 
 The flag rewrites the whole file, header included. Running through
-`python -m unittest` or `pytest` bypasses the script entry point, so set
+`python -m unittest` or `pytest` skips the script entry point, so set
 `UPDATE_GOLDEN=1` there instead. Review the diff before
 committing, then run the harness twice: the second run must produce no diff. A
 golden diff that appears without an intended behavior change is a regression,
@@ -118,7 +118,7 @@ an entry in `TRACKED_MODES`. pyte does not switch alternate-screen buffers, so
 ordering between the idle screen and the relaunched client is asserted on raw
 byte order, not on a snapshot.
 
-## Fake agent fixtures
+## Fixtures
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1` and
 `codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
@@ -137,7 +137,7 @@ records the staged shape, so a new fixture forces a reviewed golden diff.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.
-Every agent fixture name must parse as `<agent>-<shape>`; a malformed, missing,
+Every fixture name must parse as `<agent>-<shape>`; a malformed, missing,
 or non-file agent entry is a suite error before any test runs.
 `tests/fake-bin/cmatrix` is a bare-name shellsaver program exempt from that
 rule; `FAKE_CMATRIX_MODE` defaults to `draw` and selects `draw` (keeps drawing
@@ -150,7 +150,7 @@ per-profile server — one start per driver, reused across prepare cycles for th
 same profile, and its process group and socket directory gone on drop — and the
 `-p` PTY scenario proves the client reaches its session through that server.
 
-The harness never runs the agent fixtures directly. For each test it copies each
+The harness never runs the fixtures directly. For each test it copies each
 agent's highest present shape (its "latest") into a temporary bin directory
 under the bare names `codex`, `omp`, `claude`, `pi`, and `opencode`, then
 prepends that directory to `PATH`.
@@ -203,11 +203,11 @@ python3 tests/memory_harness.py --cycles 2
 | Option | Meaning |
 | --- | --- |
 | `--repeat N` | Catalog messages sent per client lifecycle (default 1). |
-| `--cycles N` | Workload/hibernate cycles; `0` keeps the one-shot default. |
+| `--cycles N` | Hibernate-and-wake cycles; `0` keeps the one-shot default. |
 | `--fragmented` | Fragment catalogs and interleave ping frames. |
 | `--stall` | Pause client reads while a second catalog is sent. |
 | `--resume` | Exercise the resume path. |
-| `--history` | Include a large resumed thread history. |
+| `--history` | Include a large resumed session history. |
 | `--command-output` | Include large command completion output. |
 | `--attachments` | Send initial attachment fields and verify permissions. |
 | `--reorder` | Send the initial request with arbitrary field ordering. |
@@ -219,7 +219,7 @@ can still match a legitimate buffered payload.
 
 ## Live Codex tests
 
-**STOP: this creates a real conversation and sends model requests.** It does not
+**STOP: this creates a real session and sends model requests.** It does not
 accept folder-trust prompts automatically.
 
 ```zsh
@@ -229,7 +229,7 @@ python3 tests/live_codex.py
 The test sends one minimal turn using `gpt-5.6-luna` and always enables state-only
 diagnostics to track the session ID.
 
-Verify an already saved test conversation without another model request:
+Verify an already saved test session without another model request:
 
 ```zsh
 # EDIT: session ID printed by the previous run
@@ -245,12 +245,12 @@ Options:
 | `--shellsaver` | Exercise the real Shellsaver wake path. |
 | `--minutes .05` | Use a three-second idle timer for a saved-session test. |
 
-`PISOLINO_DEBUG=<file>` enables the same diagnostics for a manual helper run;
+`PISOLINO_DEBUG=<file>` enables the same diagnostics for a live helper run;
 the file target keeps them out of an interactive client's fullscreen TUI.
 
 ## Live Claude test
 
-**STOP: this creates a real Claude Code conversation and sends model requests.**
+**STOP: this creates a real Claude Code session and sends model requests.**
 It is never part of `scripts/verify.sh` and does not answer Claude's own trust
 prompt.
 
