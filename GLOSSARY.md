@@ -8,7 +8,7 @@ sessions, preserving the ability to resume the exact same session.
 ### Lifecycle
 
 **Agent**:
-The AI coding product pisolino wraps: Codex, OMP, Claude, pi, or opencode.
+The AI coding product pisolino wraps: Codex, OMP, Claude, Pi, or OpenCode.
 _Avoid_: backend, tool
 
 **Client**:

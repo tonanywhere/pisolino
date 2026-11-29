@@ -105,7 +105,7 @@ Existing implementations: `src/adapter/codex.rs`, `src/adapter/omp.rs`,
 OMP's driver (`omp.rs`) delegates to `src/adapter/omp/`: `protocol.rs`
 (lifecycle records and decoder), `state.rs` (identity and state), `runtime.rs`
 (runtime and shutdown), and `launch.rs` (argument classification and launch
-token). pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. opencode's
+token). Pi's driver (`pi.rs`) does the same under `src/adapter/pi/`. OpenCode's
 driver (`opencode.rs`) mirrors that layout under `src/adapter/opencode/` and
 injects its reporter, a Bun TUI plugin, from `src/adapter/opencode_plugin.ts`
 through `OPENCODE_TUI_CONFIG`. Claude's driver (`claude.rs`) does the same

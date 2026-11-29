@@ -11,7 +11,7 @@ Requires Linux, bash or Zsh, and at least one supported agent CLI on `PATH`.
 
 ## Supported agents
 
-Codex · Claude · OMP · pi · opencode.
+Codex · Claude · OMP · Pi · OpenCode.
 Version limits are in [docs/compatibility.md](docs/compatibility.md).
 
 ## Install
@@ -93,8 +93,8 @@ animated idle screen, see [docs/configuration.md](docs/configuration.md#settings
 ## Disclaimer
 
 pisolino is an independent project. It is not affiliated with, endorsed by, or
-sponsored by OpenAI (Codex), Anthropic (Claude), or the maintainers of OMP, pi,
-and opencode. Those names identify the agents whose protocols pisolino
+sponsored by OpenAI (Codex), Anthropic (Claude), or the maintainers of OMP, Pi,
+and Opencode. Those names identify the agents whose protocols pisolino
 supervises.
 
 ## License

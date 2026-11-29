@@ -13,10 +13,10 @@ Run every command from the repository root.
   [testing.md](testing.md#shell-wrapper-tests)).
 - Python 3.11+.
 - `curl`, for the installer test.
-- Bun, for the OMP and opencode TypeScript runtime checks
+- Bun, for the OMP and OpenCode TypeScript runtime checks
   (`tests/omp_extension_runtime.ts`, `tests/opencode_plugin_runtime.ts`). The
   gate fails when Bun is missing.
-- Node 22.19 or newer, for the pi TypeScript runtime checks
+- Node 22.19 or newer, for the Pi TypeScript runtime checks
   (`tests/pi_extension_runtime.ts`). The gate fails when Node is missing.
 - An Oh My Zsh checkout containing `tools/shellsaver.zsh`. It is not vendored
   here; see [testing.md](testing.md#shellsaver-discovery).
@@ -35,10 +35,10 @@ not require a version increase against any other branch.
 the merge check described below.
 
 It runs the verification-tool regressions, formatting, Clippy, Rust tests, the
-release build, the OMP and opencode TypeScript runtime checks through Bun, the
-pi TypeScript runtime checks through Node, Zsh and bash wrapper checks, the
+release build, the OMP and OpenCode TypeScript runtime checks through Bun, the
+Pi TypeScript runtime checks through Node, Zsh and bash wrapper checks, the
 installer test, and the fixture PTY tests. It stops at the first failure and
-never runs live Codex, OMP, pi, or Claude tests.
+never runs live Codex, OMP, Pi, or Claude tests.
 
 ## Test a local build in this shell
 

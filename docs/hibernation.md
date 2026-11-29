@@ -51,13 +51,13 @@ not an event, so a file keeps saying "idle".
 |---|---|---|
 | Codex | pisolino proxies the client's app-server connection | an unanswered server request keeps state Busy |
 | Claude | the injected reporter reports turn events | no `Stop` arrives while the dialog is open |
-| OMP, pi | the injected reporter reports every 250 ms | the client reports itself busy |
-| opencode | the injected reporter reads session status | queued and waiting sessions report busy |
+| OMP, Pi | the injected reporter reports every 250 ms | the client reports itself busy |
+| OpenCode | the injected reporter reads session status | queued and waiting sessions report busy |
 
 A turn that ends with a question in the assistant's final message is idle: no
 request is outstanding, and the wake restores the transcript.
 
-For OMP, pi, and opencode the client re-checks eligibility when pisolino sends
+For OMP, Pi, and OpenCode the client re-checks eligibility when pisolino sends
 the shutdown request, so a stale idle report cannot hibernate a busy session.
 
 ## What files are used for
@@ -66,8 +66,8 @@ Files answer only "is there saved history?", never "is it idle?":
 
 - Codex: the thread's session file exists, or the thread was resumed.
 - Claude: the transcript is non-empty and unchanged for 10 seconds.
-- OMP, pi: the session file holds a user and an assistant message.
-- opencode: the session has a user message and a completed assistant message.
+- OMP, Pi: the session file holds a user and an assistant message.
+- OpenCode: the session has a user message and a completed assistant message.
 
 ## Recovering a session
 

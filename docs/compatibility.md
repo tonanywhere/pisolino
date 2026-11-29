@@ -6,8 +6,8 @@
 - Codex CLI and shared server shapes covered by the fixtures in
   `tests/fake-bin/`.
 - OMP.
-- pi.
-- opencode, using the TUI-plugin snapshot shape in
+- Pi.
+- OpenCode, using the TUI-plugin snapshot shape in
   `tests/fake-bin/opencode-1.19.6`.
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
@@ -54,7 +54,7 @@ The non-interactive subcommands (`exec`/`e`, `review`, `login`, `logout`,
 `doctor`, `sandbox`, `debug`, `apply`/`a`, `queue`, `archive`, `delete`,
 `migrate-rollouts`, `migrate-nfs-db`, `unarchive`, `cloud`, `exec-server`,
 `features`, `help`, `agents`) and `--version` run unsupervised, without a PTY;
-the OMP, pi, and opencode equivalents behave the same.
+the OMP, Pi, and OpenCode equivalents behave the same.
 
 Help and version flags run Codex unsupervised wherever they appear before
 Codex's own `--`, for example `codex --help`, `codex -V`, `hello --help`,
@@ -241,7 +241,7 @@ process environment (`/proc/<pid>/environ`); pisolino cannot add it later.
 ### tmux
 
 All supported agents hibernate, wake, and exit normally inside tmux; nothing
-else is needed. pi and Claude print advisory warnings about tmux's
+else is needed. Pi and Claude print advisory warnings about tmux's
 `extended-keys` and `focus-events`; they come from the agents. Set both to `on`
 in `~/.tmux.conf` to silence them.
 
@@ -288,16 +288,16 @@ Accepted limits in this version: foreground `!` commands, foreground Python
 execution, and hidden scheduled work are not complete blockers. Active turns and
 unknown lifecycle state always block hibernation.
 
-## pi adapter
+## Pi adapter
 
-pi's normal TUI remains in control. Pisolino loads its reporter as a private
+Pi's normal TUI remains in control. Pisolino loads its reporter as a private
 lifecycle extension with a repeatable `--extension` flag, alongside any user
-extension. It does not modify pi's source, global settings, or user
-configuration. pi runs the reporter under Node.
+extension. It does not modify Pi's source, global settings, or user
+configuration. Pi runs the reporter under Node.
 
 Hibernation requires a saved session file and a confirmed idle session; an
 allocated session path alone is not enough. Resume uses the exact file:
-`--session <session-file>` plus the replayed launch options. pi opens the
+`--session <session-file>` plus the replayed launch options. Pi opens the
 session in its own working directory, so resume never adds a working-directory
 option.
 
@@ -318,14 +318,14 @@ session.
 Unknown long options with a separate following token disable automatic
 hibernation conservatively because whether they take a value cannot be
 reconstructed safely; inline `--flag=value` forms are still replayed. An
-unknown short option also disables hibernation, and pi rejects it at launch.
+unknown short option also disables hibernation, and Pi rejects it at launch.
 
-## opencode adapter
+## OpenCode adapter
 
-opencode's normal TUI remains in control. Pisolino loads its reporter as a
+OpenCode's normal TUI remains in control. Pisolino loads its reporter as a
 private lifecycle TUI plugin through `OPENCODE_TUI_CONFIG`, a temporary JSON
 config whose `plugin` array names the injected plugin file; the user's global
-`tui.json` is never edited. It does not modify opencode's source, global
+`tui.json` is never edited. It does not modify OpenCode's source, global
 settings, or user configuration.
 
 Hibernation requires a confirmed idle session with saved history: at least one
@@ -341,19 +341,19 @@ Invocations that run unsupervised:
 - `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is already set, so the injected
   plugin would be replaced or not loaded;
 - `--help`/`-h`, `--version`/`-v`, or `--pure` appears before `--`;
-- an option opencode 1.19.6 does not define appears (opencode exits 1 on it);
+- an option OpenCode 1.19.6 does not define appears (OpenCode exits 1 on it);
 - the first positional is a subcommand (`run`, `serve`, `auth`, `session`, and
-  the rest of opencode's command list).
+  the rest of OpenCode's command list).
 
 Resume arguments are the confirmed project directory followed by the saved
 session: `opencode '<cwd>' '--session' 'ses_…'`. Replayed options such as
 `--model`, `--agent`, `--cors`, and `--log-level` keep their original token
 form, including `--model=a/b`. One-shot selectors and input
 (`--continue/-c`, `--session/-s`, `--fork`, `--prompt`) and the project
-positional are never replayed. opencode's own exit epilogue
+positional are never replayed. OpenCode's own exit epilogue
 (`Continue  opencode -s <id>`) is left in place.
 
-The adapter tracks opencode 1.19.6. An option added upstream that this adapter
+The adapter tracks OpenCode 1.19.6. An option added upstream that this adapter
 does not know makes the launch unsupervised until the adapter is updated.
 
 ## Claude adapter

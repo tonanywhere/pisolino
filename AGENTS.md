@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`pisolino` supervises idle Codex, OMP, Claude, pi, and opencode clients and
+`pisolino` supervises idle Codex, OMP, Claude, Pi, and OpenCode clients and
 resumes saved conversations. `shells/` provides the Zsh and bash agent shell
 wrappers; `pisolino init bash|zsh` embeds and prints them.
 
@@ -27,7 +27,7 @@ wrappers; `pisolino init bash|zsh` embeds and prints them.
   Zsh checkout: <https://github.com/ohmyzsh/ohmyzsh>
   (`tools/shellsaver.zsh`); `cmatrix` comes from its own program.
 - Adapters: Codex (`src/adapter/codex.rs`, upstream
-  <https://github.com/openai/codex>), Claude, OMP, pi, and opencode under
+  <https://github.com/openai/codex>), Claude, OMP, Pi, and OpenCode under
   `src/adapter/`. Supported agent protocol shapes are the `<agent>-<shape>`
   fixtures under `tests/fake-bin/`; that directory is the policy.
   `tests/fake-bin/cmatrix` is the bare-name shellsaver fixture, not an agent
@@ -44,7 +44,7 @@ cargo test                         # Run Rust unit and integration tests.
 cargo fmt --check                  # Check Rust formatting.
 cargo clippy --all-targets -- -D warnings
 bun run tests/omp_extension_runtime.ts     # OMP TypeScript runtime checks.
-bun run tests/opencode_plugin_runtime.ts   # opencode TypeScript runtime checks.
+bun run tests/opencode_plugin_runtime.ts   # OpenCode TypeScript runtime checks.
 zsh -n shells/zsh/pisolino.plugin.zsh
 zsh tests/shells/zsh.zsh          # Verify Zsh wrapper arguments and errors.
 bash -n shells/bash/pisolino.bash

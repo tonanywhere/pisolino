@@ -127,8 +127,8 @@ byte order, not on a snapshot.
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1` and
 `codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
-snapshot protocol, `pi-1.5.2` the pi snapshot protocol, `opencode-1.19.6` the
-opencode TUI-plugin snapshot protocol, and `claude-2.1.311` the Claude Code
+snapshot protocol, `pi-1.5.2` the Pi snapshot protocol, `opencode-1.19.6` the
+OpenCode TUI-plugin snapshot protocol, and `claude-2.1.311` the Claude Code
 hook payloads and Ctrl-C behavior.
 
 Codex fixtures also model the TUI's terminal behavior. `codex-0.162.1` closes

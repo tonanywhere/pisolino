@@ -73,7 +73,7 @@ omp --resume SESSION_ID
 omp -r SESSION_ID
 ```
 
-pi:
+Pi:
 
 ```zsh
 pi --continue
@@ -97,7 +97,7 @@ claude --resume
 claude --resume SESSION_ID
 ```
 
-opencode:
+OpenCode:
 
 ```zsh
 opencode --continue
@@ -143,7 +143,7 @@ wake key is consumed.
 - Input typed before the shutdown request reaches the client cancels only that
   client's shutdown request. Input after the request is delivered cannot revoke
   it. For Codex and Claude, a client that ignores the shutdown request ends the
-  supervisor run after five seconds. For OMP, pi, and opencode, a client that
+  supervisor run after five seconds. For OMP, Pi, and OpenCode, a client that
   does not accept the request in time cancels hibernation and stays supervised;
   input that arrives during a shutdown request is held and becomes the wake key.
 
@@ -194,7 +194,7 @@ pisolino shellsaver preview aquarium --zsh-root ~/.oh-my-zsh
 After a normal exit with a confirmed saved session, each agent gets a `Resume
 this session with` line followed by one shell-quoted command: `codex resume ...`
 for Codex, `omp --resume ...` or `claude --resume ...` for OMP and Claude,
-`pi '--session' ...` for pi, and the opencode session command (see
+`pi '--session' ...` for Pi, and the OpenCode session command (see
 [compatibility.md](compatibility.md#opencode-adapter) for its exact form). They
 appear after terminal restoration; a session without saved history or without a
 confirmed session ID prints no hint.

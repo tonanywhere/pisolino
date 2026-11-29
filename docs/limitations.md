@@ -11,8 +11,8 @@
   risk cutting off live work. Returning to idle resets the idle timer.
 - **Wrappers need agents on `PATH` at load.** An agent added to `PATH` after
   the shell starts isn't wrapped until you start a new shell.
-- **Unknown launch options are handled per agent.** Codex and opencode run the
-  launch unsupervised. Claude, OMP, and pi stay supervised but never hibernate
+- **Unknown launch options are handled per agent.** Codex and OpenCode run the
+  launch unsupervised. Claude, OMP, and Pi stay supervised but never hibernate
   when an unknown short flag or an unknown `--option value` pair is present.
   See [compatibility.md](compatibility.md#codex-command-handling) for the Codex
   rule.
@@ -73,21 +73,21 @@
 - **Hibernation ends a running `!` command.** Foreground `!` commands don't
   keep the session open.
 
-## pi
+## Pi
 
 - **Unknown options block hibernation.** Unknown long options followed by a
-  value (or prompt) and unknown short options disable it. pi itself rejects
+  value (or prompt) and unknown short options disable it. Pi itself rejects
   unknown options at launch.
 - **`--no-session` is not supervised.** The session isn't saved, so it can't be
   resumed.
 
-## opencode
+## OpenCode
 
 - **Unknown options run unsupervised.** So do listed subcommands, and any
   launch when `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is set. Any other bare
   word is a project path and stays supervised.
 - **The home screen never hibernates.** Only a session with saved history can.
 - **An option added upstream runs unsupervised** until the adapter's option
-  list is updated. The adapter does not check the opencode version.
+  list is updated. The adapter does not check the OpenCode version.
 
 Details and hibernation blockers are in [compatibility.md](compatibility.md).
