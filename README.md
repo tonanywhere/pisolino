@@ -16,41 +16,46 @@ Version limits are in [docs/compatibility.md](docs/compatibility.md).
 
 ## Install
 
-### 1. Binary
+### 1. Install the binary (pick one)
 
-**a. Release** (recommended):
+**Release** (recommended):
 
-```sh
+```bash
 curl -fsSL https://pisolino.dev/install.sh | sh
 ```
 
-**b. Cargo**, with a Rust toolchain:
+**Prebuilt binary through Cargo:**
 
-```sh
-cargo binstall pisolino   # prebuilt binary from the GitHub release
-cargo install pisolino    # builds from crates.io
+```bash
+cargo binstall pisolino
 ```
 
-**c. From a checkout**, with Rust, Cargo, and
-[`just`](https://github.com/casey/just):
+**Build from crates.io** (needs Rust):
 
-```sh
+```bash
+cargo install pisolino
+```
+
+**Build from a checkout** (needs Rust, Cargo, and
+[`just`](https://github.com/casey/just)):
+
+```bash
 git clone https://github.com/tonanywhere/pisolino.git
 cd pisolino
-just install   # ~/.cargo/bin/pisolino
+just install
 ```
 
-### 2. Enable the shell wrapper
+### 2. Enable the shell wrapper (pick your shell)
 
-Load the wrapper from the installed binary, then start a new shell.
+Add one line to your shell's rc file, then start a new shell.
 
-**bash** (`~/.bashrc`):
+**bash**, in `~/.bashrc`:
 
 ```bash
 eval "$(pisolino init bash)"
 ```
 
-**Zsh** (`~/.zshrc`):
+**Zsh**, in `~/.zshrc`:
 
 ```zsh
 eval "$(pisolino init zsh)"
