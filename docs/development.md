@@ -183,8 +183,6 @@ crates.io with `cargo publish --locked`, so `cargo install pisolino` and
 publish scope in the repository secret `CARGO_REGISTRY_TOKEN`. Without that
 secret only this job fails; the GitHub release and its archives stand.
 
-The repository must be public before the first tag. `install.sh` and
-`cargo binstall` download release archives without credentials, and readers
-without access cannot open the crate page's repository links or the CI badge,
-so a private repository answers them with 404. `cargo install pisolino` still
-works from crates.io.
+The repository is public. `install.sh` and `cargo binstall` download release
+archives without credentials, and the crate page's repository links and the CI
+badge point at it.

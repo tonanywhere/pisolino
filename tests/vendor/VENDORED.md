@@ -1,6 +1,7 @@
 # Vendored test-only Python packages
 
-pisolino itself is MIT licensed (root `LICENSE`). These packages are test-only:
+pisolino itself is dual licensed under MIT or Apache-2.0 (root `LICENSE-MIT`
+and `LICENSE-APACHE`). These packages are test-only:
 no release binary links or ships them. Only `tests/pty_harness.py` imports
 them. pyte is LGPL-3.0 and wcwidth is MIT; each package directory keeps its
 upstream `LICENSE`.
