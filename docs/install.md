@@ -8,7 +8,7 @@
   below.
 - Optional: a Rust toolchain, for [Install with Cargo](#install-with-cargo)
   and [Install from a checkout](#install-from-a-checkout).
-- Optional: Shellsaver; see [configuration.md](configuration.md#settings).
+- Optional: Shellsaver; see [shellsavers.md](shellsavers.md).
 
 ## Quick install
 

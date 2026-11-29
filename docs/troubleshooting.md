@@ -45,30 +45,8 @@ PISOLINO_BIN=/absolute/path/to/pisolino codex
 ## The idle screen is plain instead of animated
 
 The chosen shellsaver was not ready or exited without waking, so pisolino uses
-the static message. When the shellsaver is not ready, pisolino prints the reason
-at startup; when it exits without waking, the fallback message names the cause.
-Force the plain idle screen deliberately:
-
-```zsh
-PISOLINO_SHELLSAVER=static codex
-```
-
-Choose `cmatrix` for its rain, or an Oh My Zsh scene:
-
-```zsh
-PISOLINO_SHELLSAVER=cmatrix codex
-PISOLINO_SHELLSAVER=aquarium codex
-```
-
-`cmatrix` needs its program on `PATH`. The `aquarium`, `logo`, `hermit`, and
-`party` scenes need `zsh` and an Oh My Zsh checkout. Check the checkout:
-
-```zsh
-test -f "${PISOLINO_SHELLSAVER_ROOT:-$ZSH}/tools/shellsaver.zsh" && print -r -- found
-```
-
-Set `PISOLINO_SHELLSAVER_ROOT` if your Oh My Zsh checkout is elsewhere. See
-[configuration.md](configuration.md).
+the static message. Run `pisolino shellsaver list` to see what the chosen one
+needs; requirements and fixes are in [shellsavers.md](shellsavers.md).
 
 ## A new directory asks for folder trust
 

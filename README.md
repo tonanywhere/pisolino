@@ -75,8 +75,20 @@ verification, and uninstall are in [docs/install.md](docs/install.md).
 codex   # supervised: hibernates after 15 idle minutes; Enter or a printable key wakes it
 ```
 
-`omp`, `claude`, `pi`, and `opencode` are wrapped the same way. For the optional
-animated idle screen, see [docs/configuration.md](docs/configuration.md#settings).
+`omp`, `claude`, `pi`, and `opencode` are wrapped the same way.
+
+## Shellsaver
+
+While a session is hibernated, pisolino shows an idle screen. See what this
+machine can run, then pick one:
+
+```bash
+pisolino shellsaver list
+pisolino shellsaver set aquarium
+```
+
+`static` is the default. The Oh My Zsh scenes and `cmatrix` need a little
+setup; see [docs/shellsavers.md](docs/shellsavers.md).
 
 ## Tasks
 
@@ -86,8 +98,8 @@ animated idle screen, see [docs/configuration.md](docs/configuration.md#settings
 | Update an installed release | [docs/install.md](docs/install.md#update) |
 | Reinstall after rebuilding a checkout | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |
-| Change the idle timer or the shellsaver | [docs/configuration.md](docs/configuration.md) |
-| Try a shellsaver without a session | [docs/usage.md](docs/usage.md#try-shellsavers) |
+| Change the idle timer | [docs/configuration.md](docs/configuration.md) |
+| Choose, set up, or try a shellsaver | [docs/shellsavers.md](docs/shellsavers.md) |
 | Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
 | Know the known limitations | [docs/limitations.md](docs/limitations.md) |
 | Fix a session that never hibernates | [docs/troubleshooting.md](docs/troubleshooting.md) |

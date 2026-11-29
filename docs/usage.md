@@ -149,45 +149,8 @@ wake key is consumed.
 
 ## Try shellsavers
 
-List every built-in shellsaver and whether this machine can run it:
-
-```zsh
-pisolino shellsaver list
-```
-
-Each line names one shellsaver and says `ready`, or what it needs, such as
-`needs cmatrix on PATH`. A `*` marks the selected one (`PISOLINO_SHELLSAVER` or
-the saved config-file choice). An invalid selected name prints a warning and
-marks nothing; the list still exits 0.
-
-Save a choice for later runs:
-
-```zsh
-pisolino shellsaver set cmatrix
-```
-
-This writes `~/.config/pisolino/config.toml` and leaves other keys alone. A
-shell that exports `PISOLINO_SHELLSAVER` still overrides the saved choice; see
-[configuration.md](configuration.md#settings) for the file and precedence.
-
-Watch one without starting a client:
-
-```zsh
-pisolino shellsaver preview cmatrix
-```
-
-The shellsaver takes over the terminal and the preview ends when the shellsaver
-does: any key for an Oh My Zsh scene, a wake key or Ctrl-C for `cmatrix`, and
-Enter, Space, or a printable key on `static` (Ctrl-C also ends it). A
-shellsaver that exits on its own ends the preview without the hibernation
-fallback message. Usage and readiness errors print the reason and exit with
-status 2; failures after startup, such as no interactive terminal or a
-shellsaver that cannot start, exit with status 1. The Oh My Zsh root option
-works here too:
-
-```zsh
-pisolino shellsaver preview aquarium --zsh-root ~/.oh-my-zsh
-```
+`pisolino shellsaver list`, `set NAME`, and `preview NAME` list, save, and try
+idle screens without a session; see [shellsavers.md](shellsavers.md).
 
 ## Read the resume hint
 
