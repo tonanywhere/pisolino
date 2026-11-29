@@ -61,6 +61,10 @@ filter_commits = false
 tag_pattern = "v[0-9]*"
 topo_order = false
 sort_commits = "oldest"
+commit_preprocessors = [
+  # 302a538 continues its subject on a second line, which fails the conventional parse.
+  { pattern = "^(chore\\(gitignore\\): remove \\.agents/ from gitignore\\. Use \\.git/info/exclude)\\ninstead", replace = "$1 instead" },
+]
 commit_parsers = [
   { message = "^feat", group = "Added" },
   { message = "^perf", group = "Changed" },
