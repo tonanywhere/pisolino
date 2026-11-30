@@ -3,10 +3,12 @@ use crate::{
     transport::{bridge, Endpoint, Proxy},
     Result,
 };
+use rustix::event::PollFlags;
+use signal_hook::consts::SIGINT;
 use std::{
     ffi::OsString,
     io::Write,
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::{fd::AsFd, unix::net::UnixStream},
     path::PathBuf,
     sync::mpsc,
     thread,
@@ -27,7 +29,6 @@ pub struct CodexRuntime {
     handshakes: Vec<Handshake>,
     next_connection: u64,
     adapter: Codex,
-    fds: Vec<PollFd>,
     dropped: usize,
     disconnected_at: Option<Instant>,
     shutdown_started: Option<Instant>,
@@ -58,47 +59,17 @@ impl CodexRuntime {
         permissions: Option<String>,
         workspace_count: usize,
     ) -> Self {
-        let mut runtime = Self {
+        Self {
             endpoint,
             upstream,
             proxies: Vec::new(),
             handshakes: Vec::new(),
             next_connection: 0,
             adapter: Codex::with_config(replayed_options, permissions, workspace_count),
-            fds: Vec::new(),
             dropped: 0,
             disconnected_at: None,
             shutdown_started: None,
             next_shutdown: Instant::now(),
-        };
-        runtime.refresh_fds();
-        runtime
-    }
-
-    fn refresh_fds(&mut self) {
-        self.fds.clear();
-        self.fds.push(PollFd {
-            fd: self.endpoint.listener.as_raw_fd(),
-            events: if self.handshakes.len() < MAX_PENDING_HANDSHAKES {
-                libc::POLLIN
-            } else {
-                0
-            },
-        });
-        for handshake in &self.handshakes {
-            self.fds.push(PollFd {
-                fd: handshake.notify.as_raw_fd(),
-                events: libc::POLLIN,
-            });
-        }
-        for connection in &self.proxies {
-            self.fds.extend(
-                connection
-                    .proxy
-                    .fds()
-                    .into_iter()
-                    .map(|(fd, events)| PollFd { fd, events }),
-            );
         }
     }
 
@@ -133,12 +104,30 @@ impl CodexRuntime {
 }
 
 impl AgentRuntime for CodexRuntime {
-    fn fds(&self) -> &[PollFd] {
-        &self.fds
+    fn fds(&self) -> Vec<PollFd<'_>> {
+        let mut fds = Vec::with_capacity(1 + self.handshakes.len() + self.proxies.len() * 2);
+        fds.push(PollFd {
+            fd: Some(self.endpoint.listener.as_fd()),
+            events: if self.handshakes.len() < MAX_PENDING_HANDSHAKES {
+                PollFlags::IN
+            } else {
+                PollFlags::empty()
+            },
+        });
+        for handshake in &self.handshakes {
+            fds.push(PollFd {
+                fd: Some(handshake.notify.as_fd()),
+                events: PollFlags::IN,
+            });
+        }
+        for connection in &self.proxies {
+            fds.extend(connection.proxy.fds());
+        }
+        fds
     }
 
-    fn pump(&mut self, revents: &[i16]) -> Result<()> {
-        debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
+    fn pump(&mut self, revents: &[PollFlags]) -> Result<()> {
+        debug_assert!(revents.is_empty() || revents.len() == self.fds().len());
         let mut failure: Option<Box<dyn std::error::Error>> = None;
         let mut failed = Vec::new();
         for connection in &mut self.proxies {
@@ -239,7 +228,7 @@ impl AgentRuntime for CodexRuntime {
             self.dropped = self.dropped.saturating_add(1);
         }
         if revents.first().is_some_and(|events| {
-            events & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+            events.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
         }) {
             if let Some(downstream) = self.endpoint.accept()? {
                 let initial = self.proxies.is_empty();
@@ -251,12 +240,11 @@ impl AgentRuntime for CodexRuntime {
                 self.spawn_handshake(downstream, downstream_timeout, upstream_timeout, initial);
             } else if revents
                 .first()
-                .is_some_and(|events| events & (libc::POLLERR | libc::POLLNVAL) != 0)
+                .is_some_and(|events| events.intersects(PollFlags::ERR | PollFlags::NVAL))
             {
                 return Err("Codex listener reported an error".into());
             }
         }
-        self.refresh_fds();
         Ok(())
     }
 
@@ -307,7 +295,7 @@ impl AgentRuntime for CodexRuntime {
     }
     fn accepts_interrupt_exit(&self, status: &std::process::ExitStatus) -> bool {
         use std::os::unix::process::ExitStatusExt;
-        status.code() == Some(130) || status.signal() == Some(libc::SIGINT)
+        status.code() == Some(130) || status.signal() == Some(SIGINT)
     }
 
     fn shutdown_poll(&mut self, _quiescent: bool) -> Result<Option<&'static [u8]>> {

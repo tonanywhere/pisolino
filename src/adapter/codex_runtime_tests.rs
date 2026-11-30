@@ -87,8 +87,8 @@ fn close(socket: &mut tungstenite::WebSocket<UnixStream>) {
 fn drive(runtime: &mut CodexRuntime, until: impl Fn(&CodexRuntime) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !until(runtime) && Instant::now() < deadline {
-        let mut revents = vec![0; runtime.fds().len()];
-        revents[0] = libc::POLLIN;
+        let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+        revents[0] = PollFlags::IN;
         runtime.pump(&revents).unwrap();
         thread::sleep(Duration::from_millis(1));
     }
@@ -119,7 +119,7 @@ fn second_connection_shares_state_while_the_first_stays_open() {
     };
     thread::sleep(Duration::from_millis(50));
     assert!(!main.is_finished());
-    runtime.pump(&[0]).unwrap();
+    runtime.pump(&[PollFlags::empty()]).unwrap();
     assert_eq!(runtime.fds().len(), 1);
     drive(&mut runtime, |runtime| runtime.resume_target().is_some());
     assert_eq!(runtime.resume_target().unwrap().session_id, "one");
@@ -222,8 +222,8 @@ fn failed_additional_connection_does_not_end_the_session() {
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     while !picker.is_finished() && Instant::now() < deadline {
-        let mut revents = vec![0; runtime.fds().len()];
-        revents[0] = libc::POLLIN;
+        let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+        revents[0] = PollFlags::IN;
         runtime.pump(&revents).unwrap();
         thread::sleep(Duration::from_millis(1));
     }
@@ -318,8 +318,8 @@ fn clean_close_wins_over_a_failed_connection_in_one_pump() {
     write_picker_tx.send(()).unwrap();
     main_closed_rx.recv().unwrap();
     picker_written_rx.recv().unwrap();
-    let mut revents = vec![0; runtime.fds().len()];
-    revents[0] = libc::POLLIN;
+    let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+    revents[0] = PollFlags::IN;
     assert!(runtime.pump(&revents).is_ok());
     assert!(runtime.disconnected());
     release_picker_tx.send(()).unwrap();
@@ -333,7 +333,7 @@ fn listener_error_is_fatal() {
     let endpoint = Endpoint::new().unwrap();
     let mut runtime =
         CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
-    assert!(runtime.pump(&[libc::POLLERR]).is_err());
+    assert!(runtime.pump(&[PollFlags::ERR]).is_err());
 }
 
 #[test]
@@ -342,7 +342,11 @@ fn interrupt_exit_accepts_both_interrupt_shapes() {
     let endpoint = Endpoint::new().unwrap();
     let runtime = CodexRuntime::new(endpoint, PathBuf::from("/nonexistent"), Vec::new(), None, 1);
     assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
-    assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
+    assert!(
+        runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(
+            signal_hook::consts::SIGINT
+        ))
+    );
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
 }
@@ -413,8 +417,8 @@ fn accepts_one_connection_per_pump() {
     };
     a_connected_rx.recv().unwrap();
     b_connected_rx.recv().unwrap();
-    let mut revents = vec![0; runtime.fds().len()];
-    revents[0] = libc::POLLIN;
+    let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+    revents[0] = PollFlags::IN;
     runtime.pump(&revents).unwrap();
     assert_eq!(runtime.fds().len(), 2);
     drive(&mut runtime, |runtime| runtime.fds().len() == 5);
@@ -469,8 +473,8 @@ fn stalled_handshake_does_not_block_the_event_loop() {
     };
     picker_connected_rx.recv().unwrap();
     let started = Instant::now();
-    let mut revents = vec![0; runtime.fds().len()];
-    revents[0] = libc::POLLIN;
+    let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+    revents[0] = PollFlags::IN;
     runtime.pump(&revents).unwrap();
     assert!(
         started.elapsed() < Duration::from_millis(250),
@@ -581,8 +585,8 @@ fn sole_connection_protocol_error_is_fatal() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut failure = None;
     while failure.is_none() && Instant::now() < deadline {
-        let mut revents = vec![0; runtime.fds().len()];
-        revents[0] = libc::POLLIN;
+        let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+        revents[0] = PollFlags::IN;
         failure = runtime.pump(&revents).err();
         thread::sleep(Duration::from_millis(1));
     }
@@ -612,8 +616,8 @@ fn first_connection_handshake_failure_is_fatal() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut failure = None;
     while failure.is_none() && Instant::now() < deadline {
-        let mut revents = vec![0; runtime.fds().len()];
-        revents[0] = libc::POLLIN;
+        let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+        revents[0] = PollFlags::IN;
         failure = runtime.pump(&revents).err();
         thread::sleep(Duration::from_millis(1));
     }
@@ -678,8 +682,8 @@ fn two_connection_failures_in_one_pump_are_fatal() {
     barrier.wait();
     written_a_rx.recv().unwrap();
     written_b_rx.recv().unwrap();
-    let mut revents = vec![0; runtime.fds().len()];
-    revents[0] = libc::POLLIN;
+    let mut revents = vec![PollFlags::empty(); runtime.fds().len()];
+    revents[0] = PollFlags::IN;
     assert!(
         runtime.pump(&revents).is_err(),
         "two connection failures in one pump must be fatal"

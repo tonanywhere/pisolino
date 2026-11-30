@@ -27,8 +27,10 @@ bin-dir = "{name}/{bin}{binary-ext}"
 
 [dependencies]
 libc = "0.2"
+rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "pty", "termios"] }
 serde = "1"
 serde_json = "1"
+signal-hook = { version = "0.4", default-features = false }
 tempfile = "3.20"
 toml_edit = "0.22"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

@@ -8,13 +8,13 @@ use crate::{
     adapter::{AgentRuntime, AgentState, PollFd, ShutdownStatus},
     terminal, Result,
 };
+use rustix::event::PollFlags;
 use serde_json::Value;
 use std::{
     collections::VecDeque,
     ffi::OsString,
-    io,
     os::{
-        fd::AsRawFd,
+        fd::AsFd,
         unix::net::{UnixListener, UnixStream},
     },
     path::PathBuf,
@@ -64,8 +64,6 @@ pub struct OmpRuntime {
     decoder: OmpDecoder,
     stream: Option<UnixStream>,
     client_pid: Option<u32>,
-    fds: [PollFd; 2],
-    fd_count: usize,
     outbound: VecDeque<OutboundRecord>,
     pending: Option<PendingShutdown>,
     accepted_request: Option<PendingShutdown>,
@@ -91,7 +89,7 @@ impl OmpRuntime {
         replayed_options: Vec<OsString>,
         replayable: bool,
     ) -> Self {
-        let mut runtime = Self {
+        Self {
             _socket_directory: socket_directory,
             _reporter_directory: reporter_directory,
             listener,
@@ -101,8 +99,6 @@ impl OmpRuntime {
             decoder: OmpDecoder::new(),
             stream: None,
             client_pid: None,
-            fds: [PollFd { fd: -1, events: 0 }; 2],
-            fd_count: 0,
             outbound: VecDeque::new(),
             pending: None,
             accepted_request: None,
@@ -113,9 +109,7 @@ impl OmpRuntime {
             lost_at: None,
             next_request_id: 0,
             token,
-        };
-        runtime.refresh_fds();
-        runtime
+        }
     }
 
     #[cfg(test)]
@@ -140,63 +134,12 @@ impl OmpRuntime {
         )
     }
 
-    fn refresh_fds(&mut self) {
-        if let Some(stream) = &self.stream {
-            self.fds[0] = PollFd {
-                fd: stream.as_raw_fd(),
-                events: libc::POLLIN
-                    | if self.outbound.is_empty() {
-                        0
-                    } else {
-                        libc::POLLOUT
-                    },
-            };
-            self.fd_count = 1;
-        } else {
-            self.fds[0] = PollFd {
-                fd: self.listener.as_raw_fd(),
-                events: libc::POLLIN,
-            };
-            self.fd_count = 1;
-        }
-    }
-
-    fn peer_pid(stream: &UnixStream) -> io::Result<u32> {
-        #[cfg(target_os = "linux")]
-        {
-            let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
-            let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-            let result = unsafe {
-                libc::getsockopt(
-                    stream.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_PEERCRED,
-                    credentials.as_mut_ptr().cast(),
-                    &mut length,
-                )
-            };
-            if result != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(unsafe { credentials.assume_init() }.pid as u32)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = stream;
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "OMP peer credentials are unsupported on this platform",
-            ))
-        }
-    }
-
     fn lose_connection(&mut self) {
         self.stream = None;
         self.decoder = OmpDecoder::new();
         self.outbound.clear();
         self.lost = true;
         self.lost_at = Some(Instant::now());
-        self.refresh_fds();
     }
 
     fn fail_closed(&mut self) {
@@ -211,7 +154,6 @@ impl OmpRuntime {
         self.accepted_at = None;
         self.lost = true;
         self.lost_at = Some(Instant::now());
-        self.refresh_fds();
     }
     fn accept(&mut self) {
         let Ok((stream, _)) = self.listener.accept() else {
@@ -220,7 +162,7 @@ impl OmpRuntime {
         let Some(client_pid) = self.client_pid else {
             return;
         };
-        if Self::peer_pid(&stream).ok() != Some(client_pid) {
+        if crate::adapter::peer_pid(&stream).ok() != Some(client_pid) {
             return;
         }
         if stream.set_nonblocking(true).is_err() {
@@ -230,7 +172,6 @@ impl OmpRuntime {
         self.stream = Some(stream);
         self.lost = false;
         self.lost_at = None;
-        self.refresh_fds();
     }
 
     fn outbound_len(&self) -> usize {
@@ -257,7 +198,6 @@ impl OmpRuntime {
             record_type,
             request_id: pending.request_id.clone(),
         });
-        self.refresh_fds();
         true
     }
 
@@ -283,7 +223,7 @@ impl OmpRuntime {
     }
 
     fn flush(&mut self) -> bool {
-        let Some(fd) = self.stream.as_ref().map(AsRawFd::as_raw_fd) else {
+        let Some(fd) = self.stream.as_ref().map(|stream| stream.as_fd()) else {
             return true;
         };
         let Some(record) = self.outbound.front_mut() else {
@@ -438,7 +378,7 @@ impl OmpRuntime {
 }
 
 impl AgentRuntime for OmpRuntime {
-    fn pump(&mut self, _revents: &[i16]) -> Result<()> {
+    fn pump(&mut self, _revents: &[PollFlags]) -> Result<()> {
         if self.stream.is_none() {
             self.accept();
         }
@@ -452,7 +392,8 @@ impl AgentRuntime for OmpRuntime {
                 let Some(stream) = self.stream.as_ref() else {
                     break;
                 };
-                match terminal::read(stream.as_raw_fd(), &mut buffer) {
+                let read = terminal::read(stream, &mut buffer);
+                match read {
                     Ok(Some(0)) => {
                         if !self.decoder.buffer.is_empty() {
                             self.fail_closed();
@@ -496,7 +437,6 @@ impl AgentRuntime for OmpRuntime {
             self.cancel_shutdown_inner();
             self.state.disconnect();
         }
-        self.refresh_fds();
         Ok(())
     }
 
@@ -628,8 +568,22 @@ impl AgentRuntime for OmpRuntime {
             .is_some_and(|at| at.elapsed() >= DISCONNECT_TIMEOUT)
     }
 
-    fn fds(&self) -> &[PollFd] {
-        &self.fds[..self.fd_count]
+    fn fds(&self) -> Vec<PollFd<'_>> {
+        match &self.stream {
+            Some(stream) => vec![PollFd {
+                fd: Some(stream.as_fd()),
+                events: PollFlags::IN
+                    | if self.outbound.is_empty() {
+                        PollFlags::empty()
+                    } else {
+                        PollFlags::OUT
+                    },
+            }],
+            None => vec![PollFd {
+                fd: Some(self.listener.as_fd()),
+                events: PollFlags::IN,
+            }],
+        }
     }
 
     fn set_client_pid(&mut self, pid: u32) {

@@ -52,7 +52,7 @@ fn idle_runtime(transcript: Option<&Path>, replayable: bool) -> (ClaudeRuntime, 
             json!({"prompt_id": "p1", "background_tasks": 0, "session_crons": 0}),
         ),
     );
-    runtime.pump(&[libc::POLLIN]).unwrap();
+    runtime.pump(&[PollFlags::IN]).unwrap();
     assert_eq!(runtime.state(), AgentState::Idle);
     (runtime, peer)
 }
@@ -146,7 +146,11 @@ fn interrupt_exit_accepts_only_the_conventional_ctrl_c_code() {
     assert!(runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(130 << 8)));
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(0)));
     assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(1 << 8)));
-    assert!(!runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(libc::SIGINT)));
+    assert!(
+        !runtime.accepts_interrupt_exit(&std::process::ExitStatus::from_raw(
+            signal_hook::consts::SIGINT
+        ))
+    );
 }
 
 #[test]

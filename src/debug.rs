@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 
 pub(crate) enum DebugTarget {
     Off,
@@ -20,7 +20,7 @@ impl DebugTarget {
             {
                 Ok(file) => Self::File(file),
                 Err(error) => {
-                    if unsafe { libc::isatty(2) } != 1 {
+                    if !std::io::stderr().is_terminal() {
                         eprintln!(
                             "pisolino: cannot open debug file {}: {error}",
                             path.display()
@@ -30,7 +30,7 @@ impl DebugTarget {
                 }
             };
         }
-        if unsafe { libc::isatty(2) } == 1 {
+        if std::io::stderr().is_terminal() {
             Self::Off
         } else {
             Self::Stderr

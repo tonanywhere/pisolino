@@ -3,9 +3,10 @@ use crate::{
     adapter::{AgentRuntime, AgentState, PollFd, ShutdownStatus},
     Result,
 };
+use rustix::event::PollFlags;
 use std::{
     ffi::OsString,
-    os::{fd::AsRawFd, unix::net::UnixDatagram},
+    os::{fd::AsFd, unix::net::UnixDatagram},
     path::PathBuf,
     time::{Duration, Instant, SystemTime},
 };
@@ -20,7 +21,6 @@ const MAX_DATAGRAM: usize = 16 * 1024;
 pub struct ClaudeRuntime {
     _socket_directory: TempDir,
     socket: UnixDatagram,
-    fds: [PollFd; 1],
     state: ClaudeState,
     replayed_options: Vec<OsString>,
     replayable: bool,
@@ -37,14 +37,9 @@ impl ClaudeRuntime {
         replayed_options: Vec<OsString>,
         replayable: bool,
     ) -> Self {
-        let fds = [PollFd {
-            fd: socket.as_raw_fd(),
-            events: libc::POLLIN,
-        }];
         Self {
             _socket_directory: socket_directory,
             socket,
-            fds,
             state: ClaudeState::new(token, launch_cwd),
             replayed_options,
             replayable,
@@ -55,11 +50,14 @@ impl ClaudeRuntime {
 }
 
 impl AgentRuntime for ClaudeRuntime {
-    fn fds(&self) -> &[PollFd] {
-        &self.fds
+    fn fds(&self) -> Vec<PollFd<'_>> {
+        vec![PollFd {
+            fd: Some(self.socket.as_fd()),
+            events: PollFlags::IN,
+        }]
     }
 
-    fn pump(&mut self, _revents: &[i16]) -> Result<()> {
+    fn pump(&mut self, _revents: &[PollFlags]) -> Result<()> {
         let mut buffer = [0u8; MAX_DATAGRAM];
         loop {
             match self.socket.recv(&mut buffer) {

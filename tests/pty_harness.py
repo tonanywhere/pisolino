@@ -804,6 +804,15 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Codex client closed', session.output)
         self.assertIn(b'did not exit normally', session.output)
 
+    def test_codex_refused_shutdown_does_not_spin(self):
+        self.env['FAKE_IGNORE_EXIT'] = '1'
+        session = self.session(minutes='.01')
+        time.sleep(1.0)
+        self.assertIsNone(session.process.poll())
+        before = cpu_ticks(session.process)
+        time.sleep(.5)
+        self.assertLess(cpu_ticks(session.process) - before, 10)
+
     def test_resize_reaches_the_client_pty(self):
         session = self.session(minutes='0')
         fcntl.ioctl(session.slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 90, 0, 0))
@@ -1809,6 +1818,28 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(termios.tcgetattr(session.slave), session.saved)
         self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
         self.assert_screen(session, self._testMethodName)
+
+    def test_supervisor_sighup_restores_terminal_and_reaps_client(self):
+        session = self.session(minutes='0')
+        children = Path(f'/proc/{session.process.pid}/task/{session.process.pid}/children').read_text().split()
+        session.process.send_signal(signal.SIGHUP)
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 1)
+        self.assertIn(b'supervisor interrupted', session.output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_idle_screen_sighup_restores_terminal_modes(self):
+        session = self.session(minutes='.01')
+        session.wait(b'Codex client closed')
+        session.process.send_signal(signal.SIGHUP)
+        session.process.wait(timeout=8)
+        while session.read():
+            pass
+        self.assertEqual(session.process.returncode, 0)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
 
     def test_named_permissions_are_forwarded_without_legacy_sandbox_override(self):
         self.daemon.config = {'default_permissions': 'custom'}

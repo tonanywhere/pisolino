@@ -1,13 +1,15 @@
 mod stream;
 
 use crate::{
+    adapter::PollFd,
     eintr::{retry_eintr, EintrRetry},
     Result,
 };
+use rustix::event::PollFlags;
 use std::{
     io,
     os::{
-        fd::{AsRawFd, RawFd},
+        fd::AsFd,
         unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
@@ -221,40 +223,34 @@ impl Proxy {
     pub fn disconnected(&self) -> bool {
         self.downstream_closed || self.upstream_closed
     }
-    pub fn fds(&self) -> [(RawFd, i16); 2] {
+    pub fn fds(&self) -> [PollFd<'_>; 2] {
         [
-            (
-                if self.downstream_closed {
-                    -1
+            PollFd {
+                fd: (!self.downstream_closed).then(|| self.downstream.get_ref().as_fd()),
+                events: if self.downstream_closed {
+                    PollFlags::empty()
                 } else {
-                    self.downstream.get_ref().as_raw_fd()
+                    PollFlags::IN
+                        | if self.downstream_pending {
+                            PollFlags::OUT
+                        } else {
+                            PollFlags::empty()
+                        }
                 },
-                if self.downstream_closed {
-                    0
+            },
+            PollFd {
+                fd: (!self.upstream_closed).then(|| self.upstream.get_ref().as_fd()),
+                events: if self.upstream_closed {
+                    PollFlags::empty()
                 } else {
-                    libc::POLLIN
-                } | if self.downstream_pending {
-                    libc::POLLOUT
-                } else {
-                    0
+                    PollFlags::IN
+                        | if self.upstream_pending {
+                            PollFlags::OUT
+                        } else {
+                            PollFlags::empty()
+                        }
                 },
-            ),
-            (
-                if self.upstream_closed {
-                    -1
-                } else {
-                    self.upstream.get_ref().as_raw_fd()
-                },
-                if self.upstream_closed {
-                    0
-                } else {
-                    libc::POLLIN
-                } | if self.upstream_pending {
-                    libc::POLLOUT
-                } else {
-                    0
-                },
-            ),
+            },
         ]
     }
     pub fn pump(&mut self, mut observe: impl FnMut(bool, &mut Message)) -> Result<()> {
@@ -486,6 +482,7 @@ impl Proxy {
         }
         self.trim_pending = false;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        #[allow(unsafe_code)]
         unsafe {
             libc::malloc_trim(0);
         }

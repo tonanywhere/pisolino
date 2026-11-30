@@ -2,7 +2,7 @@ use std::{
     io::{self, Read, Write},
     ops::{Deref, DerefMut},
     os::{
-        fd::{AsRawFd, RawFd},
+        fd::{AsFd, BorrowedFd},
         unix::net::UnixStream,
     },
 };
@@ -19,19 +19,9 @@ pub(crate) fn peek_unix_stream(
     buffer: &mut [u8],
 ) -> io::Result<usize> {
     retry_eintr(|| {
-        let read = unsafe {
-            libc::recv(
-                stream.0.as_raw_fd(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                libc::MSG_PEEK,
-            )
-        };
-        if read < 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(read as usize)
-        }
+        let (read, _) =
+            rustix::net::recv(&stream.0, &mut buffer[..], rustix::net::RecvFlags::PEEK)?;
+        Ok(read)
     })
 }
 
@@ -305,9 +295,9 @@ impl<S> DerefMut for BoundedStream<S> {
     }
 }
 
-impl<S: AsRawFd> AsRawFd for BoundedStream<S> {
-    fn as_raw_fd(&self) -> RawFd {
-        self.inner.as_raw_fd()
+impl<S: AsFd> AsFd for BoundedStream<S> {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.inner.as_fd()
     }
 }
 

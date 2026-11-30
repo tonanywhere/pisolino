@@ -1,21 +1,24 @@
 use crate::{
     shellsaver::{IdleScreen, InputMode},
-    supervisor::descriptor,
     terminal::{self, Signals, Terminal},
     wake_key::{classify, Verdict},
     Result,
 };
+use rustix::{
+    event::{self, PollFlags},
+    process::{kill_process, Pid, Signal},
+    termios::{tcflush, QueueSelector},
+};
+use signal_hook::consts::{SIGCHLD, SIGWINCH};
 use std::{
     io::{self, Write},
-    os::fd::AsRawFd,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
 fn terminate_shellsaver(child: &mut Child) {
-    unsafe {
-        libc::kill(child.id() as i32, libc::SIGTERM);
-    }
+    let pid = Pid::from_child(child);
+    let _ = kill_process(pid, Signal::TERM);
     let deadline = Instant::now() + Duration::from_secs(1);
     while Instant::now() < deadline {
         match child.try_wait() {
@@ -33,7 +36,7 @@ fn terminate_shellsaver(child: &mut Child) {
 fn exit_requested(signals: &[u8]) -> bool {
     signals
         .iter()
-        .any(|signal| !matches!(*signal as i32, libc::SIGCHLD | libc::SIGWINCH))
+        .any(|signal| !matches!(*signal as i32, SIGCHLD | SIGWINCH))
 }
 
 fn wait_shellsaver(child: &mut Child, signals: &Signals) -> Result<Option<bool>> {
@@ -52,10 +55,8 @@ fn wait_shellsaver(child: &mut Child, signals: &Signals) -> Result<Option<bool>>
                 return Err(error.into());
             }
         }
-        if let Err(error) = terminal::poll(
-            &mut [descriptor(signals.read.as_raw_fd(), libc::POLLIN)],
-            -1,
-        ) {
+        let mut poll = [event::PollFd::new(&signals.read, PollFlags::IN)];
+        if let Err(error) = terminal::poll(&mut poll, None) {
             terminate_shellsaver(child);
             return Err(error.into());
         }
@@ -81,7 +82,7 @@ enum IdleEvent {
 
 fn wait_idle_event(
     signals: &Signals,
-    timeout: i32,
+    timeout: Option<Duration>,
     mut shellsaver_done: impl FnMut() -> Result<bool>,
     mut refresh: impl FnMut() -> Result<()>,
 ) -> Result<IdleEvent> {
@@ -94,16 +95,17 @@ fn wait_idle_event(
         if shellsaver_done()? {
             return Ok(IdleEvent::ShellsaverDone);
         }
+        let stdin = io::stdin();
         let mut fds = [
-            descriptor(0, libc::POLLIN),
-            descriptor(signals.read.as_raw_fd(), libc::POLLIN),
+            event::PollFd::new(&stdin, PollFlags::IN),
+            event::PollFd::new(&signals.read, PollFlags::IN),
         ];
         terminal::poll(&mut fds, timeout)?;
-        if fds[1].revents != 0 && exit_requested(&signals.drain()?) {
+        if !fds[1].revents().is_empty() && exit_requested(&signals.drain()?) {
             return Ok(IdleEvent::Exit);
         }
-        if fds[0].revents != 0 {
-            let Some(n) = terminal::read(0, &mut bytes)? else {
+        if !fds[0].revents().is_empty() {
+            let Some(n) = terminal::read(&stdin, &mut bytes)? else {
                 continue;
             };
             if n == 0 {
@@ -126,17 +128,18 @@ fn wait_idle_event(
                     if shellsaver_done()? {
                         return Ok(IdleEvent::ShellsaverDone);
                     }
+                    let stdin = io::stdin();
                     let mut fds = [
-                        descriptor(0, libc::POLLIN),
-                        descriptor(signals.read.as_raw_fd(), libc::POLLIN),
+                        event::PollFd::new(&stdin, PollFlags::IN),
+                        event::PollFd::new(&signals.read, PollFlags::IN),
                     ];
-                    terminal::poll(&mut fds, 50)?;
+                    terminal::poll(&mut fds, Some(Duration::from_millis(50)))?;
                     let drained = signals.drain()?;
                     if exit_requested(&drained) {
                         return Ok(IdleEvent::Exit);
                     }
-                    if fds[0].revents != 0 {
-                        match terminal::read(0, &mut bytes)? {
+                    if !fds[0].revents().is_empty() {
+                        match terminal::read(&stdin, &mut bytes)? {
                             Some(0) => return Ok(IdleEvent::Exit),
                             Some(n) => pending.extend_from_slice(&bytes[..n]),
                             None => {}
@@ -157,12 +160,13 @@ fn wait_idle_event(
             match classify(&pending, false) {
                 Verdict::Wake => {
                     loop {
-                        let mut drain = [descriptor(0, libc::POLLIN)];
-                        terminal::poll(&mut drain, 20)?;
-                        if drain[0].revents == 0 {
+                        let stdin = io::stdin();
+                        let mut drain = [event::PollFd::new(&stdin, PollFlags::IN)];
+                        terminal::poll(&mut drain, Some(Duration::from_millis(20)))?;
+                        if drain[0].revents().is_empty() {
                             break;
                         }
-                        if terminal::read(0, &mut bytes)? == Some(0) {
+                        if terminal::read(&stdin, &mut bytes)? == Some(0) {
                             return Ok(IdleEvent::Exit);
                         }
                     }
@@ -179,16 +183,17 @@ fn wait_idle_event(
                         discarding = true;
                         break;
                     }
+                    let stdin = io::stdin();
                     let mut drain = [
-                        descriptor(0, libc::POLLIN),
-                        descriptor(signals.read.as_raw_fd(), libc::POLLIN),
+                        event::PollFd::new(&stdin, PollFlags::IN),
+                        event::PollFd::new(&signals.read, PollFlags::IN),
                     ];
-                    terminal::poll(&mut drain, 50)?;
+                    terminal::poll(&mut drain, Some(Duration::from_millis(50)))?;
                     let drained = signals.drain()?;
                     if exit_requested(&drained) {
                         return Ok(IdleEvent::Exit);
                     }
-                    if drain[0].revents == 0 {
+                    if drain[0].revents().is_empty() {
                         if !drained.is_empty() {
                             continue;
                         }
@@ -200,7 +205,7 @@ fn wait_idle_event(
                             _ => break,
                         }
                     }
-                    match terminal::read(0, &mut bytes)? {
+                    match terminal::read(&stdin, &mut bytes)? {
                         Some(0) => return Ok(IdleEvent::Exit),
                         Some(n) => pending.extend_from_slice(&bytes[..n]),
                         None => {}
@@ -222,7 +227,7 @@ fn wait_draw_only_shellsaver(
     }
     let event = wait_idle_event(
         signals,
-        100,
+        Some(Duration::from_millis(100)),
         || match child.try_wait() {
             Ok(Some(_)) => Ok(true),
             Ok(None) => Ok(false),
@@ -309,9 +314,7 @@ pub fn wait_for_wake(
             _ => {}
         }
     }
-    unsafe {
-        libc::tcflush(0, libc::TCIFLUSH);
-    }
+    let _ = tcflush(io::stdin(), QueueSelector::IFlush);
     let IdleScreen::Program {
         name,
         command,
@@ -348,9 +351,7 @@ pub fn wait_for_wake(
 pub fn preview(mut idle_screen: IdleScreen) -> Result<()> {
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
-    unsafe {
-        libc::tcflush(0, libc::TCIFLUSH);
-    }
+    let _ = tcflush(io::stdin(), QueueSelector::IFlush);
     let IdleScreen::Program {
         name,
         command,
@@ -399,7 +400,7 @@ fn wait_static_screen(signals: &Signals, terminal: &mut Terminal, message: &str)
     println!("\r\n{message}");
     io::stdout().flush()?;
     terminal.raw()?;
-    match wait_idle_event(signals, -1, || Ok(false), || Ok(()))? {
+    match wait_idle_event(signals, None, || Ok(false), || Ok(()))? {
         IdleEvent::Wake => Ok(true),
         IdleEvent::Exit => Ok(false),
         IdleEvent::ShellsaverDone => unreachable!("static screen has no shellsaver"),

@@ -1,6 +1,7 @@
 use std::{
     io::{self, Read, Write},
     ops::Deref,
+    os::fd::{AsFd, BorrowedFd},
 };
 
 pub(crate) fn retry_eintr<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
@@ -19,6 +20,12 @@ impl<S> Deref for EintrRetry<S> {
 
     fn deref(&self) -> &S {
         &self.0
+    }
+}
+
+impl<S: AsFd> AsFd for EintrRetry<S> {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
     }
 }
 

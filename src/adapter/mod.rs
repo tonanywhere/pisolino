@@ -5,7 +5,13 @@ pub mod omp;
 pub mod opencode;
 pub mod pi;
 
-use std::{ffi::OsString, os::fd::RawFd, path::PathBuf};
+use rustix::event::PollFlags;
+use std::{
+    ffi::OsString,
+    io::{self, IsTerminal},
+    os::{fd::BorrowedFd, unix::net::UnixStream},
+    path::PathBuf,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentState {
@@ -20,10 +26,10 @@ pub struct ResumeTarget {
     pub cwd: PathBuf,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PollFd {
-    pub fd: RawFd,
-    pub events: i16,
+#[derive(Clone, Copy, Debug)]
+pub struct PollFd<'a> {
+    pub fd: Option<BorrowedFd<'a>>,
+    pub events: PollFlags,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,8 +48,8 @@ pub struct ManagedLaunch {
 }
 
 pub trait AgentRuntime {
-    fn fds(&self) -> &[PollFd];
-    fn pump(&mut self, revents: &[i16]) -> crate::Result<()>;
+    fn fds(&self) -> Vec<PollFd<'_>>;
+    fn pump(&mut self, revents: &[PollFlags]) -> crate::Result<()>;
     fn state(&self) -> AgentState;
     fn resume_target_id(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
@@ -97,12 +103,28 @@ const AGENTS: &[AgentSpec] = &[
 ];
 
 pub fn agent(name: &str, args: &[OsString]) -> crate::Result<Agent> {
-    let stdin_is_tty = unsafe { libc::isatty(0) == 1 };
+    let stdin_is_tty = std::io::stdin().is_terminal();
     let spec = AGENTS
         .iter()
         .find(|spec| spec.name == name)
         .ok_or_else(|| format!("unsupported agent: {name}"))?;
     (spec.build)(args, stdin_is_tty)
+}
+
+pub(crate) fn peer_pid(stream: &UnixStream) -> io::Result<u32> {
+    #[cfg(target_os = "linux")]
+    {
+        let credentials = rustix::net::sockopt::socket_peercred(stream)?;
+        Ok(credentials.pid.as_raw_pid() as u32)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = stream;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "reporter peer credentials are unsupported on this platform",
+        ))
+    }
 }
 
 pub fn reporter(arg: &std::ffi::OsStr) -> Option<fn() -> crate::Result<()>> {

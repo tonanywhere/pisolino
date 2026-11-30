@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 use pisolino::{config::Config, shellsaver, supervisor, Result};
 
 mod init;

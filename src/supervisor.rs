@@ -8,11 +8,13 @@ use crate::{
     terminal::{self, Client, Signals, Terminal},
     Result,
 };
+use rustix::event::{self, PollFlags};
+use signal_hook::consts::{SIGCHLD, SIGWINCH};
 use std::{
     collections::VecDeque,
     ffi::OsString,
     io::{self, Write},
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{fd::AsFd, unix::process::CommandExt},
     time::{Duration, Instant},
 };
 
@@ -23,22 +25,16 @@ const CLIENT: usize = 1;
 const SIGNALS: usize = 3;
 const RUNTIME: usize = 4;
 
-pub(crate) fn descriptor(fd: i32, events: i16) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
-}
-fn milliseconds(deadline: Option<Instant>) -> i32 {
-    deadline.map_or(-1, |deadline| {
+const MAX_POLL_TIMEOUT: Duration = Duration::from_millis(i32::MAX as u64);
+
+fn poll_timeout(deadline: Option<Instant>) -> Option<Duration> {
+    deadline.map(|deadline| {
         deadline
             .saturating_duration_since(Instant::now())
-            .as_millis()
-            .clamp(1, i32::MAX as u128) as i32
+            .clamp(Duration::from_millis(1), MAX_POLL_TIMEOUT)
     })
 }
-fn flush(fd: i32, queue: &mut VecDeque<u8>) -> Result<()> {
+fn flush(fd: impl AsFd, queue: &mut VecDeque<u8>) -> Result<()> {
     let (front, _) = queue.as_slices();
     if !front.is_empty() {
         let n = terminal::write(fd, front)?;
@@ -149,6 +145,7 @@ pub fn run(mut config: Config) -> Result<()> {
             }
         };
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        #[allow(unsafe_code)]
         unsafe {
             libc::malloc_trim(0);
         }
@@ -166,7 +163,7 @@ pub fn run(mut config: Config) -> Result<()> {
 }
 
 fn read_client_output(
-    fd: i32,
+    fd: impl AsFd,
     output: &mut VecDeque<u8>,
     buffer: &mut [u8],
 ) -> Result<Option<usize>> {
@@ -203,8 +200,7 @@ fn run_client(
     let mut user_interrupt: Option<Instant> = None;
     let mut last_diagnostics = String::new();
     let mut debug = DebugTarget::from_env();
-    let mut fds: Vec<libc::pollfd> = Vec::with_capacity(6);
-    let mut runtime_revents: Vec<i16> = Vec::with_capacity(2);
+    let mut revents: Vec<PollFlags> = Vec::with_capacity(6);
     loop {
         timer.update(runtime.state(), runtime.resume_target_id(), Instant::now());
         if !debug.is_off() {
@@ -220,14 +216,18 @@ fn run_client(
             let mut drained = false;
             while !drained || !output.is_empty() {
                 if !drained && output.len() < QUEUE_LIMIT {
-                    match read_client_output(client.master.as_raw_fd(), &mut output, &mut buffer)? {
+                    match read_client_output(&client.master, &mut output, &mut buffer)? {
                         Some(n) if n > 0 => {}
                         _ => drained = true,
                     }
                 }
-                flush(1, &mut output)?;
+                flush(io::stdout(), &mut output)?;
                 if !output.is_empty() {
-                    terminal::poll(&mut [descriptor(1, libc::POLLOUT)], 1000)?;
+                    let stdout = io::stdout();
+                    terminal::poll(
+                        &mut [event::PollFd::new(&stdout, PollFlags::OUT)],
+                        Some(Duration::from_secs(1)),
+                    )?;
                 }
             }
             let recent_interrupt =
@@ -257,55 +257,78 @@ fn run_client(
             let limit = Instant::now() + Duration::from_millis(100);
             deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
         }
-        fds.clear();
-        fds.push(descriptor(
-            0,
-            if hibernation.queued() < QUEUE_LIMIT {
-                libc::POLLIN
-            } else {
-                0
-            },
-        ));
-        fds.push(descriptor(
-            client.master.as_raw_fd(),
-            if output.len() < QUEUE_LIMIT {
-                libc::POLLIN
-            } else {
-                0
-            } | if !hibernation.pending().is_empty() {
-                libc::POLLOUT
-            } else {
-                0
-            },
-        ));
-        fds.push(descriptor(
-            1,
-            if !output.is_empty() { libc::POLLOUT } else { 0 },
-        ));
-        fds.push(descriptor(signals.read.as_raw_fd(), libc::POLLIN));
-        for runtime_fd in runtime.fds() {
-            fds.push(descriptor(runtime_fd.fd, runtime_fd.events));
+        {
+            let runtime_fds = runtime.fds();
+            let stdin = io::stdin();
+            let stdout = io::stdout();
+            let events = [
+                if hibernation.queued() < QUEUE_LIMIT {
+                    PollFlags::IN
+                } else {
+                    PollFlags::empty()
+                },
+                (if output.len() < QUEUE_LIMIT {
+                    PollFlags::IN
+                } else {
+                    PollFlags::empty()
+                }) | if !hibernation.pending().is_empty() {
+                    PollFlags::OUT
+                } else {
+                    PollFlags::empty()
+                },
+                if !output.is_empty() {
+                    PollFlags::OUT
+                } else {
+                    PollFlags::empty()
+                },
+                PollFlags::IN,
+            ];
+            let fixed = [
+                stdin.as_fd(),
+                client.master.as_fd(),
+                stdout.as_fd(),
+                signals.read.as_fd(),
+            ];
+            let mut polls = Vec::with_capacity(RUNTIME + runtime_fds.len());
+            for (fd, events) in fixed.iter().zip(events) {
+                polls.push(event::PollFd::new(fd, events));
+            }
+            for slot in &runtime_fds {
+                if let Some(fd) = slot.fd.as_ref() {
+                    polls.push(event::PollFd::new(fd, slot.events));
+                }
+            }
+            terminal::poll(&mut polls, poll_timeout(deadline))?;
+            revents.clear();
+            revents.resize(RUNTIME + runtime_fds.len(), PollFlags::empty());
+            for (slot, poll) in revents[..RUNTIME].iter_mut().zip(&polls[..RUNTIME]) {
+                *slot = poll.revents();
+            }
+            let mut next = RUNTIME;
+            for (index, slot) in runtime_fds.iter().enumerate() {
+                if slot.fd.is_some() {
+                    revents[RUNTIME + index] = polls[next].revents();
+                    next += 1;
+                }
+            }
         }
-        terminal::poll(&mut fds, milliseconds(deadline))?;
-        runtime_revents.clear();
-        runtime_revents.extend(fds[RUNTIME..].iter().map(|fd| fd.revents));
-        runtime.pump(&runtime_revents)?;
+        runtime.pump(&revents[RUNTIME..])?;
         hibernation.observe(runtime.shutdown_status());
 
-        if fds[SIGNALS].revents != 0 {
+        if !revents[SIGNALS].is_empty() {
             for signal in signals.drain()? {
                 match signal as i32 {
-                    libc::SIGWINCH => client.resize()?,
-                    libc::SIGCHLD => {}
+                    SIGWINCH => client.resize()?,
+                    SIGCHLD => {}
                     _ => return Err("supervisor interrupted; owned client closed".into()),
                 }
             }
         }
-        if fds[STDIN].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+        if revents[STDIN].intersects(PollFlags::IN | PollFlags::HUP) {
             let room = buffer
                 .len()
                 .min(QUEUE_LIMIT.saturating_sub(hibernation.queued()));
-            if let Some(n) = terminal::read(0, &mut buffer[..room])? {
+            if let Some(n) = terminal::read(io::stdin(), &mut buffer[..room])? {
                 if n == 0 {
                     return Ok((false, Vec::new()));
                 }
@@ -320,19 +343,20 @@ fn run_client(
                 }
             }
         }
-        if fds[CLIENT].revents & (libc::POLLIN | libc::POLLHUP) != 0 && output.len() < QUEUE_LIMIT {
-            read_client_output(client.master.as_raw_fd(), &mut output, &mut buffer)?;
+        if revents[CLIENT].intersects(PollFlags::IN | PollFlags::HUP) && output.len() < QUEUE_LIMIT
+        {
+            read_client_output(&client.master, &mut output, &mut buffer)?;
         }
         if !hibernation.pending().is_empty() {
-            let written = terminal::write(client.master.as_raw_fd(), hibernation.pending())?;
+            let written = terminal::write(&client.master, hibernation.pending())?;
             hibernation.wrote(written);
         }
         if !output.is_empty() {
-            flush(1, &mut output)?;
+            flush(io::stdout(), &mut output)?;
         }
         let quiescent = hibernation.pending().is_empty()
-            && fds[STDIN].revents == 0
-            && fds[RUNTIME..].iter().all(|fd| fd.revents == 0);
+            && revents[STDIN].is_empty()
+            && revents[RUNTIME..].iter().all(PollFlags::is_empty);
         if !hibernation.active()
             && quiescent
             && runtime.state() == adapter::AgentState::Idle

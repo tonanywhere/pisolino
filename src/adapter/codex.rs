@@ -5,6 +5,7 @@ use super::{
     ResumeTarget,
 };
 use crate::{transport::Endpoint, Result};
+use rustix::process::{kill_process_group, Pid, Signal};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -536,15 +537,15 @@ impl Driver {
             _directory: directory,
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
+        while let Some(server) = self.profile_server.as_mut() {
+            if server.child.try_wait()?.is_some() {
+                self.stop_profile_server();
+                return Err(format!("Codex profile server {name} did not start").into());
+            }
             if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
                 return Ok(socket);
             }
-            let exited = match self.profile_server.as_mut() {
-                Some(server) => server.child.try_wait()?,
-                None => break,
-            };
-            if exited.is_some() || std::time::Instant::now() >= deadline {
+            if std::time::Instant::now() >= deadline {
                 self.stop_profile_server();
                 return Err(format!("Codex profile server {name} did not start").into());
             }
@@ -557,15 +558,15 @@ impl Driver {
         let Some(mut server) = self.profile_server.take() else {
             return;
         };
-        let group = -(server.child.id() as i32);
-        unsafe { libc::kill(group, libc::SIGTERM) };
+        let pid = Pid::from_child(&server.child);
+        let _ = kill_process_group(pid, Signal::TERM);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while std::time::Instant::now() < deadline
             && server.child.try_wait().is_ok_and(|s| s.is_none())
         {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        unsafe { libc::kill(group, libc::SIGKILL) };
+        let _ = kill_process_group(pid, Signal::KILL);
         let _ = server.child.wait();
     }
 

@@ -1,139 +1,145 @@
 use crate::Result;
+use rustix::{
+    event::{self, Timespec},
+    fs::{fcntl_getfl, fcntl_setfl, open, Mode, OFlags},
+    io::{fcntl_setfd, Errno, FdFlags},
+    pipe::pipe,
+    process::{kill_process_group, Pid, Signal},
+    pty::{grantpt, ioctl_tiocgptpeer, openpt, ptsname, unlockpt, OpenptFlags},
+    termios::{
+        tcgetattr, tcgetwinsize, tcsetattr, tcsetwinsize, OptionalActions, Termios, Winsize,
+    },
+};
+use signal_hook::{
+    consts::{SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGWINCH},
+    low_level,
+    low_level::pipe as signal_pipe,
+};
 use std::{
     ffi::OsString,
-    fs::File,
-    io::{self, Write},
-    mem::MaybeUninit,
+    io::{self, IsTerminal, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        fd::{AsFd, OwnedFd},
         unix::process::CommandExt,
     },
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicI32, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
-static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
-
-extern "C" fn signal_handler(signal: libc::c_int) {
-    let fd = SIGNAL_FD.load(Ordering::Relaxed);
-    if fd >= 0 {
-        let byte = signal as u8;
-        unsafe {
-            libc::write(fd, &byte as *const u8 as *const libc::c_void, 1);
-        }
-    }
-}
-
 pub struct Signals {
     pub read: OwnedFd,
-    _write: OwnedFd,
-    previous: Vec<(i32, libc::sigaction)>,
+    flags: Vec<(i32, Arc<AtomicBool>)>,
+    registrations: Vec<signal_hook::SigId>,
 }
 
 impl Signals {
     pub fn install() -> Result<Self> {
-        let mut fds = [-1; 2];
-        checked(unsafe { libc::pipe(fds.as_mut_ptr()) })?;
-        let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
-        let write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
-        for fd in [read.as_raw_fd(), write.as_raw_fd()] {
-            nonblocking(fd)?;
-            cloexec(fd)?;
-        }
-        let mut result = Self {
+        let (read, write) = pipe()?;
+        nonblocking(&read)?;
+        fcntl_setfd(&read, FdFlags::CLOEXEC)?;
+        let numbers = [SIGCHLD, SIGWINCH, SIGTERM, SIGHUP, SIGINT, SIGQUIT];
+        let mut signals = Self {
             read,
-            _write: write,
-            previous: Vec::new(),
+            flags: Vec::with_capacity(numbers.len()),
+            registrations: Vec::with_capacity(numbers.len() * 2),
         };
-        SIGNAL_FD.store(result._write.as_raw_fd(), Ordering::Relaxed);
-        for signal in [
-            libc::SIGCHLD,
-            libc::SIGWINCH,
-            libc::SIGTERM,
-            libc::SIGHUP,
-            libc::SIGINT,
-            libc::SIGQUIT,
-        ] {
-            let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-            action.sa_sigaction = signal_handler as *const () as usize;
-            unsafe {
-                libc::sigemptyset(&mut action.sa_mask);
-            }
-            let mut old = MaybeUninit::uninit();
-            checked(unsafe { libc::sigaction(signal, &action, old.as_mut_ptr()) })?;
-            result.previous.push((signal, unsafe { old.assume_init() }));
+        for signal in numbers {
+            let flag = Arc::new(AtomicBool::new(false));
+            signals
+                .registrations
+                .push(signal_hook::flag::register(signal, Arc::clone(&flag))?);
+            signals.flags.push((signal, flag));
         }
-        Ok(result)
+        for signal in numbers {
+            signals
+                .registrations
+                .push(signal_pipe::register(signal, write.try_clone()?)?);
+        }
+        for (_, flag) in &signals.flags {
+            if flag.load(Ordering::SeqCst) {
+                let _ = rustix::io::write(&write, b"X");
+            }
+        }
+        Ok(signals)
     }
     pub fn drain(&self) -> Result<Vec<u8>> {
-        let mut bytes = [0; 128];
-        let n = read(self.read.as_raw_fd(), &mut bytes)?;
-        Ok(bytes[..n.unwrap_or(0)].to_vec())
+        let mut drained = [0; 128];
+        loop {
+            match rustix::io::read(&self.read, &mut drained) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let mut signals = Vec::new();
+        for (signal, flag) in &self.flags {
+            if flag.swap(false, Ordering::SeqCst) {
+                signals.push(*signal as u8);
+            }
+        }
+        Ok(signals)
     }
 }
 impl Drop for Signals {
     fn drop(&mut self) {
-        for (signal, action) in &self.previous {
-            unsafe {
-                libc::sigaction(*signal, action, std::ptr::null_mut());
-            }
+        for registration in self.registrations.drain(..) {
+            low_level::unregister(registration);
         }
-        SIGNAL_FD.store(-1, Ordering::Relaxed);
     }
 }
 
 pub struct Terminal {
-    saved: libc::termios,
-    flags: [i32; 2],
+    saved: Termios,
+    flags: [OFlags; 2],
 }
 impl Terminal {
     pub fn capture() -> Result<Self> {
-        if unsafe { libc::isatty(0) } != 1 || unsafe { libc::isatty(1) } != 1 {
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        if !stdin.is_terminal() || !stdout.is_terminal() {
             return Err("run in an interactive terminal".into());
         }
-        let mut saved = MaybeUninit::uninit();
-        checked(unsafe { libc::tcgetattr(0, saved.as_mut_ptr()) })?;
         Ok(Self {
-            saved: unsafe { saved.assume_init() },
-            flags: [flags(0)?, flags(1)?],
+            saved: tcgetattr(&stdin)?,
+            flags: [fcntl_getfl(&stdin)?, fcntl_getfl(&stdout)?],
         })
     }
     pub fn raw(&mut self) -> Result<()> {
-        let mut mode = self.saved;
-        unsafe {
-            libc::cfmakeraw(&mut mode);
-        }
-        checked(unsafe { libc::tcsetattr(0, libc::TCSANOW, &mode) })?;
-        nonblocking(0)?;
-        nonblocking(1)?;
+        let stdin = io::stdin();
+        let mut mode = self.saved.clone();
+        mode.make_raw();
+        tcsetattr(&stdin, OptionalActions::Now, &mode)?;
+        nonblocking(&stdin)?;
+        nonblocking(io::stdout())?;
         Ok(())
     }
     pub fn ensure_raw(&mut self) -> Result<()> {
-        let mut current = MaybeUninit::uninit();
-        checked(unsafe { libc::tcgetattr(0, current.as_mut_ptr()) })?;
-        let current = unsafe { current.assume_init() };
-        let mut raw = self.saved;
-        unsafe {
-            libc::cfmakeraw(&mut raw);
-        }
-        if current.c_iflag != raw.c_iflag
-            || current.c_oflag != raw.c_oflag
-            || current.c_cflag != raw.c_cflag
-            || current.c_lflag != raw.c_lflag
+        let current = tcgetattr(io::stdin())?;
+        let mut raw = self.saved.clone();
+        raw.make_raw();
+        if current.input_modes != raw.input_modes
+            || current.output_modes != raw.output_modes
+            || current.control_modes != raw.control_modes
+            || current.local_modes != raw.local_modes
         {
             self.raw()?;
         }
         Ok(())
     }
     pub fn restore(&mut self) {
-        unsafe {
-            libc::tcsetattr(0, libc::TCSANOW, &self.saved);
-            libc::fcntl(0, libc::F_SETFL, self.flags[0]);
-            libc::fcntl(1, libc::F_SETFL, self.flags[1]);
-        }
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let _ = tcsetattr(&stdin, OptionalActions::Now, &self.saved);
+        let _ = fcntl_setfl(&stdin, self.flags[0]);
+        let _ = fcntl_setfl(&stdout, self.flags[1]);
     }
-    pub fn saved(&self) -> &libc::termios {
+    pub fn saved(&self) -> &Termios {
         &self.saved
     }
 }
@@ -166,24 +172,16 @@ impl Client {
         program: &str,
         args: &[OsString],
         env: &[(OsString, OsString)],
-        saved: &libc::termios,
+        saved: &Termios,
     ) -> Result<Self> {
-        let mut master = -1;
-        let mut slave = -1;
         let dimensions = dimensions()?;
-        checked(unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                saved,
-                &dimensions,
-            )
-        })?;
-        let master = unsafe { OwnedFd::from_raw_fd(master) };
-        let slave = unsafe { File::from_raw_fd(slave) };
-        cloexec(master.as_raw_fd())?;
-        nonblocking(master.as_raw_fd())?;
+        let master = openpt(pty_flags())?;
+        grantpt(&master)?;
+        unlockpt(&master)?;
+        let slave = open_slave(&master)?;
+        let _ = tcsetattr(&slave, OptionalActions::Flush, saved);
+        let _ = tcsetwinsize(&slave, dimensions);
+        nonblocking(&master)?;
         let mut command = Command::new(program);
         command
             .args(args)
@@ -191,6 +189,7 @@ impl Client {
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
+        #[allow(unsafe_code)]
         unsafe {
             command.pre_exec(|| {
                 if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
@@ -203,8 +202,7 @@ impl Client {
         Ok(Self { process, master })
     }
     pub fn resize(&self) -> Result<()> {
-        let dimensions = dimensions()?;
-        checked(unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &dimensions) })?;
+        tcsetwinsize(&self.master, dimensions()?)?;
         Ok(())
     }
 }
@@ -213,9 +211,8 @@ impl Drop for Client {
         if matches!(self.process.try_wait(), Ok(Some(_))) {
             return;
         }
-        unsafe {
-            libc::kill(-(self.process.id() as i32), libc::SIGHUP);
-        }
+        let pid = Pid::from_child(&self.process);
+        let _ = kill_process_group(pid, Signal::HUP);
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
             if matches!(self.process.try_wait(), Ok(Some(_))) {
@@ -223,73 +220,60 @@ impl Drop for Client {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        unsafe {
-            libc::kill(-(self.process.id() as i32), libc::SIGKILL);
-        }
+        let _ = kill_process_group(pid, Signal::KILL);
         let _ = self.process.wait();
     }
 }
 
-pub fn dimensions() -> Result<libc::winsize> {
-    let mut size = MaybeUninit::uninit();
-    checked(unsafe { libc::ioctl(0, libc::TIOCGWINSZ, size.as_mut_ptr()) })?;
-    Ok(unsafe { size.assume_init() })
+fn dimensions() -> Result<Winsize> {
+    Ok(tcgetwinsize(io::stdin())?)
 }
-fn checked(result: i32) -> io::Result<i32> {
-    if result < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(result)
+fn nonblocking(fd: impl AsFd) -> rustix::io::Result<()> {
+    fcntl_setfl(&fd, fcntl_getfl(&fd)? | OFlags::NONBLOCK)
+}
+fn pty_flags() -> OpenptFlags {
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd"))]
+    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd")))]
+    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY;
+    flags
+}
+fn open_slave(master: &OwnedFd) -> rustix::io::Result<OwnedFd> {
+    #[cfg(target_os = "linux")]
+    if let Ok(slave) = ioctl_tiocgptpeer(master, pty_flags()) {
+        return Ok(slave);
     }
-}
-fn flags(fd: RawFd) -> io::Result<i32> {
-    checked(unsafe { libc::fcntl(fd, libc::F_GETFL) })
-}
-pub fn nonblocking(fd: RawFd) -> io::Result<()> {
-    checked(unsafe { libc::fcntl(fd, libc::F_SETFL, flags(fd)? | libc::O_NONBLOCK) })?;
-    Ok(())
-}
-fn cloexec(fd: RawFd) -> io::Result<()> {
-    checked(unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) })?;
-    Ok(())
+    let name = ptsname(master, Vec::new())?;
+    open(
+        name.as_c_str(),
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
 }
 
-pub fn read(fd: RawFd, buffer: &mut [u8]) -> io::Result<Option<usize>> {
-    let n = unsafe { libc::read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
-    if n >= 0 {
-        return Ok(Some(n as usize));
-    }
-    let error = io::Error::last_os_error();
-    if matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-    ) {
-        Ok(None)
-    } else if error.raw_os_error() == Some(libc::EIO) {
-        Ok(Some(0))
-    } else {
-        Err(error)
+pub fn read(fd: impl AsFd, buffer: &mut [u8]) -> io::Result<Option<usize>> {
+    match rustix::io::read(fd, buffer) {
+        Ok(n) => Ok(Some(n)),
+        Err(Errno::AGAIN | Errno::INTR) => Ok(None),
+        Err(Errno::IO) => Ok(Some(0)),
+        Err(error) => Err(error.into()),
     }
 }
-pub fn write(fd: RawFd, buffer: &[u8]) -> io::Result<usize> {
-    let n = unsafe { libc::write(fd, buffer.as_ptr().cast(), buffer.len()) };
-    if n >= 0 {
-        return Ok(n as usize);
-    }
-    let error = io::Error::last_os_error();
-    if matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-    ) {
-        Ok(0)
-    } else {
-        Err(error)
+pub fn write(fd: impl AsFd, buffer: &[u8]) -> io::Result<usize> {
+    match rustix::io::write(fd, buffer) {
+        Ok(n) => Ok(n),
+        Err(Errno::AGAIN | Errno::INTR) => Ok(0),
+        Err(error) => Err(error.into()),
     }
 }
-pub fn poll(fds: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
-    let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
-    if n < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-        return Err(io::Error::last_os_error());
+pub fn poll(fds: &mut [event::PollFd<'_>], timeout: Option<Duration>) -> io::Result<()> {
+    let timespec = timeout
+        .map(Timespec::try_from)
+        .transpose()
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    match event::poll(fds, timespec.as_ref()) {
+        Ok(_) => Ok(()),
+        Err(Errno::INTR) => Ok(()),
+        Err(error) => Err(error.into()),
     }
-    Ok(())
 }
