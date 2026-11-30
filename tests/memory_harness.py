@@ -1,4 +1,3 @@
-"""Release-only fake-daemon workload for supervisor memory regression."""
 import argparse
 import hashlib
 import json
@@ -294,7 +293,8 @@ def wait_for_latest_state(session, debug_log, expected, seconds, start=0, minimu
 
 
 def run():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description='Release-only fake-daemon workload for supervisor memory regression.')
     parser.add_argument('--repeat', type=int, default=1,
                         help='catalog messages sent per client lifecycle')
     parser.add_argument('--cycles', type=int, default=0,

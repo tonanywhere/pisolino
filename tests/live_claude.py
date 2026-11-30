@@ -1,14 +1,3 @@
-"""Explicit live verification against the real Claude Code CLI.
-
-STOP: this script creates real model requests and talks to your live Claude
-configuration. It is never part of scripts/verify.sh and runs only with
-explicit authorization. Run it from an already trusted directory:
-
-    python3 tests/live_claude.py --cwd /already/trusted/dir
-
-The pisolino adapter injects hooks per launch; no user, project, or managed
-Claude configuration is read or written.
-"""
 import argparse
 import json
 import os

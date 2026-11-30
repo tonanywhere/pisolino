@@ -1,4 +1,3 @@
-"""Small WebSocket fixture; no third-party Python packages are required."""
 import base64
 import hashlib
 import json

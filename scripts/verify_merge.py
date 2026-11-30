@@ -1,5 +1,3 @@
-"""Verify the active worktree, or an isolated merge into its current HEAD."""
-
 import argparse
 from contextlib import contextmanager
 import os
@@ -82,7 +80,8 @@ def check_environment(root):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Verify the active worktree, or an isolated merge into its current HEAD.")
     parser.add_argument("--merge", metavar="BRANCH", help="verify an isolated merge of a local branch into current HEAD")
     parser.add_argument("--bump", choices=("required", "none"), help="integration version policy (default: required)")
     args = parser.parse_args(argv)

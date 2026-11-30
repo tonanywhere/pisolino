@@ -65,7 +65,9 @@ The answer should say `function`.
 curl -fsSL https://pisolino.dev/install.sh | PISOLINO_BIN_DIR="$HOME/bin" sh
 ```
 
-`PISOLINO_VERSION` picks a release other than the latest.
+`PISOLINO_VERSION` picks a release other than the latest; it must include
+`pisolino init`. `PISOLINO_BIN_DIR` defaults to `~/.local/bin`.
+`PISOLINO_RELEASE_URL` overrides the release base URL, for mirrors and tests.
 
 ## Update
 

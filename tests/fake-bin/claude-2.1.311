@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fake Claude Code 2.1.311 TUI: real hooks, argv rules, and Ctrl-C handling."""
 import json
 import os
 from pathlib import Path

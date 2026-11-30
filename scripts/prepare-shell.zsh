@@ -1,6 +1,5 @@
 #!/usr/bin/env zsh
 # Usage: source /path/to/worktree/scripts/prepare-shell.zsh
-# Builds the release binary and points this shell at it for manual testing.
 
 if [[ ":${ZSH_EVAL_CONTEXT}:" != *:file:* ]]; then
   print -u2 -- "pisolino: source this script: source /path/to/worktree/scripts/prepare-shell.zsh"

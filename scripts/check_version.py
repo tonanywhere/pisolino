@@ -1,5 +1,3 @@
-"""Check stable manifest/lockfile versions, optionally against an integration target."""
-
 import argparse
 from pathlib import Path
 import re
@@ -45,7 +43,8 @@ def check(root, before=None, bump="required"):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Check stable manifest/lockfile versions, optionally against an integration target.")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args()
     try:
