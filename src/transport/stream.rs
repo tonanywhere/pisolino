@@ -41,11 +41,6 @@ enum ReadMode {
     Frames,
 }
 
-/// Bounds each socket read to the current WebSocket frame.
-///
-/// Handshakes use a native peek on Unix sockets to consume exactly through
-/// the HTTP terminator. Once framing starts, only the frame header and its
-/// exact payload length are read, so a reset cannot discard the next frame.
 pub(crate) struct BoundedStream<S> {
     inner: S,
     mode: ReadMode,

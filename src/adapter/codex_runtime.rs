@@ -18,8 +18,6 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_INTERVAL: Duration = Duration::from_millis(250);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(2);
 const ADDITIONAL_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(1);
-/// A stalled peer would otherwise queue connections forever while each
-/// handshake thread stays blocked for its timeout.
 const MAX_PENDING_HANDSHAKES: usize = 8;
 
 pub struct CodexRuntime {
@@ -44,7 +42,6 @@ struct Connection {
 struct Handshake {
     notify: UnixStream,
     result: mpsc::Receiver<std::result::Result<Proxy, String>>,
-    /// Accepted while no connection was active: its failure ends the session.
     initial: bool,
 }
 
@@ -140,9 +137,6 @@ impl AgentRuntime for CodexRuntime {
         &self.fds
     }
 
-    /// `revents` mirrors `fds()`: the listener first, then one entry per
-    /// pending handshake, then two per connection. An empty slice is allowed
-    /// when the client already exited.
     fn pump(&mut self, revents: &[i16]) -> Result<()> {
         debug_assert!(revents.is_empty() || revents.len() == self.fds.len());
         let mut failure: Option<Box<dyn std::error::Error>> = None;

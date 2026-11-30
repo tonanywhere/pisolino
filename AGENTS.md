@@ -93,7 +93,10 @@ Match existing indentation: four spaces in Rust, Python, `install.sh`, and
 `tests/install.sh`; two in the shell wrappers, `tests/shells/*`, and
 `scripts/prepare-shell.zsh`; tabs in `scripts/verify_checks.sh`.
 Keep agent-specific behavior in adapters. Keep terminal and lifecycle behavior
-shared. Add comments that explain non-obvious constraints, not routine actions.
+shared.
+No comments in source code, including rustdoc and tests. Put each fact in a
+name, a test, `docs/`, or an ADR in `docs/adr/`. Script shebangs and `Usage:`
+headers stay.
 
 ## Testing Guidelines
 

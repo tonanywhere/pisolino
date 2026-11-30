@@ -50,8 +50,6 @@ impl IdleTimer {
 pub struct Hibernation {
     bytes: VecDeque<u8>,
     shutdown_ranges: VecDeque<Range<usize>>,
-    /// The hibernate request reached the client, so the client is already
-    /// acting on it and later input cannot revoke the request.
     shutdown_delivered: bool,
     wake_input: Vec<u8>,
     status: ShutdownStatus,
@@ -75,7 +73,6 @@ impl Hibernation {
         }
     }
 
-    /// `true` means the caller must call `runtime.cancel_shutdown()`.
     pub fn user_input(&mut self, bytes: &[u8]) -> bool {
         let cancel = matches!(
             self.status,

@@ -44,9 +44,6 @@ impl Endpoint {
             listener,
         })
     }
-    /// Hands back the queued connection without completing its WebSocket
-    /// handshake. Handshakes run off the event loop because a stalled peer can
-    /// hold both sockets for seconds.
     pub fn accept(&self) -> io::Result<Option<UnixStream>> {
         match self.listener.accept() {
             Ok((stream, _)) => Ok(Some(stream)),

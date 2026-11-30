@@ -71,7 +71,6 @@ pub struct OmpRuntime {
     accepted_request: Option<PendingShutdown>,
     accepted: bool,
     accepted_at: Option<Instant>,
-    /// The connection failed after the client accepted shutdown; it is still exiting.
     accepted_lost: bool,
     lost: bool,
     lost_at: Option<Instant>,

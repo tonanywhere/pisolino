@@ -30,11 +30,8 @@ pub struct PollFd {
 pub enum ShutdownStatus {
     #[default]
     NotRequested,
-    /// Negotiating with the client; a client exit now is not a hibernation.
     Preparing,
-    /// The client was asked to exit; a client exit now is a hibernation.
     Requested,
-    /// The client committed to exiting; later input is held for the wake.
     Accepted,
 }
 
@@ -51,11 +48,8 @@ pub trait AgentRuntime {
     fn resume_target_id(&self) -> Option<&str>;
     fn resume_args(&self) -> crate::Result<Vec<OsString>>;
     fn diagnostics(&self) -> String;
-    /// `false` declines; the supervisor re-arms the idle timer.
     fn request_shutdown(&mut self) -> crate::Result<bool>;
     fn shutdown_status(&self) -> ShutdownStatus;
-    /// `quiescent`: no queued or unread input on any descriptor this
-    /// iteration. Returns bytes to send to the client PTY.
     fn shutdown_poll(&mut self, quiescent: bool) -> crate::Result<Option<&'static [u8]>>;
     fn cancel_shutdown(&mut self);
     fn disconnected(&self) -> bool {
@@ -79,7 +73,6 @@ pub trait AgentDriver {
 }
 
 pub enum Agent {
-    /// `exec` replaces the supervisor process.
     Unsupervised {
         program: &'static str,
         args: Vec<OsString>,
@@ -91,7 +84,6 @@ pub enum Agent {
 pub struct AgentSpec {
     pub name: &'static str,
     pub build: fn(&[OsString], bool) -> crate::Result<Agent>,
-    /// A hidden reporter subcommand the agent's own hooks invoke, with its entry point.
     #[allow(clippy::type_complexity)]
     pub reporter: Option<(&'static str, fn() -> crate::Result<()>)>,
 }

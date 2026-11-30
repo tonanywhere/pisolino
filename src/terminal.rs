@@ -151,9 +151,6 @@ pub fn reset_emulator() -> io::Result<()> {
     stdout.flush()
 }
 
-/// Erase the main screen so a wake relaunch does not flash stale content
-/// (previous TUI leftovers, resume hints) between the idle screen and the new
-/// client's first render.
 pub fn clear_screen() -> io::Result<()> {
     let mut stdout = io::stdout();
     stdout.write_all(b"\x1b[2J\x1b[H")?;

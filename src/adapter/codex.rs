@@ -426,7 +426,6 @@ fn permission_config_override(value: &str) -> bool {
 pub struct Launch {
     pub initial: Vec<OsString>,
     pub replayed_options: Vec<OsString>,
-    /// `-p/--profile`: Codex's own config layer, served by the app server.
     pub profile: Option<String>,
     pub cwd: PathBuf,
     pub unsupervised: bool,
@@ -442,9 +441,6 @@ pub struct Driver {
     workspace_count: usize,
 }
 
-/// Codex applies `-p` on the client only, and a remote session is served with
-/// the shared server's provider, so a profile launch gets its own server
-/// carrying the profile's values.
 struct ProfileServer {
     name: String,
     overrides: Vec<String>,
@@ -792,11 +788,6 @@ impl Launch {
     }
 }
 
-/// `-c` overrides for a profile's top-level scalars, or `None` when the file
-/// needs Codex's own layering — a table header, an array, an inline table, a
-/// multi-line string, or a line this reader cannot forward exactly. Those
-/// launches keep the shared server instead of starting a server that is
-/// missing part of the profile.
 fn profile_overrides(text: &str) -> Option<Vec<String>> {
     let mut overrides = Vec::new();
     for line in text.lines() {
@@ -997,10 +988,6 @@ impl Codex {
     pub fn invalidate(&mut self) {
         self.fault = true;
     }
-    /// The confirmed resume target becomes untrusted if its own connection
-    /// dies, until another connection confirms a target. State an observer
-    /// wrote for the live target moves to that connection, so it is still
-    /// pruned later.
     pub fn forget_connection(&mut self, connection: u64) {
         let before = self.pending.len();
         self.pending
