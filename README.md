@@ -5,7 +5,9 @@
 
 Puts idle AI coding agents to sleep and wakes the same session with a keypress.
 
-Requires Linux, bash or Zsh, and at least one supported agent.
+An agent you leave open keeps its process running for as long as the terminal tab lives, even after it has been waiting on you for hours. Pisolino frees an idle agent after a timeout and shows a sleep screen. A keypress resumes the exact same session.
+
+Requires Linux, bash or Zsh, and a supported agent.
 
 ## Supported agents
 
