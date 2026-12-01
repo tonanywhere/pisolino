@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
@@ -7,7 +8,7 @@ fn table_lists_every_builtin_once() {
     names.sort_unstable();
     assert_eq!(
         names,
-        ["aquarium", "cmatrix", "hermit", "logo", "party", "static"]
+        ["aquarium", "cmatrix", "hermit", "logo", "party", "rmatrix", "static"]
     );
     for name in names {
         assert_eq!(lookup(name).map(Shellsaver::name), Some(name));
@@ -54,6 +55,50 @@ fn static_is_ready_and_draws_itself() {
     let shellsaver = lookup("static").unwrap();
     assert!(matches!(shellsaver, Shellsaver::Static));
     assert_eq!(shellsaver.readiness(&Options::default()), Readiness::Ready);
+}
+
+#[test]
+fn embedded_resolves_to_draw_only_self_exec() {
+    let IdleScreen::Program {
+        name,
+        command,
+        input,
+    } = resolve("rmatrix", &Options::default()).unwrap()
+    else {
+        panic!("rmatrix resolved to the static idle screen");
+    };
+    assert_eq!(name, "rmatrix");
+    assert_eq!(command.get_program(), "/proc/self/exe");
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["__shellsaver", "rmatrix"]
+    );
+    assert_eq!(input, InputMode::DrawOnly);
+}
+
+#[test]
+fn embedded_is_ready() {
+    let shellsaver = lookup("rmatrix").unwrap();
+    assert_eq!(shellsaver.readiness(&Options::default()), Readiness::Ready);
+    assert!(listing(&Options::default(), "rmatrix")
+        .iter()
+        .any(|line| line.contains(" rmatrix: ready")));
+}
+
+#[test]
+fn embedded_lookup_finds_only_embedded() {
+    assert!(embedded(std::ffi::OsStr::new("rmatrix")).is_some());
+    for name in ["cmatrix", "static", "nope", "RMAtrix"] {
+        assert!(
+            embedded(std::ffi::OsStr::new(name)).is_none(),
+            "{name} is not embedded"
+        );
+    }
+    let non_utf8 = std::ffi::OsStr::from_bytes(b"rmatrix\xff");
+    assert!(
+        embedded(non_utf8).is_none(),
+        "non-UTF-8 name is not embedded"
+    );
 }
 
 #[test]

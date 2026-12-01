@@ -38,6 +38,14 @@ fn wants_version(args: &[std::ffi::OsString]) -> bool {
         .any(|arg| arg == "--version" || arg == "-version" || arg == "-v" || arg == "-V")
 }
 
+fn embedded_shellsaver(args: &[std::ffi::OsString]) -> Result<()> {
+    let Some(draw) = args.first().and_then(|name| shellsaver::embedded(name)) else {
+        eprintln!("pisolino: unknown embedded shellsaver");
+        std::process::exit(2);
+    };
+    draw()
+}
+
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(reporter) = args
@@ -45,6 +53,12 @@ fn run() -> Result<()> {
         .and_then(|arg| pisolino::adapter::reporter(arg))
     {
         return reporter();
+    }
+    if args
+        .first()
+        .is_some_and(|arg| arg.to_str() == Some(shellsaver::EMBEDDED_ARG))
+    {
+        return embedded_shellsaver(&args[1..]);
     }
     if args
         .first()

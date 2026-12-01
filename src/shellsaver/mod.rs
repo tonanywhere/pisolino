@@ -1,4 +1,9 @@
-use std::{ffi::OsString, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+use std::{
+    ffi::{OsStr, OsString},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::Command,
+};
 
 pub mod cli;
 
@@ -36,9 +41,17 @@ pub struct External {
     pub input: InputMode,
 }
 
+pub struct Embedded {
+    pub name: &'static str,
+    pub draw: fn() -> crate::Result<()>,
+}
+
+pub const EMBEDDED_ARG: &str = "__shellsaver";
+
 pub enum Shellsaver {
     Static,
     External(External),
+    Embedded(Embedded),
 }
 
 impl Shellsaver {
@@ -46,6 +59,7 @@ impl Shellsaver {
         match self {
             Shellsaver::Static => "static",
             Shellsaver::External(external) => external.name,
+            Shellsaver::Embedded(embedded) => embedded.name,
         }
     }
 
@@ -53,6 +67,7 @@ impl Shellsaver {
         match self {
             Shellsaver::Static => Readiness::Ready,
             Shellsaver::External(external) => (external.readiness)(options),
+            Shellsaver::Embedded(_) => embedded_readiness(),
         }
     }
 }
@@ -78,21 +93,45 @@ pub fn lookup(name: &str) -> Option<&'static Shellsaver> {
     BUILTINS.iter().find(|shellsaver| shellsaver.name() == name)
 }
 
-pub fn resolve(name: &str, options: &Options) -> Result<IdleScreen, ResolveError> {
-    match lookup(name).ok_or(ResolveError::Unknown)? {
-        Shellsaver::Static => Ok(IdleScreen::Static),
-        Shellsaver::External(external) => {
-            match (external.readiness)(options) {
-                Readiness::Ready => {}
-                Readiness::NotReady(reason) => return Err(ResolveError::NotReady(reason)),
-            }
-            Ok(IdleScreen::Program {
-                name: external.name,
-                command: Box::new((external.command)(options)),
-                input: external.input,
-            })
-        }
+pub fn embedded(name: &OsStr) -> Option<fn() -> crate::Result<()>> {
+    BUILTINS.iter().find_map(|shellsaver| match shellsaver {
+        Shellsaver::Embedded(embedded) if OsStr::new(embedded.name) == name => Some(embedded.draw),
+        _ => None,
+    })
+}
+
+fn embedded_readiness() -> Readiness {
+    if std::fs::symlink_metadata("/proc/self/exe").is_ok() {
+        Readiness::Ready
+    } else {
+        Readiness::NotReady("needs /proc/self/exe")
     }
+}
+
+fn embedded_command(name: &'static str) -> Command {
+    let mut command = Command::new("/proc/self/exe");
+    command.arg(EMBEDDED_ARG).arg(name);
+    command
+}
+
+pub fn resolve(name: &str, options: &Options) -> Result<IdleScreen, ResolveError> {
+    let shellsaver = lookup(name).ok_or(ResolveError::Unknown)?;
+    if let Readiness::NotReady(reason) = shellsaver.readiness(options) {
+        return Err(ResolveError::NotReady(reason));
+    }
+    Ok(match shellsaver {
+        Shellsaver::Static => IdleScreen::Static,
+        Shellsaver::External(external) => IdleScreen::Program {
+            name: external.name,
+            command: Box::new((external.command)(options)),
+            input: external.input,
+        },
+        Shellsaver::Embedded(embedded) => IdleScreen::Program {
+            name: embedded.name,
+            command: Box::new(embedded_command(embedded.name)),
+            input: InputMode::DrawOnly,
+        },
+    })
 }
 
 pub fn names() -> impl Iterator<Item = &'static str> {

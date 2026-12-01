@@ -251,6 +251,7 @@ def cpu_ticks(process):
 SCREEN_COLUMNS, SCREEN_ROWS = 120, 40
 TRACKED_MODES = frozenset({1049, 1000, 1002, 1003, 1006, 2004})
 MODE_SEQUENCE = re.compile(rb'\x1b\[\?([0-9;]+)([hl])')
+CURSOR_POSITION = re.compile(rb'\x1b\[(\d+);(\d+)H')
 TMP_PATH = re.compile(re.escape(tempfile.gettempdir()) + r'[/\\]pisolino-test-[^\s\x1b]*')
 FIXTURE_SESSION = re.compile(r'fixture-session|fixture-second|fake-omp-session|fake-claude-session|fake-pi-session|fake-pi-new-session|ses_fakeopencode|fake-opencode-session')
 CLAUDE_SOCKET_PREFIX = 'pisolino-claude-'
@@ -281,6 +282,11 @@ def mode_flags(data):
         else:
             active -= modes
     return active
+
+
+def cursor_positions(data):
+    return [(int(row), int(column))
+            for row, column in CURSOR_POSITION.findall(data)]
 
 
 def render_screen(data):
@@ -1529,6 +1535,86 @@ class LifecycleTests(unittest.TestCase):
         session.send(b'\x03')
         session.finish()
 
+    def rmatrix_asleep(self):
+        session = self.session(extra=('--shellsaver', 'rmatrix'))
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+        return session
+
+    def wake_rmatrix(self, session):
+        self.assert_wakes(session, b'x')
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+
+    def test_rmatrix_shellsaver_wakes_on_key(self):
+        session = self.rmatrix_asleep()
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_ctrl_c_exits_without_wake(self):
+        session = self.rmatrix_asleep()
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_keeps_drawing_after_resize(self):
+        session = self.rmatrix_asleep()
+        before = len(bytes(session.output))
+        fcntl.ioctl(session.master, termios.TIOCSWINSZ,
+                    struct.pack('HHHH', 10, 20, 0, 0))
+        os.killpg(session.process.pid, signal.SIGWINCH)
+        deadline = time.monotonic() + 2
+        while True:
+            after = bytes(session.output)[before:]
+            if (b'\x1b[2J' in after
+                    and cursor_positions(after[after.index(b'\x1b[2J'):])):
+                break
+            if time.monotonic() >= deadline:
+                break
+            session.read(.05)
+        self.assertIn(b'\x1b[2J', after)
+        redrawn = after[after.index(b'\x1b[2J'):]
+        positions = cursor_positions(redrawn)
+        self.assertTrue(positions)
+        self.assertTrue(all(row <= 10 and column <= 20
+                            for row, column in positions))
+        self.assert_still_asleep(session)
+        after = bytes(session.output)[before:]
+        positions = cursor_positions(after[after.index(b'\x1b[2J'):])
+        self.assertTrue(all(row <= 10 and column <= 20
+                            for row, column in positions))
+        self.assertNotIn(b'exited without waking', session.output)
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_ignores_terminal_reports(self):
+        session = self.rmatrix_asleep()
+        before = len(bytes(session.output))
+        session.send(b'\x1b[I\x1b[12;40R')
+        session.read(.5)
+        self.assert_still_asleep(session)
+        self.assertNotIn(b'\x1b[2J', bytes(session.output)[before:])
+        self.assertNotIn(b'exited without waking', session.output)
+        self.assertIsNone(session.process.poll())
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
+    def test_unknown_embedded_shellsaver_exits_2(self):
+        for values in ([], ['nope'], ['cmatrix'], ['static']):
+            result = subprocess.run(
+                [str(BINARY), '__shellsaver', *values], env=self.env,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                timeout=8)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('unknown embedded shellsaver', result.stderr)
+
     def test_saved_shellsaver_choice_uses_config_file(self):
         self.cmatrix_saver('draw')
         result = subprocess.run(
@@ -1581,6 +1667,27 @@ class LifecycleTests(unittest.TestCase):
     def test_shellsaver_preview_ctrl_c_returns(self):
         self.assert_preview_returns(b'\x03')
 
+    def assert_rmatrix_preview_returns(self, key):
+        session = self.preview('preview', 'rmatrix')
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+        children = Path(
+            f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split()
+        self.assertEqual(len(children), 1)
+        session.send(key)
+        session.finish()
+        self.assert_saver_reset(session)
+        self.assertNotIn(b'using static idle screen', session.output)
+        self.assertNotIn(b'previewing', session.output)
+        self.assertTrue(all(not Path(f'/proc/{pid}').exists() for pid in children))
+
+    def test_rmatrix_preview_returns_after_key(self):
+        self.assert_rmatrix_preview_returns(b'x')
+
+    def test_rmatrix_preview_ctrl_c_returns(self):
+        self.assert_rmatrix_preview_returns(b'\x03')
+
     def assert_static_preview_returns(self, key):
         session = self.preview('preview', 'static')
         session.wait(b'pisolino: previewing static.')
@@ -1627,8 +1734,9 @@ class LifecycleTests(unittest.TestCase):
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
-        self.assertEqual(len(lines), 6)
+        self.assertEqual(len(lines), 7)
         self.assertIn('* static: ready', lines)
+        self.assertIn('  rmatrix: ready', lines)
 
     def test_shellsaver_list_warns_about_an_invalid_selection(self):
         result = subprocess.run(
