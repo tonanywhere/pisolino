@@ -1553,6 +1553,15 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assert_saver_reset(session)
 
+    def test_default_shellsaver_is_rmatrix(self):
+        session = self.session(shellsaver=None)
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_saver_reset(session)
+
     def test_rmatrix_shellsaver_ctrl_c_exits_without_wake(self):
         session = self.rmatrix_asleep()
         session.send(b'\x03')
