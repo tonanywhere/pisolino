@@ -42,7 +42,9 @@ extension. A shell missing on the machine is skipped by the gate; see
 
 pisolino selects a shellsaver by name; see
 [configuration.md](configuration.md#settings) for the flag, variable, and
-saved-file precedence. `static` draws pisolino's message and is the default.
+saved-file precedence. `rmatrix`, the built-in matrix rain, is the default.
+`static` draws pisolino's plain message and is the fallback when another
+shellsaver cannot start.
 The built-ins are `static`, `rmatrix`, `aquarium`, `logo`, `hermit`, `party`,
 and `cmatrix`.
 

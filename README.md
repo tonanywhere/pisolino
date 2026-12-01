@@ -66,6 +66,8 @@ pisolino shellsaver set aquarium
 ```
 
 Some options need extra setup; see [docs/shellsavers.md](docs/shellsavers.md).
+The default is `rmatrix`, the built-in matrix rain; run
+`pisolino shellsaver set static` for the plain screen.
 
 ## Guides
 

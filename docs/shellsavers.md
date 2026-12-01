@@ -6,13 +6,14 @@ A shellsaver is the screen you see while a session sleeps.
 
 | Name | Needs |
 | --- | --- |
-| `static` (default) | nothing |
-| `rmatrix` | nothing |
+| `rmatrix` (default) | nothing |
+| `static` | nothing |
 | `aquarium`, `logo`, `hermit`, `party` | Zsh and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh) files |
 | `cmatrix` | the `cmatrix` program |
 
 `rmatrix` is a matrix rain built into pisolino; it looks like `cmatrix` and
-needs no extra program.
+needs no extra program. `static` prints the plain idle message and is also the
+fallback when another shellsaver cannot start.
 
 See which ones work on your machine, then pick one:
 
@@ -24,7 +25,8 @@ pisolino shellsaver list
 pisolino shellsaver set aquarium
 ```
 
-Each line of `list` says `ready` or what is missing. A `*` marks your choice.
+Each line of `list` says `ready` or what is missing. A `*` marks the
+shellsaver in use.
 
 ## Set up
 
@@ -72,7 +74,8 @@ PISOLINO_SHELLSAVER=logo codex
 
 ## If you see a plain screen
 
-The shellsaver you chose could not start, so pisolino used the plain one.
+The shellsaver you chose, or the default `rmatrix` if you never chose one,
+could not start, so pisolino used the plain one.
 Run `pisolino shellsaver list` and check the line for your choice:
 
 | It says | Do this |
@@ -95,7 +98,7 @@ pisolino picks the shellsaver from the first of these that is set:
 2. the `PISOLINO_SHELLSAVER` environment variable
 3. the choice saved by `pisolino shellsaver set` in
    `~/.config/pisolino/config.toml`
-4. `static`
+4. `rmatrix`
 
 The Oh My Zsh folder comes from `--zsh-root DIR`, then
 `PISOLINO_SHELLSAVER_ROOT`, then `ZSH`.
