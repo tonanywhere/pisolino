@@ -5,6 +5,13 @@ All notable changes to pisolino are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-01
+
+### Added
+
+- **shellsaver**: Add embedded rmatrix shellsaver
+- **config**: Default shellsaver to rmatrix
+
 ## [0.16.1] - 2026-11-28
 
 ### Added
@@ -150,6 +157,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - **omp**: Keep exit-drain reply for the client until it exits
 - **test**: Check zsh unset option in prepare-shell test
 
+[0.18.0]: https://github.com/tonanywhere/pisolino/compare/v0.17.2...v0.18.0
 [0.16.1]: https://github.com/tonanywhere/pisolino/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/tonanywhere/pisolino/compare/v0.15.4...v0.16.0
 [0.15.4]: https://github.com/tonanywhere/pisolino/compare/v0.15.3...v0.15.4
