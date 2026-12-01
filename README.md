@@ -5,9 +5,12 @@
 
 Puts idle AI coding agents to sleep and wakes the same session with a keypress.
 
-An agent you leave open keeps its process running for as long as the terminal tab lives, even after it has been waiting on you for hours. Pisolino frees an idle agent after a timeout and shows a sleep screen. A keypress resumes the exact same session.
+A single Rust binary that sits between your shell and your agent.
 
-Requires Linux, bash or Zsh, and a supported agent.
+Pisolino never connects to the internet and sends no telemetry. It only talks
+to your agent over local sockets.
+
+Works on Linux with bash or Zsh. macOS and other systems are not supported.
 
 ## Supported agents
 
@@ -22,7 +25,9 @@ Version details are in [docs/compatibility.md](docs/compatibility.md).
 curl -fsSL https://pisolino.dev/install.sh | sh
 ```
 
-Prefer Cargo or building from source? See [docs/install.md](docs/install.md).
+The script downloads the latest release and checks its SHA-256 checksum.
+You can [read it first](https://pisolino.dev/install.sh). Prefer Cargo or
+building from source? See [docs/install.md](docs/install.md).
 
 ### 2. Turn it on
 
@@ -42,9 +47,16 @@ eval "$(pisolino init zsh)"
 
 ## Use
 
-Use your supported agents as you normally do.
+Start your agent the way you always do. Pisolino stays out of the way.
 
-## Sleep screen
+When a session sits idle for 15 minutes, Pisolino puts the agent to sleep and
+frees its memory. Press any key to wake it: the same session comes back,
+exactly where you left it.
+
+A brand-new session can only sleep after the agent has answered your first
+message, because until then there is nothing saved to come back to.
+
+## Sleep screen (shellsaver)
 
 Choose what you see while a session sleeps:
 
@@ -55,20 +67,25 @@ pisolino shellsaver set aquarium
 
 Some options need extra setup; see [docs/shellsavers.md](docs/shellsavers.md).
 
-## Tasks
+## Guides
 
 | I want to… | Read |
 | --- | --- |
 | Install and enable the shell wrapper | [docs/install.md](docs/install.md) |
 | Update an installed release | [docs/install.md](docs/install.md#update) |
-| Reinstall after rebuilding a checkout | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
-| Start, hibernate, wake, or resume a session | [docs/usage.md](docs/usage.md) |
-| Change the idle timer | [docs/configuration.md](docs/configuration.md) |
+| Start, sleep, wake, or resume a session | [docs/usage.md](docs/usage.md) |
+| Change how long before a session sleeps | [docs/configuration.md](docs/configuration.md) |
 | Choose, set up, or try a shellsaver | [docs/shellsavers.md](docs/shellsavers.md) |
-| Check what is supported and what is not | [docs/compatibility.md](docs/compatibility.md) |
-| Know the known limitations | [docs/limitations.md](docs/limitations.md) |
-| Fix a session that never hibernates | [docs/troubleshooting.md](docs/troubleshooting.md) |
+| Check which agent versions are supported | [docs/compatibility.md](docs/compatibility.md) |
+| See known limitations | [docs/limitations.md](docs/limitations.md) |
+| Fix a session that never sleeps | [docs/troubleshooting.md](docs/troubleshooting.md) |
+
+## Contributing
+
+| I want to… | Read |
+| --- | --- |
 | Build and run local CI from a checkout | [docs/development.md](docs/development.md) |
+| Reinstall after rebuilding a checkout | [docs/development.md](docs/development.md#rebuild-and-reinstall) |
 | Run the memory, terminal, or live test suites | [docs/testing.md](docs/testing.md) |
 | Add support for another agent | [docs/architecture.md](docs/architecture.md) |
 
@@ -76,7 +93,7 @@ Some options need extra setup; see [docs/shellsavers.md](docs/shellsavers.md).
 
 Pisolino is an independent project. It is not affiliated with, endorsed by, or
 sponsored by OpenAI (Codex), Anthropic (Claude), or the maintainers of OMP, Pi,
-and Opencode. Those names identify the agents whose protocols Pisolino
+and OpenCode. Those names identify the agents whose protocols Pisolino
 supervises.
 
 ## License
