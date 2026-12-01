@@ -149,6 +149,10 @@ rule; `FAKE_CMATRIX_MODE` defaults to `draw` and selects `draw` (keeps drawing
 through SIGWINCH), `draw-isig` (re-enables ISIG after startup), `resize-exit`
 (exits 0 on SIGWINCH), or `fail` (exits 1 without drawing).
 
+The `rmatrix` scenarios run the real release binary's embedded shellsaver
+(`pisolino __shellsaver rmatrix`), so they have no fixture and no golden screen;
+they assert on markers and terminal state instead.
+
 `tests/fake-app-server/codex` is not a protocol shape: it stands in for
 `codex app-server --listen …`. `tests/profile_server.rs` pins the owned
 per-profile server — one start per driver, reused across prepare cycles for the

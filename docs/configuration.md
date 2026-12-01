@@ -15,7 +15,7 @@ variable counts as unset.
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
 | `PISOLINO_MINUTES` | `--minutes N` | `15` | Idle duration in minutes; zero disables hibernation. Fractions work for testing. |
-| `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static`, unless changed with `pisolino shellsaver set NAME` | Idle screen shellsaver: `static`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
+| `PISOLINO_SHELLSAVER` | `--shellsaver NAME` | `static`, unless changed with `pisolino shellsaver set NAME` | Idle screen shellsaver: `static`, `rmatrix`, `aquarium`, `logo`, `hermit`, `party`, or `cmatrix`. `static` prints the plain idle message. |
 | `PISOLINO_SHELLSAVER_ROOT` | `--zsh-root DIR` | `$ZSH` when `PISOLINO_SHELLSAVER_ROOT` is unset or empty; none if both are unset | Oh My Zsh directory containing `tools/shellsaver.zsh`; used by the `aquarium`, `logo`, `hermit`, and `party` shellsavers. |
 | `PISOLINO_BIN` | | `pisolino` on `PATH` | Optional helper executable override, read by the shell wrappers; see [architecture.md](architecture.md#shell-wrappers). |
 | `PISOLINO_DISABLED_AGENTS` | | Unset | Agents that get no wrapper, separated by spaces, tabs, or newlines: `codex`, `omp`, `claude`, `pi`, `opencode`. Matching is exact and case-sensitive; unknown names are ignored silently. Read by the Zsh and bash shell wrappers at load, so a new shell or a re-source applies it; at load it also removes a listed agent's pisolino wrapper, identified by a body that calls `_pisolino_run`. Check the effect with `type <agent>`: a shell function is supervised, a binary path is not. |

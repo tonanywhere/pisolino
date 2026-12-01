@@ -7,8 +7,12 @@ A shellsaver is the screen you see while a session sleeps.
 | Name | Needs |
 | --- | --- |
 | `static` (default) | nothing |
+| `rmatrix` | nothing |
 | `aquarium`, `logo`, `hermit`, `party` | Zsh and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh) files |
 | `cmatrix` | the `cmatrix` program |
+
+`rmatrix` is a matrix rain built into pisolino; it looks like `cmatrix` and
+needs no extra program.
 
 See which ones work on your machine, then pick one:
 
@@ -54,6 +58,10 @@ sudo apt install cmatrix
 pisolino shellsaver preview cmatrix
 ```
 
+```zsh
+pisolino shellsaver preview rmatrix
+```
+
 Press a key to end the preview.
 
 ## Use one for a single run
@@ -71,6 +79,7 @@ Run `pisolino shellsaver list` and check the line for your choice:
 | --- | --- |
 | needs an Oh My Zsh root | Follow [Set up](#aquarium-logo-hermit-party) |
 | needs `cmatrix` on `PATH` | Install `cmatrix` |
+| needs /proc/self/exe | Mount `/proc`; it is normally mounted on Linux |
 
 To use the plain screen on purpose:
 

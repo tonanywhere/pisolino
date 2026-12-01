@@ -43,15 +43,23 @@ extension. A shell missing on the machine is skipped by the gate; see
 pisolino selects a shellsaver by name; see
 [configuration.md](configuration.md#settings) for the flag, variable, and
 saved-file precedence. `static` draws pisolino's message and is the default.
-The built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and
-`cmatrix`.
+The built-ins are `static`, `rmatrix`, `aquarium`, `logo`, `hermit`, `party`,
+and `cmatrix`.
 
 `src/shellsaver/` holds one file per built-in. Each exports `SHELLSAVER`, a
-`Shellsaver` of one kind: `Static`, which pisolino draws itself, or
-`External`, which carries its name, a readiness check (`Ready`, or `NotReady`
-naming the missing piece), a command builder, and its input mode. `build.rs`
+`Shellsaver` of one kind: `Static`, which pisolino draws itself; `External`,
+which carries its name, a readiness check (`Ready`, or `NotReady` naming the
+missing piece), a command builder, and its input mode; or `Embedded`, which
+carries its name and a draw function inside the pisolino binary. `build.rs`
 discovers the files and generates the table, so adding a shellsaver adds one
 file and edits no list.
+
+An embedded shellsaver runs as a pisolino child: `resolve` builds
+`/proc/self/exe __shellsaver <name>` with `InputMode::DrawOnly`, and `main.rs`
+dispatches that hidden argument before every user-facing command. The child is
+the same binary, so the existing idle-screen runner starts, stops, falls back,
+and restores it unchanged. Its readiness is `Ready` while `/proc/self/exe`
+exists. `rmatrix` is the embedded shellsaver.
 
 `resolve` in `src/shellsaver/` is the one place that looks up a name, checks
 readiness, and builds the command. It returns an `IdleScreen` (`Static`, or a
@@ -73,21 +81,21 @@ fallback, so it returns when the shellsaver ends.
 `save_shellsaver`; `src/main.rs` dispatches all three commands to
 `src/shellsaver/cli/`, and the runner lives in `src/idle_screen.rs`.
 
-A draw-only shellsaver (`cmatrix`) only draws. It receives `/dev/null` as
-stdin; pisolino reads the keys with the same wake filter as the `static`
-shellsaver, stops the shellsaver on a wake key, and exits on Ctrl-C. Terminal
-reports and SIGWINCH are ignored, and a shellsaver that exits on its own falls
-back to `static`, never wakes. An own-keys shellsaver (the Oh My Zsh scenes)
-reads its own keys: exit 0 wakes, and a SIGINT that pisolino receives while it
-runs exits the supervisor, whatever the shellsaver's exit status. Any other
-exit or launch failure falls back to `static` with a message. The terminal is
-restored on every path.
+A draw-only shellsaver (`cmatrix` and `rmatrix`) only draws. It receives
+`/dev/null` as stdin; pisolino reads the keys with the same wake filter as the
+`static` shellsaver, stops the shellsaver on a wake key, and exits on Ctrl-C.
+Terminal reports and resizes never wake the session, and a shellsaver that
+exits on its own falls back to `static`, never wakes. An own-keys shellsaver
+(the Oh My Zsh scenes) reads its own keys: exit 0 wakes, and a SIGINT that
+pisolino receives while it runs exits the supervisor, whatever the shellsaver's
+exit status. Any other exit or launch failure falls back to `static` with a
+message. The terminal is restored on every path.
 
 To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SHELLSAVER`
-that is `Shellsaver::Static` or an `External` declaring `InputMode::DrawOnly`
-or `InputMode::OwnKeys`. Readiness may inspect `Options::path` and
-`Options::zsh_root`. The setting holds only a name; pisolino never executes
-command text from a setting.
+that is `Shellsaver::Static`, an `External` declaring `InputMode::DrawOnly` or
+`InputMode::OwnKeys`, or an `Embedded` with a draw function. Readiness may
+inspect `Options::path` and `Options::zsh_root`. The setting holds only a name;
+pisolino never executes command text from a setting.
 
 # Add support for another agent
 

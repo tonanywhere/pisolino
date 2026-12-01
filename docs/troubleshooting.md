@@ -65,8 +65,8 @@ reset
 ## Ctrl-C ended the supervisor instead of waking it
 
 Ctrl-C on the idle screen exits the supervisor by design. To wake, press the
-wake key your shellsaver accepts: with `static` or `cmatrix`, Enter or a
-printable key; the Oh My Zsh scenes wake on any key. See
+wake key your shellsaver accepts: with `static`, `cmatrix`, or `rmatrix`, Enter
+or a printable key; the Oh My Zsh scenes wake on any key. See
 [usage.md](usage.md#wake-a-hibernated-session) for the exact keys. Resizes and
 tab switches never wake. For OMP, Pi, Claude, and OpenCode, Ctrl-C on the idle
 screen also replaces the wake message with the final `omp --resume ...`,

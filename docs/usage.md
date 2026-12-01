@@ -130,10 +130,11 @@ See [hibernation.md](hibernation.md) for how the decision works and
 
 ## Wake a hibernated session
 
-With `static` and `cmatrix`, pisolino reads the keys: press Enter, Space, or any
-printable key (a lone Esc also wakes). Escape sequences such as arrows, function
-keys, terminal reports, and mouse reports do not wake. The Oh My Zsh scenes
-(`aquarium`, `logo`, `hermit`, `party`) read their own keys and wake on any key.
+With `static`, `cmatrix`, and `rmatrix`, pisolino reads the keys: press Enter,
+Space, or any printable key (a lone Esc also wakes). Escape sequences such as
+arrows, function keys, terminal reports, and mouse reports do not wake. The Oh
+My Zsh scenes (`aquarium`, `logo`, `hermit`, `party`) read their own keys and
+wake on any key.
 Resizes and tab switches never wake. The exact session is relaunched and the
 wake key is consumed.
 

@@ -12,9 +12,10 @@
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
-- The optional shellsaver scenes (`aquarium`, `logo`, `hermit`, `party`) need
+- The built-in `static` and `rmatrix` shellsavers need nothing extra. The
+  optional shellsaver scenes (`aquarium`, `logo`, `hermit`, `party`) need
   `zsh` and an Oh My Zsh checkout; `cmatrix` needs its program on `PATH`. See
-  [configuration.md](configuration.md#settings) for the canonical
+  [shellsavers.md](shellsavers.md#choose-one) for the canonical
   requirements.
 
 ## Codex command handling
