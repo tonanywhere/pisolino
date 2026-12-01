@@ -67,6 +67,21 @@ fn list_marks_selected_from_the_file() {
 }
 
 #[test]
+fn list_marks_the_default_without_a_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let (lines, warning) = match action(
+        &args(&["list"]),
+        &env_with(&[("HOME", home.path().to_str().unwrap())]),
+    ) {
+        Ok(Action::List { lines, warning }) => (lines, warning),
+        _ => panic!("expected a shellsaver listing"),
+    };
+    assert!(warning.is_none());
+    let marked: Vec<_> = lines.iter().filter(|line| line.starts_with('*')).collect();
+    assert_eq!(marked, ["* rmatrix: ready"]);
+}
+
+#[test]
 fn list_warns_about_an_invalid_file_selection() {
     let home = tempfile::tempdir().unwrap();
     let path = saved_file(home.path());

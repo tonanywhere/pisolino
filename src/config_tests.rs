@@ -67,8 +67,16 @@ fn arguments_remain_literal() {
 }
 
 #[test]
-fn shellsaver_defaults_to_static() {
-    assert_eq!(parse(&["--", "codex"]).unwrap().shellsaver, "static");
+fn shellsaver_defaults_to_rmatrix() {
+    assert_eq!(parse(&["--", "codex"]).unwrap().shellsaver, "rmatrix");
+}
+
+#[test]
+fn file_without_choice_uses_the_default() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "minutes = 5\n");
+    let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "rmatrix");
 }
 
 #[test]
@@ -125,7 +133,7 @@ fn flag_and_variable_do_not_read_the_file() {
 fn missing_file_uses_default() {
     let home = tempfile::tempdir().unwrap();
     let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
 }
 
 #[test]
@@ -133,7 +141,7 @@ fn empty_file_uses_default() {
     let home = tempfile::tempdir().unwrap();
     write_config(home.path(), " \n");
     let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
 }
 
 #[test]
@@ -160,13 +168,13 @@ fn xdg_config_home_is_not_read() {
         home.path(),
     )
     .unwrap();
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
 }
 
 #[test]
 fn missing_home_uses_default() {
     let config = Config::parse_with(vec!["--".into(), "codex".into()], |_| None).unwrap();
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
 }
 
 #[test]
@@ -270,7 +278,7 @@ fn scene_flag_is_unknown() {
 fn defaults_apply_without_flags_or_environment() {
     let config = parse(&["--", "codex"]).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(15 * 60));
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
     assert_eq!(config.zsh_root, None);
 }
 
@@ -378,7 +386,7 @@ fn empty_environment_values_count_as_unset() {
     )
     .unwrap();
     assert_eq!(config.timeout, Duration::from_secs(15 * 60));
-    assert_eq!(config.shellsaver, "static");
+    assert_eq!(config.shellsaver, "rmatrix");
     assert_eq!(config.zsh_root, None);
 }
 

@@ -7,7 +7,7 @@ use std::{
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-const DEFAULT_SHELLSAVER: &str = "static";
+const DEFAULT_SHELLSAVER: &str = "rmatrix";
 const CONFIG_FILE: &str = ".config/pisolino/config.toml";
 
 #[derive(Clone, Debug)]
