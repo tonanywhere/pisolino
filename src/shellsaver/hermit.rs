@@ -1,5 +1,5 @@
 use super::{
-    ohmyzsh_command, ohmyzsh_readiness, InputMode, Options, Readiness, Spec,
+    ohmyzsh_command, ohmyzsh_readiness, External, InputMode, Options, Readiness, Shellsaver,
 };
 use std::process::Command;
 
@@ -11,9 +11,9 @@ fn command(options: &Options) -> Command {
     ohmyzsh_command(options, "hermit")
 }
 
-pub const SPEC: Spec = Spec {
+pub const SHELLSAVER: Shellsaver = Shellsaver::External(External {
     name: "hermit",
-    input: Some(InputMode::OwnKeys),
     readiness,
-    command: Some(command),
-};
+    command,
+    input: InputMode::OwnKeys,
+});

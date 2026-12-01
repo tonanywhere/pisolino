@@ -46,11 +46,12 @@ saved-file precedence. `static` draws pisolino's message and is the default.
 The built-ins are `static`, `aquarium`, `logo`, `hermit`, `party`, and
 `cmatrix`.
 
-`src/shellsaver/` holds one file per built-in. Each exports `SPEC`, a `Spec`
-with its name, an optional input mode (`None` for static), a readiness check
-(`Ready`, or `NotReady` naming the missing piece), and an optional command
-builder. `build.rs` discovers the files and generates the table, so adding a
-shellsaver adds one file and edits no list.
+`src/shellsaver/` holds one file per built-in. Each exports `SHELLSAVER`, a
+`Shellsaver` of one kind: `Static`, which pisolino draws itself, or
+`External`, which carries its name, a readiness check (`Ready`, or `NotReady`
+naming the missing piece), a command builder, and its input mode. `build.rs`
+discovers the files and generates the table, so adding a shellsaver adds one
+file and edits no list.
 
 `resolve` in `src/shellsaver/` is the one place that looks up a name, checks
 readiness, and builds the command. It returns an `IdleScreen` (`Static`, or a
@@ -82,10 +83,11 @@ runs exits the supervisor, whatever the shellsaver's exit status. Any other
 exit or launch failure falls back to `static` with a message. The terminal is
 restored on every path.
 
-To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SPEC` that
-declares `InputMode::DrawOnly` or `InputMode::OwnKeys`. Readiness may inspect
-`Options::path` and `Options::zsh_root`. The setting holds only a name;
-pisolino never executes command text from a setting.
+To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SHELLSAVER`
+that is `Shellsaver::Static` or an `External` declaring `InputMode::DrawOnly`
+or `InputMode::OwnKeys`. Readiness may inspect `Options::path` and
+`Options::zsh_root`. The setting holds only a name; pisolino never executes
+command text from a setting.
 
 # Add support for another agent
 

@@ -10,7 +10,7 @@ fn table_lists_every_builtin_once() {
         ["aquarium", "cmatrix", "hermit", "logo", "party", "static"]
     );
     for name in names {
-        assert_eq!(lookup(name).map(|spec| spec.name), Some(name));
+        assert_eq!(lookup(name).map(Shellsaver::name), Some(name));
     }
 }
 
@@ -51,25 +51,27 @@ fn list_shows_reason_when_not_ready() {
 
 #[test]
 fn static_is_ready_and_draws_itself() {
-    let spec = lookup("static").unwrap();
-    assert_eq!((spec.readiness)(&Options::default()), Readiness::Ready);
-    assert!(spec.input.is_none());
-    assert!(spec.command.is_none());
+    let shellsaver = lookup("static").unwrap();
+    assert!(matches!(shellsaver, Shellsaver::Static));
+    assert_eq!(shellsaver.readiness(&Options::default()), Readiness::Ready);
 }
 
 #[test]
 fn ohmyzsh_scenes_read_own_keys() {
     for name in ["aquarium", "logo", "hermit", "party"] {
-        assert_eq!(lookup(name).unwrap().input, Some(InputMode::OwnKeys));
+        let Shellsaver::External(external) = lookup(name).unwrap() else {
+            panic!("{name} is not an external shellsaver");
+        };
+        assert_eq!(external.input, InputMode::OwnKeys);
     }
 }
 
 #[test]
 fn ohmyzsh_scenes_are_not_ready_without_root() {
     for name in ["aquarium", "logo", "hermit", "party"] {
-        let spec = lookup(name).unwrap();
+        let shellsaver = lookup(name).unwrap();
         assert_eq!(
-            (spec.readiness)(&Options::default()),
+            shellsaver.readiness(&Options::default()),
             Readiness::NotReady("needs an Oh My Zsh root with tools/shellsaver.zsh")
         );
     }
@@ -83,9 +85,9 @@ fn ohmyzsh_scenes_are_not_ready_without_the_script() {
         ..Options::default()
     };
     for name in ["aquarium", "logo", "hermit", "party"] {
-        let spec = lookup(name).unwrap();
+        let shellsaver = lookup(name).unwrap();
         assert_eq!(
-            (spec.readiness)(&options),
+            shellsaver.readiness(&options),
             Readiness::NotReady("needs tools/shellsaver.zsh in the root")
         );
     }
@@ -102,9 +104,12 @@ fn ohmyzsh_command_passes_scene() {
         ..Options::default()
     };
 
-    let spec = lookup("logo").unwrap();
-    assert_eq!((spec.readiness)(&options), Readiness::Ready);
-    let command = (spec.command.unwrap())(&options);
+    let shellsaver = lookup("logo").unwrap();
+    assert_eq!(shellsaver.readiness(&options), Readiness::Ready);
+    let Shellsaver::External(external) = shellsaver else {
+        panic!("logo is not an external shellsaver");
+    };
+    let command = (external.command)(&options);
     let script = tools.join("shellsaver.zsh");
     assert_eq!(command.get_program(), "zsh");
     assert_eq!(

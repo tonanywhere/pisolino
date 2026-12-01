@@ -51,9 +51,9 @@ fn main() {
             identifier(shellsaver)
         ));
     }
-    source.push_str("\npub const BUILTINS: &[Spec] = &[\n");
+    source.push_str("\npub const BUILTINS: &[Shellsaver] = &[\n");
     for shellsaver in &shellsavers {
-        source.push_str(&format!("    {}::SPEC,\n", identifier(shellsaver)));
+        source.push_str(&format!("    {}::SHELLSAVER,\n", identifier(shellsaver)));
     }
     source.push_str("];\n");
 

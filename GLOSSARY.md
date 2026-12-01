@@ -165,10 +165,10 @@ shellsaver.
 _Avoid_: static screen, lock screen
 
 **Shellsaver**:
-The named idle-screen mode selected by `PISOLINO_SHELLSAVER`. `static` is
-drawn by pisolino; the Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
-`party`) and `cmatrix` run their own programs while the session is
-hibernated.
+The named idle-screen mode selected by `PISOLINO_SHELLSAVER`. A static
+shellsaver is drawn by pisolino; an external shellsaver runs its own program
+while the session is hibernated. `static` is the static built-in; the Oh My
+Zsh scenes (`aquarium`, `logo`, `hermit`, `party`) and `cmatrix` are external.
 _Avoid_: snapshot (say screen snapshot or state snapshot)
 
 ### Testing
