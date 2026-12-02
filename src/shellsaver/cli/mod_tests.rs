@@ -227,6 +227,18 @@ fn set_preserves_other_keys() {
 }
 
 #[test]
+fn set_preserves_pause_setting() {
+    let home = tempfile::tempdir().unwrap();
+    let path = saved_file(home.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "pause_when_unfocused = false\n").unwrap();
+    set(home.path(), "cmatrix").unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(text.contains("pause_when_unfocused = false"));
+    assert!(text.contains("shellsaver = \"cmatrix\""));
+}
+
+#[test]
 fn set_ends_a_file_without_a_trailing_newline() {
     let home = tempfile::tempdir().unwrap();
     let path = saved_file(home.path());

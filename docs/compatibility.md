@@ -220,6 +220,11 @@ shellsaver (see
 [shellsavers.md](shellsavers.md#pauses-when-you-look-away)). Terminal
 reconnection is outside this version.
 
+## Configuration file
+
+Invalid TOML in the config file now stops launches; see
+[configuration.md](configuration.md#settings).
+
 ## Process and terminal behavior
 
 - The supervisor exits after a deliberate client exit or an unexpected

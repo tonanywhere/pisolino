@@ -259,6 +259,7 @@ fn wait_draw_only_shellsaver(
     child: &mut Child,
     signals: &Signals,
     terminal: &mut Terminal,
+    pause_when_unfocused: bool,
 ) -> Result<Option<bool>> {
     let pid = Pid::from_child(child);
     let mut paused = false;
@@ -273,6 +274,9 @@ fn wait_draw_only_shellsaver(
         },
         || terminal.ensure_raw(),
         |focus| {
+            if !pause_when_unfocused {
+                return Ok(());
+            }
             match focus {
                 Focus::Out if !paused => {
                     paused = true;
@@ -325,6 +329,7 @@ fn run_shellsaver(
     input: InputMode,
     signals: &Signals,
     terminal: &mut Terminal,
+    pause_when_unfocused: bool,
 ) -> Result<ShellsaverRunResult> {
     command.stdin(match input {
         InputMode::DrawOnly => Stdio::null(),
@@ -332,10 +337,12 @@ fn run_shellsaver(
     });
     if input == InputMode::DrawOnly {
         terminal.raw()?;
-        if let Err(error) = set_focus_reporting(true) {
-            let _ = set_focus_reporting(false);
-            terminal.restore();
-            return Err(error.into());
+        if pause_when_unfocused {
+            if let Err(error) = set_focus_reporting(true) {
+                let _ = set_focus_reporting(false);
+                terminal.restore();
+                return Err(error.into());
+            }
         }
     }
     let child = command
@@ -346,17 +353,21 @@ fn run_shellsaver(
         Ok(child) => child,
         Err(error) => {
             if input == InputMode::DrawOnly {
-                let _ = set_focus_reporting(false);
+                if pause_when_unfocused {
+                    let _ = set_focus_reporting(false);
+                }
                 terminal.restore();
             }
             return Ok(ShellsaverRunResult::LaunchFailed(error));
         }
     };
     let result = match input {
-        InputMode::DrawOnly => wait_draw_only_shellsaver(&mut child, signals, terminal),
+        InputMode::DrawOnly => {
+            wait_draw_only_shellsaver(&mut child, signals, terminal, pause_when_unfocused)
+        }
         InputMode::OwnKeys => wait_shellsaver(&mut child, signals),
     };
-    if input == InputMode::DrawOnly {
+    if input == InputMode::DrawOnly && pause_when_unfocused {
         let _ = set_focus_reporting(false);
     }
     terminal.restore();
@@ -374,6 +385,7 @@ pub fn wait_for_wake(
     terminal: &mut Terminal,
     label: &str,
     wake_input: &[u8],
+    pause_when_unfocused: bool,
 ) -> Result<bool> {
     if !wake_input.is_empty() {
         match classify(wake_input, true) {
@@ -391,7 +403,7 @@ pub fn wait_for_wake(
     else {
         return static_wake(signals, terminal, label);
     };
-    match run_shellsaver(command, *input, signals, terminal)? {
+    match run_shellsaver(command, *input, signals, terminal, pause_when_unfocused)? {
         ShellsaverRunResult::WakeRequested => {
             let _ = terminal::clear_screen();
             Ok(true)
@@ -416,7 +428,7 @@ pub fn wait_for_wake(
     }
 }
 
-pub fn preview(mut idle_screen: IdleScreen) -> Result<()> {
+pub fn preview(mut idle_screen: IdleScreen, pause_when_unfocused: bool) -> Result<()> {
     let signals = Signals::install()?;
     let mut terminal = Terminal::capture()?;
     let _ = tcflush(io::stdin(), QueueSelector::IFlush);
@@ -434,7 +446,13 @@ pub fn preview(mut idle_screen: IdleScreen) -> Result<()> {
         finish_static_wake(&mut terminal, false)?;
         return Ok(());
     };
-    match run_shellsaver(command, *input, &signals, &mut terminal)? {
+    match run_shellsaver(
+        command,
+        *input,
+        &signals,
+        &mut terminal,
+        pause_when_unfocused,
+    )? {
         ShellsaverRunResult::WakeRequested
         | ShellsaverRunResult::QuitRequested
         | ShellsaverRunResult::EndedOnItsOwn => {}

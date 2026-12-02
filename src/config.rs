@@ -15,6 +15,7 @@ pub struct Config {
     pub agent: String,
     pub timeout: Duration,
     pub shellsaver: String,
+    pub pause_when_unfocused: bool,
     pub zsh_root: Option<PathBuf>,
     pub args: Vec<OsString>,
 }
@@ -31,13 +32,19 @@ impl Config {
         let mut args = args.into_iter();
         while let Some(key) = args.next() {
             if key == "--" {
+                let agent = args
+                    .next()
+                    .and_then(|name| name.into_string().ok())
+                    .ok_or("expected -- AGENT [OPTIONS]")?;
+                let timeout = resolve(minutes_flag, "PISOLINO_MINUTES", &env, timeout)?;
+                let settings = load_settings(&env)?;
                 return Ok(Self {
-                    agent: args
-                        .next()
-                        .and_then(|name| name.into_string().ok())
-                        .ok_or("expected -- AGENT [OPTIONS]")?,
-                    timeout: resolve(minutes_flag, "PISOLINO_MINUTES", &env, timeout)?,
-                    shellsaver: resolve_shellsaver(shellsaver_flag, &env)?,
+                    agent,
+                    timeout,
+                    shellsaver: resolve_shellsaver_with(shellsaver_flag, &env, settings.as_ref())?,
+                    pause_when_unfocused: settings
+                        .as_ref()
+                        .map_or(Ok(true), LoadedConfig::pause_when_unfocused)?,
                     zsh_root: zsh_root(zsh_root_flag, &env),
                     args: args.collect(),
                 });
@@ -115,6 +122,18 @@ pub(crate) fn resolve_shellsaver(
     flag: Option<OsString>,
     env: &impl Fn(&str) -> Option<OsString>,
 ) -> Result<String> {
+    if flag.is_some() || environment(env, "PISOLINO_SHELLSAVER").is_some() {
+        return resolve_shellsaver_with(flag, env, None);
+    }
+    let settings = load_settings(env)?;
+    resolve_shellsaver_with(None, env, settings.as_ref())
+}
+
+fn resolve_shellsaver_with(
+    flag: Option<OsString>,
+    env: &impl Fn(&str) -> Option<OsString>,
+    settings: Option<&LoadedConfig>,
+) -> Result<String> {
     if let Some(value) = flag {
         return shellsaver(Some(&value));
     }
@@ -122,22 +141,61 @@ pub(crate) fn resolve_shellsaver(
         return shellsaver(Some(&value))
             .map_err(|error| format!("PISOLINO_SHELLSAVER: {error}").into());
     }
-    let Some(path) = config_path(env) else {
-        return Ok(DEFAULT_SHELLSAVER.into());
-    };
-    match config_shellsaver(&path)? {
-        Some(name) => shellsaver(Some(OsStr::new(&name)))
-            .map_err(|error| format!("{}: {error}", path.display()).into()),
+    match settings {
+        Some(settings) => match settings.shellsaver()? {
+            Some(name) => shellsaver(Some(OsStr::new(&name)))
+                .map_err(|error| format!("{}: {error}", settings.path.display()).into()),
+            None => Ok(DEFAULT_SHELLSAVER.into()),
+        },
         None => Ok(DEFAULT_SHELLSAVER.into()),
     }
+}
+
+pub(crate) fn pause_when_unfocused(env: &impl Fn(&str) -> Option<OsString>) -> Result<bool> {
+    load_settings(env)?
+        .as_ref()
+        .map_or(Ok(true), LoadedConfig::pause_when_unfocused)
 }
 
 pub(crate) fn config_path(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     environment(env, "HOME").map(|home| PathBuf::from(home).join(CONFIG_FILE))
 }
 
-fn config_shellsaver(path: &Path) -> Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
+struct LoadedConfig {
+    path: PathBuf,
+    document: toml_edit::DocumentMut,
+}
+
+impl LoadedConfig {
+    fn shellsaver(&self) -> Result<Option<String>> {
+        match self.document.get("shellsaver") {
+            None => Ok(None),
+            Some(value) => value
+                .as_str()
+                .map(|name| Some(name.to_owned()))
+                .ok_or_else(|| format!("{}: unknown shellsaver", self.path.display()).into()),
+        }
+    }
+
+    fn pause_when_unfocused(&self) -> Result<bool> {
+        match self.document.get("pause_when_unfocused") {
+            None => Ok(true),
+            Some(value) => value.as_bool().ok_or_else(|| {
+                format!(
+                    "{}: pause_when_unfocused must be true or false",
+                    self.path.display()
+                )
+                .into()
+            }),
+        }
+    }
+}
+
+fn load_settings(env: &impl Fn(&str) -> Option<OsString>) -> Result<Option<LoadedConfig>> {
+    let Some(path) = config_path(env) else {
+        return Ok(None);
+    };
+    let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("{}: {error}", path.display()).into()),
@@ -148,13 +206,7 @@ fn config_shellsaver(path: &Path) -> Result<Option<String>> {
     let document = text
         .parse::<toml_edit::DocumentMut>()
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    match document.get("shellsaver") {
-        None => Ok(None),
-        Some(value) => value
-            .as_str()
-            .map(|name| Some(name.to_owned()))
-            .ok_or_else(|| format!("{}: unknown shellsaver", path.display()).into()),
-    }
+    Ok(Some(LoadedConfig { path, document }))
 }
 
 pub(crate) fn save_shellsaver(path: &Path, name: &str) -> Result<()> {

@@ -114,9 +114,9 @@ fn flag_beats_variable_and_file() {
 }
 
 #[test]
-fn flag_and_variable_do_not_read_the_file() {
+fn flag_and_variable_ignore_an_invalid_file_shellsaver() {
     let home = tempfile::tempdir().unwrap();
-    write_config(home.path(), "shellsaver = [\n");
+    write_config(home.path(), "shellsaver = \"nope\"\n");
     let config =
         parse_with_home(&["--shellsaver", "static", "--", "codex"], &[], home.path()).unwrap();
     assert_eq!(config.shellsaver, "static");
@@ -127,6 +127,124 @@ fn flag_and_variable_do_not_read_the_file() {
     )
     .unwrap();
     assert_eq!(config.shellsaver, "static");
+}
+
+#[test]
+fn malformed_file_fails_even_when_a_flag_or_variable_picks_the_shellsaver() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write_config(home.path(), "shellsaver = [\n");
+    let error = parse_with_home(&["--shellsaver", "static", "--", "codex"], &[], home.path())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with(&format!("{}: ", path.display())),
+        "{error}"
+    );
+    let error = parse_with_home(
+        &["--", "codex"],
+        &[("PISOLINO_SHELLSAVER", "static")],
+        home.path(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.starts_with(&format!("{}: ", path.display())),
+        "{error}"
+    );
+}
+
+#[test]
+fn pause_when_unfocused_defaults_to_true() {
+    assert!(parse(&["--", "codex"]).unwrap().pause_when_unfocused);
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "minutes = 5\n");
+    assert!(
+        parse_with_home(&["--", "codex"], &[], home.path())
+            .unwrap()
+            .pause_when_unfocused
+    );
+}
+
+#[test]
+fn pause_when_unfocused_reads_either_boolean() {
+    for (text, expected) in [
+        ("pause_when_unfocused = true\n", true),
+        ("pause_when_unfocused = false\n", false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), text);
+        let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+        assert_eq!(config.pause_when_unfocused, expected, "{text}");
+    }
+}
+
+#[test]
+fn non_boolean_pause_values_name_the_file() {
+    let home = tempfile::tempdir().unwrap();
+    for text in [
+        "pause_when_unfocused = \"false\"\n",
+        "pause_when_unfocused = 0\n",
+    ] {
+        write_config(home.path(), text);
+        let error = parse_with_home(&["--", "codex"], &[], home.path())
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            error,
+            format!(
+                "{}: pause_when_unfocused must be true or false",
+                home.path().join(CONFIG_FILE).display()
+            ),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn pause_when_unfocused_reads_the_file_for_preview() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "pause_when_unfocused = false\n");
+    let env = |name: &str| (name == "HOME").then(|| home.path().as_os_str().to_owned());
+    assert!(!pause_when_unfocused(&env).unwrap());
+    assert!(pause_when_unfocused(&|_| None).unwrap());
+    write_config(home.path(), "pause_when_unfocused = \"false\"\n");
+    assert_eq!(
+        pause_when_unfocused(&env).unwrap_err().to_string(),
+        format!(
+            "{}: pause_when_unfocused must be true or false",
+            home.path().join(CONFIG_FILE).display()
+        )
+    );
+}
+
+#[test]
+fn argument_errors_precede_config_file_errors() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(home.path(), "shellsaver = [\n");
+    assert_eq!(
+        parse_with_home(&["--"], &[], home.path())
+            .unwrap_err()
+            .to_string(),
+        "expected -- AGENT [OPTIONS]"
+    );
+    assert_eq!(
+        parse_with_home(&["--minutes", "x", "--", "codex"], &[], home.path())
+            .unwrap_err()
+            .to_string(),
+        "invalid float literal"
+    );
+}
+
+#[test]
+fn file_shellsaver_and_pause_setting_apply_together() {
+    let home = tempfile::tempdir().unwrap();
+    write_config(
+        home.path(),
+        "shellsaver = \"cmatrix\"\npause_when_unfocused = false\n",
+    );
+    let config = parse_with_home(&["--", "codex"], &[], home.path()).unwrap();
+    assert_eq!(config.shellsaver, "cmatrix");
+    assert!(!config.pause_when_unfocused);
 }
 
 #[test]
@@ -175,6 +293,7 @@ fn xdg_config_home_is_not_read() {
 fn missing_home_uses_default() {
     let config = Config::parse_with(vec!["--".into(), "codex".into()], |_| None).unwrap();
     assert_eq!(config.shellsaver, "rmatrix");
+    assert!(config.pause_when_unfocused);
 }
 
 #[test]
@@ -279,6 +398,7 @@ fn defaults_apply_without_flags_or_environment() {
     let config = parse(&["--", "codex"]).unwrap();
     assert_eq!(config.timeout, Duration::from_secs(15 * 60));
     assert_eq!(config.shellsaver, "rmatrix");
+    assert!(config.pause_when_unfocused);
     assert_eq!(config.zsh_root, None);
 }
 

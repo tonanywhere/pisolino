@@ -45,4 +45,6 @@ that sends no focus reports keeps animating. A window that loses focus while
 the shellsaver runs freezes, even if it is still visible. A resize while
 stopped stays pending until focus returns, when the shellsaver redraws.
 
-There is no setting to turn the pause off.
+The pause is on by default; `pause_when_unfocused = false` in
+`~/.config/pisolino/config.toml` turns it off. There is no environment
+variable or flag for it.

@@ -79,9 +79,10 @@ reason before touching the terminal. It runs the shellsaver without the static
 fallback, so it returns when the shellsaver ends.
 `pisolino shellsaver set NAME` validates the name and saves it in
 `~/.config/pisolino/config.toml`.
-`src/config.rs` owns that file through `resolve_shellsaver` and
-`save_shellsaver`; `src/main.rs` dispatches all three commands to
-`src/shellsaver/cli/`, and the runner lives in `src/idle_screen.rs`.
+`src/config.rs` owns that file through `resolve_shellsaver`,
+`save_shellsaver`, and `pause_when_unfocused`; `src/main.rs` dispatches all
+three commands to `src/shellsaver/cli/`, and the runner lives in
+`src/idle_screen.rs`.
 
 A draw-only shellsaver (`cmatrix` and `rmatrix`) only draws. It receives
 `/dev/null` as stdin; pisolino reads the keys with the same wake filter as the
@@ -93,10 +94,11 @@ pisolino receives while it runs exits the supervisor, whatever the shellsaver's
 exit status. Any other exit or launch failure falls back to `static` with a
 message. The terminal is restored on every path.
 
-While a draw-only shellsaver runs, the idle loop enables the terminal's focus
-reporting mode, stops the shellsaver with `SIGSTOP` on focus-out, and
-continues it with `SIGCONT` on focus-in. Focus reports are ignored by the wake
-filter, and termination sends `SIGCONT` after `SIGTERM`. See
+While a draw-only shellsaver runs, the idle loop enables focus reporting
+before spawning it, stops the shellsaver with `SIGSTOP` on focus-out, and
+continues it with `SIGCONT` on focus-in; termination sends `SIGCONT` after
+`SIGTERM`. The runner honors `pause_when_unfocused`, read in
+`Config::parse_with` and in `shellsaver preview`. See
 [ADR 0005](adr/0005-draw-only-shellsavers-pause-while-unfocused.md) for the
 rationale and the shellsavers it excludes.
 

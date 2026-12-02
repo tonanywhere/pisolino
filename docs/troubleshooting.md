@@ -52,8 +52,16 @@ needs; requirements and fixes are in [shellsavers.md](shellsavers.md).
 
 `rmatrix` and `cmatrix` pause from focus reports. Some terminals send them
 only when focus changes, and some never send them. Inside tmux, add
-`set -g focus-events on` to `~/.tmux.conf`. See
+`set -g focus-events on` to `~/.tmux.conf`. The config file can also turn the
+pause off with `pause_when_unfocused = false`; see
+[configuration.md](configuration.md#settings) and
 [shellsavers.md](shellsavers.md#pauses-when-you-look-away).
+
+## `pisolino: <path>: pause_when_unfocused must be true or false`
+
+The config file holds a value that is not a TOML boolean. Set it to `true` or
+`false`, or remove the key to use the default `true`; see
+[configuration.md](configuration.md#settings) for when the file is read.
 
 ## A new directory asks for folder trust
 

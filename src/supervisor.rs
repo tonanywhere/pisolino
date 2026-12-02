@@ -155,6 +155,7 @@ pub fn run(mut config: Config) -> Result<()> {
             &mut terminal,
             driver.label(),
             &wake_input,
+            config.pause_when_unfocused,
         )? {
             print_resume_hint(resume_hint.as_deref())?;
             return Ok(());

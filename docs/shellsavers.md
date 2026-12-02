@@ -100,10 +100,20 @@ as xterm, keeps animating if it was already unfocused when hibernation began,
 until its next focus change.
 
 This uses terminal focus reporting. Most terminals send it; tmux needs
-`set -g focus-events on` in `~/.tmux.conf`, and Herdr forwards it without
-configuration. A terminal or multiplexer that sends no focus reports keeps
-animating as before. The Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
-`party`) and `static` never pause.
+`set -g focus-events on` in `~/.tmux.conf`, and Herdr needs no setting. A
+terminal or multiplexer that sends no focus reports keeps animating as
+before. The Oh My Zsh scenes (`aquarium`, `logo`, `hermit`, `party`) and
+`static` never pause.
+
+To keep `rmatrix` or `cmatrix` animating while the terminal is unfocused, add
+this to `~/.config/pisolino/config.toml`:
+
+```toml
+pause_when_unfocused = false
+```
+
+The default is `true`; the key is defined in
+[configuration.md](configuration.md#settings).
 
 ## Advanced
 

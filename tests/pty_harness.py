@@ -615,6 +615,12 @@ class LifecycleTests(unittest.TestCase):
         self.env['PATH'] = f'{directory}:{self.env["PATH"]}'
         self.env['FAKE_CMATRIX_MODE'] = mode
 
+    def write_config(self, text):
+        path = Path(self.env['HOME']) / '.config/pisolino/config.toml'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
     def preview(self, *args):
         session = PreviewSession(self.env, args)
         self.sessions.append(session)
@@ -1781,6 +1787,36 @@ class LifecycleTests(unittest.TestCase):
         self.assert_focus_reporting_off(session)
         self.assert_saver_reset(session)
 
+    def test_pause_can_be_disabled_in_the_config_file(self):
+        self.write_config('pause_when_unfocused = false\n')
+        session = self.rmatrix_asleep()
+        self.assertNotIn(b'\x1b[?1004h', session.output)
+        pid = self.saver_pid(session, b'rmatrix')
+        session.read(.3)
+        before = len(bytes(session.output))
+        session.send(b'\x1b[O')
+        session.read(.5)
+        self.assertNotEqual(self.process_state(pid), 'T')
+        self.wait_for_output_growth(session, before)
+        self.assert_still_asleep(session)
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assertNotIn(b'\x1b[?1004h', session.output)
+        self.assert_saver_reset(session)
+
+    def test_non_boolean_pause_setting_stops_the_launch(self):
+        path = self.write_config('pause_when_unfocused = "no"\n')
+        result = subprocess.run(
+            [str(BINARY), '--shellsaver', 'rmatrix', '--', 'codex'],
+            env=self.env, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            f'{path}: pause_when_unfocused must be true or false', result.stderr)
+        self.assertNotIn('READY fixture-session', result.stdout)
+        self.assertNotIn('\x1b[?1004h', result.stdout)
+
     def test_rmatrix_shellsaver_ctrl_c_exits_without_wake(self):
         session = self.rmatrix_asleep()
         session.send(b'\x03')
@@ -1918,6 +1954,16 @@ class LifecycleTests(unittest.TestCase):
 
     def test_rmatrix_preview_ctrl_c_returns(self):
         self.assert_rmatrix_preview_returns(b'\x03')
+
+    def test_rmatrix_preview_honors_disabled_pause(self):
+        self.write_config('pause_when_unfocused = false\n')
+        session = self.preview('preview', 'rmatrix')
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+        self.assertNotIn(b'\x1b[?1004h', session.output)
+        session.send(b'x')
+        session.finish()
+        self.assert_saver_reset(session)
 
     def assert_static_preview_returns(self, key):
         session = self.preview('preview', 'static')

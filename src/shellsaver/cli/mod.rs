@@ -22,7 +22,11 @@ pub fn run(args: &[OsString], usage: &str) -> Result<()> {
             }
             Ok(())
         }
-        Action::Preview { idle_screen } => idle_screen::preview(idle_screen),
+        Action::Preview { idle_screen } => {
+            let pause_when_unfocused =
+                config::pause_when_unfocused(&|name| std::env::var_os(name))?;
+            idle_screen::preview(idle_screen, pause_when_unfocused)
+        }
         Action::Set { path, name } => {
             config::save_shellsaver(&path, &name)?;
             println!("Saved shellsaver choice in {}", path.display());
