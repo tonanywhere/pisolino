@@ -48,6 +48,13 @@ The chosen shellsaver was not ready or exited without waking, so pisolino uses
 the static message. Run `pisolino shellsaver list` to see what the chosen one
 needs; requirements and fixes are in [shellsavers.md](shellsavers.md).
 
+## The animation keeps running while the terminal is not focused
+
+`rmatrix` and `cmatrix` pause from focus reports. Some terminals send them
+only when focus changes, and some never send them. Inside tmux, add
+`set -g focus-events on` to `~/.tmux.conf`. See
+[shellsavers.md](shellsavers.md#pauses-when-you-look-away).
+
 ## A new directory asks for folder trust
 
 Answer the agent's own trust prompt. Pisolino does not change trust settings

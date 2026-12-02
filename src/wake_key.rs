@@ -6,9 +6,39 @@ pub(crate) enum Verdict {
     Incomplete,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Focus {
+    In,
+    Out,
+}
+
 enum Scan {
     Done(usize),
     Incomplete,
+}
+
+pub(crate) fn focus_change(input: &[u8]) -> Option<Focus> {
+    let mut index = 0;
+    let mut focus = None;
+    while index < input.len() {
+        if input[index] != 0x1b {
+            index += 1;
+            continue;
+        }
+        match scan_escape(input, index) {
+            Scan::Done(next) => {
+                let token = &input[index..next];
+                if token == b"\x1b[I" {
+                    focus = Some(Focus::In);
+                } else if token == b"\x1b[O" {
+                    focus = Some(Focus::Out);
+                }
+                index = next;
+            }
+            Scan::Incomplete => break,
+        }
+    }
+    focus
 }
 
 pub(crate) fn classify(input: &[u8], settled: bool) -> Verdict {

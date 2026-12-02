@@ -59,8 +59,8 @@ file and edits no list.
 An embedded shellsaver runs as a pisolino child: `resolve` builds
 `/proc/self/exe __shellsaver <name>` with `InputMode::DrawOnly`, and `main.rs`
 dispatches that hidden argument before every user-facing command. The child is
-the same binary, so the existing idle-screen runner starts, stops, falls back,
-and restores it unchanged. Its readiness is `Ready` while `/proc/self/exe`
+the same binary, so it runs through the existing idle-screen runner; the focus
+pause below applies to it too. Its readiness is `Ready` while `/proc/self/exe`
 exists. `rmatrix` is the embedded shellsaver.
 
 `resolve` in `src/shellsaver/` is the one place that looks up a name, checks
@@ -92,6 +92,13 @@ exits on its own falls back to `static`, never wakes. An own-keys shellsaver
 pisolino receives while it runs exits the supervisor, whatever the shellsaver's
 exit status. Any other exit or launch failure falls back to `static` with a
 message. The terminal is restored on every path.
+
+While a draw-only shellsaver runs, the idle loop enables the terminal's focus
+reporting mode, stops the shellsaver with `SIGSTOP` on focus-out, and
+continues it with `SIGCONT` on focus-in. Focus reports are ignored by the wake
+filter, and termination sends `SIGCONT` after `SIGTERM`. See
+[ADR 0005](adr/0005-draw-only-shellsavers-pause-while-unfocused.md) for the
+rationale and the shellsavers it excludes.
 
 To add a shellsaver, create `src/shellsaver/<name>.rs` with a `SHELLSAVER`
 that is `Shellsaver::Static`, an `External` declaring `InputMode::DrawOnly` or

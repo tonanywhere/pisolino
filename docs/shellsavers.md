@@ -4,12 +4,12 @@ A shellsaver is the screen you see while a session sleeps.
 
 ## Choose one
 
-| Name | Needs |
-| --- | --- |
-| `rmatrix` (default) | nothing |
-| `static` | nothing |
-| `aquarium`, `logo`, `hermit`, `party` | Zsh and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh) files |
-| `cmatrix` | the `cmatrix` program |
+| Name | Needs | Pauses when unfocused |
+| --- | --- | --- |
+| `rmatrix` (default) | nothing | yes |
+| `static` | nothing | no |
+| `aquarium`, `logo`, `hermit`, `party` | Zsh and [Oh My Zsh](https://github.com/ohmyzsh/ohmyzsh) files | no |
+| `cmatrix` | the `cmatrix` program | yes |
 
 `rmatrix` is a matrix rain built into pisolino; it looks like `cmatrix` and
 needs no extra program. `static` prints the plain idle message and is also the
@@ -89,6 +89,21 @@ To use the plain screen on purpose:
 ```zsh
 pisolino shellsaver set static
 ```
+
+## Pauses when you look away
+
+`rmatrix` and `cmatrix` stop while their terminal is not focused and continue
+when it is. The session stays hibernated; nothing is woken or resumed. A
+window that loses focus while the shellsaver runs freezes, and a resize waits
+until focus returns. A terminal that reports focus only when it changes, such
+as xterm, keeps animating if it was already unfocused when hibernation began,
+until its next focus change.
+
+This uses terminal focus reporting. Most terminals send it; tmux needs
+`set -g focus-events on` in `~/.tmux.conf`, and Herdr forwards it without
+configuration. A terminal or multiplexer that sends no focus reports keeps
+animating as before. The Oh My Zsh scenes (`aquarium`, `logo`, `hermit`,
+`party`) and `static` never pause.
 
 ## Advanced
 

@@ -576,6 +576,8 @@ class ClaudeReporterTests(unittest.TestCase):
             self.assert_inert(self.report(env, oversized))
 
 
+SAVER_GONE_SECONDS = 0.5
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -640,6 +642,7 @@ class LifecycleTests(unittest.TestCase):
         (directory / 'codex').symlink_to(staged / 'codex')
         (directory / 'python3').symlink_to(shutil.which('python3'))
         self.env['PATH'] = str(directory)
+        return directory
 
     def tearDown(self):
         for session in self.sessions:
@@ -1300,12 +1303,89 @@ class LifecycleTests(unittest.TestCase):
         session.send(payload)
         self.assert_still_asleep(session)
 
-    def assert_wakes(self, session, payload):
-        session.send(payload)
+    def wait_for_wakes(self, session):
         deadline = time.monotonic() + 8
         while bytes(session.output).count(b'READY fixture-session') < 2:
             self.assertLess(time.monotonic(), deadline)
             session.read(.05)
+
+    def assert_wakes(self, session, payload):
+        session.send(payload)
+        self.wait_for_wakes(session)
+
+    def saver_pid(self, session, marker):
+        for pid in Path(
+                f'/proc/{session.process.pid}/task/{session.process.pid}/children'
+        ).read_text().split():
+            try:
+                cmdline = Path(f'/proc/{pid}/cmdline').read_bytes()
+            except FileNotFoundError:
+                continue
+            if marker in cmdline:
+                return int(pid)
+        self.fail(f'no shellsaver with {marker!r} under {session.process.pid}')
+
+    def process_state(self, pid):
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0]
+
+    def wait_for_state(self, pid, expected, seconds=2):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.process_state(pid) == expected:
+                return
+            time.sleep(.01)
+        self.assertEqual(self.process_state(pid), expected)
+
+    def wait_for_output_growth(self, session, before, seconds=2):
+        deadline = time.monotonic() + seconds
+        while len(bytes(session.output)) == before and time.monotonic() < deadline:
+            session.read(.05)
+        self.assertGreater(len(bytes(session.output)), before)
+
+    def wait_until_running(self, session, pid, seconds=2):
+        deadline = time.monotonic() + seconds
+        while self.process_state(pid) == 'T' and time.monotonic() < deadline:
+            session.read(.05)
+        self.assertNotEqual(self.process_state(pid), 'T')
+
+    def assert_process_gone(self, pid, seconds=SAVER_GONE_SECONDS):
+        deadline = time.monotonic() + seconds
+        while Path(f'/proc/{pid}').exists() and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertFalse(Path(f'/proc/{pid}').exists())
+
+    def pause_saver(self, session, pid):
+        session.read(.3)
+        session.send(b'\x1b[O')
+        self.wait_for_state(pid, 'T')
+        session.read(.2)
+        before = len(bytes(session.output))
+        session.read(.5)
+        self.assertEqual(len(bytes(session.output)), before)
+
+    def resume_saver(self, session, pid):
+        before = len(bytes(session.output))
+        session.send(b'\x1b[I')
+        self.wait_until_running(session, pid)
+        self.wait_for_output_growth(session, before)
+
+    def assert_focus_reporting_off(self, session):
+        output = bytes(session.output)
+        last_on = output.rfind(b'\x1b[?1004h')
+        self.assertNotEqual(last_on, -1)
+        self.assertGreater(output.rfind(b'\x1b[?1004l'), last_on)
+
+    def assert_focus_reporting_off_before(self, session, marker, occurrence=2):
+        output = bytes(session.output)
+        index = -1
+        for _ in range(occurrence):
+            index = output.find(marker, index + 1)
+            if index == -1:
+                self.fail(f'missing marker {marker!r} occurrence {occurrence}')
+        window = output[:index]
+        last_on = window.rfind(b'\x1b[?1004h')
+        self.assertNotEqual(last_on, -1)
+        self.assertGreater(window.rfind(b'\x1b[?1004l'), last_on)
 
     def test_idle_screen_ignores_focus_reports(self):
         session = self.hibernated()
@@ -1426,6 +1506,7 @@ class LifecycleTests(unittest.TestCase):
     def test_missing_shellsaver_falls_back_to_idle_screen(self):
         session = self.session(extra=('--shellsaver', 'aquarium', '--zsh-root', self.directory.name))
         session.wait(b'Codex client closed')
+        self.assertNotIn(b'\x1b[?1004h', session.output)
         self.assert_screen(session, self._testMethodName)
         session.send(b'\x03')
         session.finish()
@@ -1438,6 +1519,7 @@ class LifecycleTests(unittest.TestCase):
         session.wait(b'\x1b[?1049h')
         session.send(b'\x03')
         session.finish()
+        self.assertNotIn(b'\x1b[?1004h', session.output)
 
     def test_cmatrix_shellsaver_wakes_on_key(self):
         self.cmatrix_saver('draw')
@@ -1508,6 +1590,101 @@ class LifecycleTests(unittest.TestCase):
         session.finish()
         self.assert_saver_reset(session)
 
+    def test_cmatrix_shellsaver_enables_focus_reporting_before_it_draws(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw stdin=null'
+        session.wait(marker)
+        output = bytes(session.output)
+        self.assertLess(output.index(b'\x1b[?1004h'), output.index(marker))
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_pauses_and_resumes_on_focus(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw stdin=null'
+        session.wait(marker)
+        pid = self.saver_pid(session, b'cmatrix')
+        self.pause_saver(session, pid)
+        self.assert_still_asleep(session)
+        self.resume_saver(session, pid)
+        self.assert_still_asleep(session)
+        self.assert_wakes(session, b'x')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_wakes_while_paused(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        marker = b'FAKE_CMATRIX draw stdin=null'
+        session.wait(marker)
+        old = self.saver_pid(session, b'cmatrix')
+        self.pause_saver(session, old)
+        session.send(b'x')
+        self.assert_process_gone(old)
+        self.wait_for_wakes(session)
+        self.assert_focus_reporting_off_before(session, b'READY fixture-session')
+        session.wait(marker)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_resumes_after_oversized_focus_report_batch(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        pid = self.saver_pid(session, b'cmatrix')
+        self.pause_saver(session, pid)
+        before = len(bytes(session.output))
+        session.send(b'\x1b[I\x1b]' + b'x' * 5000)
+        self.wait_until_running(session, pid)
+        self.wait_for_output_growth(session, before)
+        self.assert_still_asleep(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_ctrl_c_while_paused_exits_without_wake(self):
+        self.cmatrix_saver('draw')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'FAKE_CMATRIX draw stdin=null')
+        pid = self.saver_pid(session, b'cmatrix')
+        self.pause_saver(session, pid)
+        session.send(b'\x03')
+        self.assert_process_gone(pid)
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_cmatrix_shellsaver_exit_restores_focus_reporting(self):
+        self.cmatrix_saver('fail')
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'Codex client closed')
+        self.assertIn(b'shellsaver cmatrix exited without waking', session.output)
+        self.assert_focus_reporting_off(session)
+        session.send(b'\x03')
+        session.finish()
+
+    def test_cmatrix_shellsaver_launch_failure_restores_focus_reporting(self):
+        staged = self.path_without_cmatrix() / 'cmatrix'
+        staged.write_text('#!/nonexistent/pisolino-cmatrix-interpreter\n')
+        staged.chmod(0o755)
+        session = self.session(extra=('--shellsaver', 'cmatrix'))
+        session.wait(b'Codex client closed')
+        self.assertIn(b'could not launch shellsaver cmatrix', session.output)
+        self.assert_focus_reporting_off(session)
+        session.send(b'\x03')
+        session.finish()
+
     def test_cmatrix_shellsaver_keeps_terminal_raw(self):
         self.cmatrix_saver('draw-isig')
         session = self.session(extra=('--shellsaver', 'cmatrix'))
@@ -1557,9 +1734,51 @@ class LifecycleTests(unittest.TestCase):
         session = self.session(shellsaver=None)
         session.wait(b'\x1b[?1049h')
         session.wait(b'\x1b[32m')
+        output = bytes(session.output)
+        self.assertLess(output.index(b'\x1b[?1004h'), output.index(b'\x1b[?1049h'))
         self.wake_rmatrix(session)
         session.send(b'\x03')
         session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_pauses_and_resumes_on_focus(self):
+        session = self.rmatrix_asleep()
+        pid = self.saver_pid(session, b'rmatrix')
+        self.pause_saver(session, pid)
+        self.assert_still_asleep(session)
+        self.resume_saver(session, pid)
+        self.assert_still_asleep(session)
+        self.wake_rmatrix(session)
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_wakes_while_paused(self):
+        session = self.rmatrix_asleep()
+        old = self.saver_pid(session, b'rmatrix')
+        self.pause_saver(session, old)
+        session.send(b'x')
+        self.assert_process_gone(old)
+        self.wait_for_wakes(session)
+        self.assert_focus_reporting_off_before(session, b'READY fixture-session')
+        session.wait(b'\x1b[?1049h')
+        session.wait(b'\x1b[32m')
+        session.send(b'\x03')
+        session.finish()
+        self.assert_focus_reporting_off(session)
+        self.assert_saver_reset(session)
+
+    def test_rmatrix_shellsaver_ctrl_c_while_paused_exits_without_wake(self):
+        session = self.rmatrix_asleep()
+        pid = self.saver_pid(session, b'rmatrix')
+        self.pause_saver(session, pid)
+        session.send(b'\x03')
+        self.assert_process_gone(pid)
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'READY fixture-session'), 1)
+        self.assert_focus_reporting_off(session)
         self.assert_saver_reset(session)
 
     def test_rmatrix_shellsaver_ctrl_c_exits_without_wake(self):
@@ -1680,12 +1899,15 @@ class LifecycleTests(unittest.TestCase):
         session = self.preview('preview', 'rmatrix')
         session.wait(b'\x1b[?1049h')
         session.wait(b'\x1b[32m')
+        output = bytes(session.output)
+        self.assertLess(output.index(b'\x1b[?1004h'), output.index(b'\x1b[?1049h'))
         children = Path(
             f'/proc/{session.process.pid}/task/{session.process.pid}/children'
         ).read_text().split()
         self.assertEqual(len(children), 1)
         session.send(key)
         session.finish()
+        self.assert_focus_reporting_off(session)
         self.assert_saver_reset(session)
         self.assertNotIn(b'using static idle screen', session.output)
         self.assertNotIn(b'previewing', session.output)
@@ -1703,6 +1925,7 @@ class LifecycleTests(unittest.TestCase):
         session.send(key)
         session.finish()
         self.assertNotIn(b'\x1b[?1049h', session.output)
+        self.assertNotIn(b'\x1b[?1004h', session.output)
         self.assertIn(b'\x1b[1A\r\x1b[2K', session.output)
 
     def test_shellsaver_preview_static_returns_after_key(self):

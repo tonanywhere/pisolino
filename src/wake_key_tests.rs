@@ -1,4 +1,4 @@
-use super::{classify, Verdict::*};
+use super::{classify, focus_change, Focus, Verdict::*};
 
 #[test]
 fn enter_wakes() {
@@ -164,4 +164,89 @@ fn split_x10_mouse_is_incomplete_until_settled() {
 #[test]
 fn ctrl_c_inside_osc_exits() {
     assert_eq!(classify(b"\x1b]0;x\x03y\x07", false), Exit);
+}
+
+#[test]
+fn focus_out_is_reported() {
+    assert_eq!(focus_change(b"\x1b[O"), Some(Focus::Out));
+}
+
+#[test]
+fn focus_in_is_reported() {
+    assert_eq!(focus_change(b"\x1b[I"), Some(Focus::In));
+}
+
+#[test]
+fn later_focus_out_wins() {
+    assert_eq!(focus_change(b"\x1b[I\x1b[O"), Some(Focus::Out));
+}
+
+#[test]
+fn later_focus_in_wins() {
+    assert_eq!(focus_change(b"\x1b[O\x1b[I"), Some(Focus::In));
+}
+
+#[test]
+fn focus_report_after_noise_is_reported() {
+    assert_eq!(focus_change(b"x\x1b[O"), Some(Focus::Out));
+}
+
+#[test]
+fn incomplete_tail_keeps_the_focus_report() {
+    assert_eq!(focus_change(b"\x1b[I\x1b["), Some(Focus::In));
+}
+
+#[test]
+fn focus_report_inside_osc_is_not_reported() {
+    assert_eq!(focus_change(b"\x1b]0;\x1b[I\x07"), None);
+}
+
+#[test]
+fn focus_report_inside_dcs_is_not_reported() {
+    assert_eq!(focus_change(b"\x1bP\x1b[I\x1b\\"), None);
+}
+
+#[test]
+fn focus_report_inside_x10_mouse_payload_is_not_reported() {
+    assert_eq!(focus_change(b"\x1b[M\x1b[I!"), None);
+}
+
+#[test]
+fn focus_report_inside_st_terminated_osc_is_not_reported() {
+    assert_eq!(focus_change(b"\x1b]0;\x1b[I\x1b\\"), None);
+}
+
+#[test]
+fn ss3_is_not_a_focus_report() {
+    assert_eq!(focus_change(b"\x1bOI"), None);
+}
+
+#[test]
+fn split_focus_report_is_not_reported() {
+    assert_eq!(focus_change(b"\x1b["), None);
+}
+
+#[test]
+fn parameterized_csi_is_not_a_focus_report() {
+    assert_eq!(focus_change(b"\x1b[2I"), None);
+}
+
+#[test]
+fn parameterized_cursor_final_is_not_a_focus_report() {
+    assert_eq!(focus_change(b"\x1b[1;2O"), None);
+}
+
+#[test]
+fn private_parameter_final_is_not_a_focus_report() {
+    assert_eq!(focus_change(b"\x1b[?1004O"), None);
+}
+
+#[test]
+fn focus_report_after_an_aborted_csi_is_reported() {
+    assert_eq!(focus_change(b"\x1b[\x1b[I"), Some(Focus::In));
+}
+
+#[test]
+fn input_without_focus_reports_is_none() {
+    assert_eq!(focus_change(b"x\x1b[A"), None);
 }

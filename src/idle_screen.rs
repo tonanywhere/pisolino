@@ -1,7 +1,7 @@
 use crate::{
     shellsaver::{IdleScreen, InputMode},
     terminal::{self, Signals, Terminal},
-    wake_key::{classify, Verdict},
+    wake_key::{classify, focus_change, Focus, Verdict},
     Result,
 };
 use rustix::{
@@ -16,9 +16,30 @@ use std::{
     time::{Duration, Instant},
 };
 
+fn set_focus_reporting(enabled: bool) -> io::Result<()> {
+    let stdout = io::stdout();
+    let sequence: &[u8] = if enabled {
+        b"\x1b[?1004h"
+    } else {
+        b"\x1b[?1004l"
+    };
+    let mut pending = sequence;
+    while !pending.is_empty() {
+        let written = terminal::write(&stdout, pending)?;
+        if written == 0 {
+            let mut poll = [event::PollFd::new(&stdout, PollFlags::OUT)];
+            terminal::poll(&mut poll, None)?;
+        } else {
+            pending = &pending[written..];
+        }
+    }
+    Ok(())
+}
+
 fn terminate_shellsaver(child: &mut Child) {
     let pid = Pid::from_child(child);
     let _ = kill_process(pid, Signal::TERM);
+    let _ = kill_process(pid, Signal::CONT);
     let deadline = Instant::now() + Duration::from_secs(1);
     while Instant::now() < deadline {
         match child.try_wait() {
@@ -85,6 +106,7 @@ fn wait_idle_event(
     timeout: Option<Duration>,
     mut shellsaver_done: impl FnMut() -> Result<bool>,
     mut refresh: impl FnMut() -> Result<()>,
+    mut on_focus: impl FnMut(Focus) -> Result<()>,
 ) -> Result<IdleEvent> {
     const PENDING_LIMIT: usize = 4096;
     let mut pending: Vec<u8> = Vec::new();
@@ -123,6 +145,9 @@ fn wait_idle_event(
                 if pending.contains(&0x03) {
                     return Ok(IdleEvent::Exit);
                 }
+                if let Some(focus) = focus_change(&pending) {
+                    on_focus(focus)?;
+                }
                 pending.clear();
                 loop {
                     if shellsaver_done()? {
@@ -146,6 +171,9 @@ fn wait_idle_event(
                         }
                         if pending.contains(&0x03) {
                             return Ok(IdleEvent::Exit);
+                        }
+                        if let Some(focus) = focus_change(&pending) {
+                            on_focus(focus)?;
                         }
                         pending.clear();
                         continue;
@@ -174,11 +202,17 @@ fn wait_idle_event(
                 }
                 Verdict::Exit => return Ok(IdleEvent::Exit),
                 Verdict::Ignore => {
+                    if let Some(focus) = focus_change(&pending) {
+                        on_focus(focus)?;
+                    }
                     pending.clear();
                     break;
                 }
                 Verdict::Incomplete => {
                     if pending.len() > PENDING_LIMIT {
+                        if let Some(focus) = focus_change(&pending) {
+                            on_focus(focus)?;
+                        }
                         pending.clear();
                         discarding = true;
                         break;
@@ -198,6 +232,11 @@ fn wait_idle_event(
                             continue;
                         }
                         let verdict = classify(&pending, true);
+                        if matches!(verdict, Verdict::Ignore) {
+                            if let Some(focus) = focus_change(&pending) {
+                                on_focus(focus)?;
+                            }
+                        }
                         pending.clear();
                         match verdict {
                             Verdict::Wake => return Ok(IdleEvent::Wake),
@@ -221,10 +260,8 @@ fn wait_draw_only_shellsaver(
     signals: &Signals,
     terminal: &mut Terminal,
 ) -> Result<Option<bool>> {
-    if let Err(error) = terminal.raw() {
-        terminate_shellsaver(child);
-        return Err(error);
-    }
+    let pid = Pid::from_child(child);
+    let mut paused = false;
     let event = wait_idle_event(
         signals,
         Some(Duration::from_millis(100)),
@@ -235,6 +272,20 @@ fn wait_draw_only_shellsaver(
             Err(error) => Err(error.into()),
         },
         || terminal.ensure_raw(),
+        |focus| {
+            match focus {
+                Focus::Out if !paused => {
+                    paused = true;
+                    let _ = kill_process(pid, Signal::STOP);
+                }
+                Focus::In if paused => {
+                    paused = false;
+                    let _ = kill_process(pid, Signal::CONT);
+                }
+                _ => {}
+            }
+            Ok(())
+        },
     );
     let event = match event {
         Ok(event) => event,
@@ -279,18 +330,35 @@ fn run_shellsaver(
         InputMode::DrawOnly => Stdio::null(),
         InputMode::OwnKeys => Stdio::inherit(),
     });
+    if input == InputMode::DrawOnly {
+        terminal.raw()?;
+        if let Err(error) = set_focus_reporting(true) {
+            let _ = set_focus_reporting(false);
+            terminal.restore();
+            return Err(error.into());
+        }
+    }
     let child = command
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => return Ok(ShellsaverRunResult::LaunchFailed(error)),
+        Err(error) => {
+            if input == InputMode::DrawOnly {
+                let _ = set_focus_reporting(false);
+                terminal.restore();
+            }
+            return Ok(ShellsaverRunResult::LaunchFailed(error));
+        }
     };
     let result = match input {
         InputMode::DrawOnly => wait_draw_only_shellsaver(&mut child, signals, terminal),
         InputMode::OwnKeys => wait_shellsaver(&mut child, signals),
     };
+    if input == InputMode::DrawOnly {
+        let _ = set_focus_reporting(false);
+    }
     terminal.restore();
     let _ = terminal::reset_emulator();
     Ok(match result? {
@@ -400,7 +468,7 @@ fn wait_static_screen(signals: &Signals, terminal: &mut Terminal, message: &str)
     println!("\r\n{message}");
     io::stdout().flush()?;
     terminal.raw()?;
-    match wait_idle_event(signals, None, || Ok(false), || Ok(()))? {
+    match wait_idle_event(signals, None, || Ok(false), || Ok(()), |_| Ok(()))? {
         IdleEvent::Wake => Ok(true),
         IdleEvent::Exit => Ok(false),
         IdleEvent::ShellsaverDone => unreachable!("static screen has no shellsaver"),

@@ -214,8 +214,11 @@ The supervisor keeps the client open while any of these is true:
 - A hidden feature thread, such as title generation, is working. Such threads
   do not replace the saved session or inherit broader permissions.
 
-Existing running clients are not adopted. Terminal focus and terminal
-reconnection are outside this version.
+Existing running clients are not adopted. Terminal focus is not tracked while
+a client runs; while hibernated, focus reports only pause a draw-only
+shellsaver (see
+[shellsavers.md](shellsavers.md#pauses-when-you-look-away)). Terminal
+reconnection is outside this version.
 
 ## Process and terminal behavior
 
@@ -244,7 +247,9 @@ process environment (`/proc/<pid>/environ`); pisolino cannot add it later.
 All supported agents hibernate, wake, and exit normally inside tmux; nothing
 else is needed. Pi and Claude print advisory warnings about tmux's
 `extended-keys` and `focus-events`; they come from the agents. Set both to `on`
-in `~/.tmux.conf` to silence them.
+in `~/.tmux.conf` to silence them. `focus-events` also lets a hibernated
+`rmatrix` or `cmatrix` pause while the pane is in the background; without it
+the animation keeps running.
 
 ### Herdr restore
 
