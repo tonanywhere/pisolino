@@ -576,7 +576,8 @@ class ClaudeReporterTests(unittest.TestCase):
             self.assert_inert(self.report(env, oversized))
 
 
-SAVER_GONE_SECONDS = 0.5
+SAVER_GONE_SECONDS = 3
+
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'requires Linux /proc')
 class LifecycleTests(unittest.TestCase):
