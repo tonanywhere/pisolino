@@ -52,6 +52,9 @@ class MergeVerificationTests(unittest.TestCase):
         (self.root / "Cargo.lock").write_text(
             f'version = 4\n[[package]]\nname = "fixture"\nversion = "{value}"\n'
         )
+        (self.root / "herdr-plugin.toml").write_text(
+            f'id = "fixture.plugin"\nversion = "{value}"\n'
+        )
 
     def commit(self, message):
         git(self.root, "add", ".")

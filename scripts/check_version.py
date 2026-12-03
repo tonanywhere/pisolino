@@ -29,6 +29,24 @@ def validate(old, new, locked, bump):
         raise ValueError("--bump none requires an unchanged package version")
 
 
+def manifest_version(root):
+    path = root / "herdr-plugin.toml"
+    try:
+        text = path.read_text()
+    except FileNotFoundError as error:
+        raise ValueError(f"missing plugin manifest {path}") from error
+    except OSError as error:
+        raise ValueError(f"cannot read plugin manifest {path}: {error}") from error
+    try:
+        manifest = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"invalid plugin manifest {path}: {error}") from error
+    try:
+        return manifest["version"]
+    except KeyError:
+        raise ValueError(f"{path} is missing its version") from None
+
+
 def check(root, before=None, bump="required"):
     package = tomllib.loads((root / "Cargo.toml").read_text())["package"]
     if before is not None and before["name"] != package["name"]:
@@ -39,6 +57,10 @@ def check(root, before=None, bump="required"):
     if len(versions) != 1:
         raise ValueError("expected exactly one root-package entry in Cargo.lock")
     validate(before["version"] if before else None, package["version"], versions[0], bump)
+    manifest = manifest_version(root)
+    if manifest != package["version"]:
+        raise ValueError(
+            f"herdr-plugin.toml version {manifest!r} must match Cargo.toml version {package['version']!r}")
     return package["version"]
 
 
