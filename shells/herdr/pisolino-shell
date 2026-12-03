@@ -1,0 +1,134 @@
+#!/bin/sh
+
+set -u
+
+self=${0#-}
+case $self in
+*/*) ;;
+*) self=$(command -v "$self" 2>/dev/null) || self=${0#-} ;;
+esac
+canonical=$(readlink -f -- "$self" 2>/dev/null) || canonical=$self
+self=$canonical
+here=$(CDPATH= cd -- "$(dirname -- "$self")" 2>/dev/null && pwd) || here=
+
+shell=${SHELL:-/bin/sh}
+case $shell in
+*/*) ;;
+*) shell=$(command -v "$shell" 2>/dev/null) || shell=/bin/sh ;;
+esac
+if [ ! -f "$shell" ] || [ ! -x "$shell" ]; then
+    shell=/bin/sh
+fi
+resolved=$(readlink -f -- "$shell" 2>/dev/null) || resolved=$shell
+if [ "$resolved" = "$self" ]; then
+    shell=/bin/sh
+fi
+
+set_pisolino_bin() {
+    pisolino_bin=$here/pisolino
+    if [ -x "$pisolino_bin" ] && ! command -v pisolino >/dev/null 2>&1 &&
+        [ -z "${PISOLINO_BIN-}" ]; then
+        PISOLINO_BIN=$pisolino_bin
+        export PISOLINO_BIN
+    fi
+}
+
+write_zsh() {
+    dir=$1
+    cat > "$dir/.zshenv" <<'PISOLINO_ZSHENV' || return 1
+if [[ -n "${PISOLINO_HERDR_ZDOTDIR_SET-}" ]]; then
+  ZDOTDIR=$PISOLINO_HERDR_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+if [[ -f "${ZDOTDIR:-$HOME}/.zshenv" ]]; then
+  source "${ZDOTDIR:-$HOME}/.zshenv"
+fi
+if [[ -n "${ZDOTDIR+x}" ]]; then
+  PISOLINO_HERDR_ZDOTDIR=$ZDOTDIR
+  PISOLINO_HERDR_ZDOTDIR_SET=1
+else
+  unset PISOLINO_HERDR_ZDOTDIR PISOLINO_HERDR_ZDOTDIR_SET
+fi
+ZDOTDIR=${${(%):-%x}:A:h}
+PISOLINO_ZSHENV
+    cat > "$dir/.zshrc" <<'PISOLINO_ZSHRC' || return 1
+if [[ -n "${PISOLINO_HERDR_ZDOTDIR_SET-}" ]]; then
+  ZDOTDIR=$PISOLINO_HERDR_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+unset PISOLINO_HERDR_ZDOTDIR PISOLINO_HERDR_ZDOTDIR_SET
+if [[ -n "${PISOLINO_HERDR_RUN-}" ]]; then
+  case ${PISOLINO_HERDR_RUN##*/} in
+  pisolino-shell.??????)
+    command \rm -rf -- "$PISOLINO_HERDR_RUN"
+    ;;
+  esac
+fi
+unset PISOLINO_HERDR_RUN
+if [[ -f "${ZDOTDIR:-$HOME}/.zshrc" ]]; then
+  source "${ZDOTDIR:-$HOME}/.zshrc"
+fi
+if (( ! $+functions[_pisolino_run] )); then
+  if [[ -n "${PISOLINO_BIN-}" ]] || (( $+commands[pisolino] )); then
+    eval "$("${PISOLINO_BIN:-pisolino}" init zsh)"
+  fi
+fi
+PISOLINO_ZSHRC
+}
+
+write_bash() {
+    dir=$1
+    cat > "$dir/pisolino-shell.bash" <<'PISOLINO_BASHRC' || return 1
+if [ -f "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc"
+fi
+if ! declare -F _pisolino_run >/dev/null 2>&1; then
+  if [ -n "${PISOLINO_BIN-}" ] || command -v pisolino >/dev/null 2>&1; then
+    eval "$("${PISOLINO_BIN:-pisolino}" init bash)"
+  fi
+fi
+if [ -n "${BASH_SOURCE[0]:-}" ]; then
+  rm -f -- "${BASH_SOURCE[0]}"
+  rmdir -- "${BASH_SOURCE[0]%/*}" 2>/dev/null || :
+fi
+PISOLINO_BASHRC
+}
+
+case ${shell##*/} in
+zsh)
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/pisolino-shell.XXXXXX" 2>/dev/null) ||
+        exec "$shell"
+    if ! write_zsh "$run_dir"; then
+        rm -rf "$run_dir"
+        exec "$shell"
+    fi
+    set_pisolino_bin
+    if [ -n "${ZDOTDIR+x}" ]; then
+        PISOLINO_HERDR_ZDOTDIR=$ZDOTDIR
+        PISOLINO_HERDR_ZDOTDIR_SET=1
+        export PISOLINO_HERDR_ZDOTDIR PISOLINO_HERDR_ZDOTDIR_SET
+    else
+        unset PISOLINO_HERDR_ZDOTDIR PISOLINO_HERDR_ZDOTDIR_SET
+    fi
+    PISOLINO_HERDR_RUN=$run_dir
+    export PISOLINO_HERDR_RUN
+    ZDOTDIR=$run_dir
+    export ZDOTDIR
+    exec "$shell"
+    ;;
+bash)
+    run_dir=$(mktemp -d "${TMPDIR:-/tmp}/pisolino-shell.XXXXXX" 2>/dev/null) ||
+        exec "$shell"
+    if ! write_bash "$run_dir"; then
+        rm -rf "$run_dir"
+        exec "$shell"
+    fi
+    set_pisolino_bin
+    exec "$shell" --rcfile "$run_dir/pisolino-shell.bash"
+    ;;
+*)
+    exec "$shell"
+    ;;
+esac

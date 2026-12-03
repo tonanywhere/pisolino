@@ -185,6 +185,11 @@ class MergeVerificationTests(unittest.TestCase):
         (shell_plugins / "bash").mkdir(parents=True)
         (shell_plugins / "zsh" / "pisolino.plugin.zsh").write_text(":\n")
         (shell_plugins / "bash" / "pisolino.bash").write_text(":\n")
+        herdr = shell_plugins / "herdr"
+        herdr.mkdir(parents=True)
+        shutil.copyfile(ROOT / "shells/herdr/pisolino-shell", herdr / "pisolino-shell")
+        (herdr / "pisolino-shell").chmod(0o755)
+        (shell_tests / "herdr.sh").write_text(":\n")
         self.commit("install verification tools fixture")
         bins = self.root.parent / "bin"
         bins.mkdir()
@@ -235,6 +240,25 @@ class MergeVerificationTests(unittest.TestCase):
         result = self.run_checks(env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing shell test: tests/shells/example.bash", result.stderr)
+
+    def test_checks_accept_herdr_files(self):
+        env = self.install_cli_fixture()
+        result = self.run_checks(env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_checks_require_herdr_directory_for_the_test(self):
+        env = self.install_cli_fixture()
+        shutil.rmtree(self.root / "shells/herdr")
+        result = self.run_checks(env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing Herdr shell directory", result.stderr)
+
+    def test_checks_require_executable_herdr_launcher(self):
+        env = self.install_cli_fixture()
+        (self.root / "shells/herdr/pisolino-shell").chmod(0o644)
+        result = self.run_checks(env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Herdr launcher is not executable", result.stderr)
 
     def test_cli_runs_cargo_offline(self):
         env = self.install_cli_fixture()

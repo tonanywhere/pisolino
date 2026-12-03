@@ -48,6 +48,16 @@ for plugin in shells/*/*; do
 	[ -f "$plugin" ] || continue
 	shell=$(basename "$(dirname "$plugin")")
 	extension=${plugin##*.}
+	if [ "$shell" = herdr ]; then
+		case $(basename "$plugin") in
+		pisolino-shell) ;;
+		*)
+			echo "unsupported shell wrapper: $plugin" >&2
+			exit 1
+			;;
+		esac
+		continue
+	fi
 	case $extension in
 	zsh|bash) ;;
 	*)
@@ -61,6 +71,29 @@ for plugin in shells/*/*; do
 		exit 1
 	fi
 done
+herdr_launcher=shells/herdr/pisolino-shell
+herdr_checks=false
+if [ -d shells/herdr ]; then
+	herdr_checks=true
+	for file in "$herdr_launcher" tests/shells/herdr.sh; do
+		if [ ! -f "$file" ]; then
+			echo "missing Herdr shell file: $file" >&2
+			exit 1
+		fi
+	done
+	sh -n "$herdr_launcher"
+	[ -x "$herdr_launcher" ] || {
+		echo "Herdr launcher is not executable: $herdr_launcher" >&2
+		exit 1
+	}
+	sh -n tests/shells/herdr.sh
+else
+	if [ -f tests/shells/herdr.sh ]; then
+		echo "missing Herdr shell directory: shells/herdr" >&2
+		exit 1
+	fi
+	echo "skipping Herdr shell checks: shells/herdr is absent" >&2
+fi
 if command -v zsh >/dev/null 2>&1; then
 	for plugin in shells/*/*.zsh; do
 		[ -f "$plugin" ] || continue
@@ -84,6 +117,9 @@ if command -v bash >/dev/null 2>&1; then
 	done
 else
 	echo "skipping bash checks: bash not installed" >&2
+fi
+if [ "$herdr_checks" = true ]; then
+	sh tests/shells/herdr.sh
 fi
 if [ -f tests/install.sh ]; then
 	sh tests/install.sh

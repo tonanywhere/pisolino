@@ -44,7 +44,11 @@ def require_fresh_binary():
         path for path in (ROOT / 'src').rglob('*')
         if path.is_file() and not path.name.endswith('_tests.rs')
     ]
-    sources += [path for path in (ROOT / 'shells').rglob('*') if path.is_file()]
+    for shell in ('bash', 'zsh'):
+        sources += [
+            path for path in (ROOT / 'shells' / shell).rglob('*')
+            if path.is_file()
+        ]
     build_script = ROOT / 'build.rs'
     if build_script.is_file():
         sources.append(build_script)

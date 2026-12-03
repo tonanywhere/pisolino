@@ -51,6 +51,9 @@ jobs:
           zsh tests/shells/zsh.zsh
           bash -n shells/bash/pisolino.bash
           bash tests/shells/bash.bash
+          sh -n shells/herdr/pisolino-shell
+          sh -n tests/shells/herdr.sh
+          sh tests/shells/herdr.sh
 
       - name: Installer test
         run: sh tests/install.sh
