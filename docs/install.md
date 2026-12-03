@@ -4,8 +4,9 @@
 
 - Linux (x86_64 or aarch64) with bash or Zsh.
 - At least one [supported agent](compatibility.md).
-- `curl`, `tar`, and `sha256sum` for the quick install. The Herdr plugin
-  install and build run the same installer, and the plugin also needs `git`.
+- `curl`, `tar`, and `sha256sum` (or `shasum`) for the quick install. The Herdr
+  plugin install and build run the same installer, and the plugin also needs
+  `git`.
 
 ## Quick install
 
