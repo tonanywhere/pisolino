@@ -21,9 +21,19 @@ release_dir="$temporary_dir/release"
 mkdir -p "$release_dir/pisolino"
 printf '#!/bin/sh\necho "pisolino@test"\n' > "$release_dir/pisolino/pisolino"
 chmod 755 "$release_dir/pisolino/pisolino"
+cp "$root/shells/herdr/pisolino-shell" "$release_dir/pisolino/pisolino-shell"
+chmod 755 "$release_dir/pisolino/pisolino-shell"
 cp "$root/README.md" "$release_dir/pisolino/"
 (cd "$release_dir" && tar -czf "pisolino-$target.tar.gz" pisolino)
 (cd "$release_dir" && sha256sum "pisolino-$target.tar.gz" > SHA256SUMS)
+
+missing_shell_dir="$temporary_dir/missing-shell"
+mkdir -p "$missing_shell_dir/pisolino"
+printf '#!/bin/sh\necho "pisolino@test"\n' > "$missing_shell_dir/pisolino/pisolino"
+chmod 755 "$missing_shell_dir/pisolino/pisolino"
+cp "$root/README.md" "$missing_shell_dir/pisolino/"
+(cd "$missing_shell_dir" && tar -czf "pisolino-$target.tar.gz" pisolino)
+(cd "$missing_shell_dir" && sha256sum "pisolino-$target.tar.gz" > SHA256SUMS)
 
 missing_binary_dir="$temporary_dir/missing-binary"
 mkdir -p "$missing_binary_dir/pisolino"
@@ -42,6 +52,8 @@ unsupported_dir="$temporary_dir/unsupported"
 mkdir -p "$unsupported_dir/pisolino"
 printf '#!/bin/sh\nexit 2\n' > "$unsupported_dir/pisolino/pisolino"
 chmod 755 "$unsupported_dir/pisolino/pisolino"
+printf '#!/bin/sh\n' > "$unsupported_dir/pisolino/pisolino-shell"
+chmod 755 "$unsupported_dir/pisolino/pisolino-shell"
 cp "$root/README.md" "$unsupported_dir/pisolino/"
 (cd "$unsupported_dir" && tar -czf "pisolino-$target.tar.gz" pisolino)
 (cd "$unsupported_dir" && sha256sum "pisolino-$target.tar.gz" > SHA256SUMS)
@@ -77,7 +89,10 @@ check_clean_home() {
     bin_dir=$2
     shift 2
     entries=$(find "$home" -mindepth 1 | sort)
-    expected=$(printf '%s\n' "$home/.local" "$home/.local/bin" "$bin_dir/pisolino" "$@" | sort)
+    expected=$(printf '%s\n' \
+        "$home/.local" "$home/.local/bin" \
+        "$bin_dir/pisolino" "$bin_dir/pisolino-shell" \
+        "$@" | sort)
     [ "$entries" = "$expected" ] ||
         fail "installer wrote unexpected entries under HOME: $entries"
 }
@@ -94,6 +109,13 @@ output="$temporary_dir/clean-output"
 run_install "$home" "$bin_dir" "$output" "$release_dir"
 
 [ -x "$bin_dir/pisolino" ] || fail "binary was not installed"
+[ -x "$bin_dir/pisolino-shell" ] || fail "pisolino-shell was not installed"
+command cmp -s "$bin_dir/pisolino-shell" "$root/shells/herdr/pisolino-shell" ||
+    fail "installed launcher differs from the source"
+printf 'exit 0\n' |
+    /usr/bin/env -i HOME="$home" PATH="$bin_dir:/usr/bin:/bin" SHELL=/bin/sh \
+        "$bin_dir/pisolino-shell" ||
+    fail "installed launcher did not start /bin/sh"
 check_clean_home "$home" "$bin_dir"
 check_eval_lines "$output"
 
@@ -139,8 +161,19 @@ run_install "$home" "$bin_dir" "$output" "$missing_binary_dir" || result_status=
 [ "$result_status" -ne 0 ] || fail "archive without the binary was accepted"
 [ ! -e "$bin_dir" ] || fail "archive without the binary created the binary directory"
 check_empty_home "$home"
-command grep -q 'missing pisolino' "$output" ||
+command grep -q 'release archive is missing pisolino$' "$output" ||
     fail "missing binary error was unclear"
+
+home="$temporary_dir/home-missing-shell"
+bin_dir="$home/.local/bin"
+output="$temporary_dir/missing-shell-output"
+result_status=0
+run_install "$home" "$bin_dir" "$output" "$missing_shell_dir" || result_status=$?
+[ "$result_status" -ne 0 ] || fail "archive without pisolino-shell was accepted"
+[ ! -e "$bin_dir" ] || fail "archive without pisolino-shell created the binary directory"
+check_empty_home "$home"
+command grep -q 'release archive is missing pisolino-shell;' "$output" ||
+    fail "missing pisolino-shell error was unclear"
 
 home="$temporary_dir/home-unsupported"
 bin_dir="$home/.local/bin"

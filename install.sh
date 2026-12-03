@@ -74,11 +74,16 @@ actual=$(printf '%s' "$actual" | tr 'A-Z' 'a-z')
 tar -xzf "$work_dir/$archive" -C "$work_dir"
 
 [ -f "$work_dir/pisolino/pisolino" ] || fail "release archive is missing pisolino"
+[ -f "$work_dir/pisolino/pisolino-shell" ] ||
+    fail "release archive is missing pisolino-shell; this release predates the Herdr launcher, install a newer release"
 "$work_dir/pisolino/pisolino" init bash >/dev/null 2>&1 ||
     fail "this release cannot provide 'pisolino init'; install a newer release for this architecture"
 
 mkdir -p "$bin_dir"
-install -m 755 "$work_dir/pisolino/pisolino" "$bin_dir/pisolino"
+install -m 755 "$work_dir/pisolino/pisolino" "$bin_dir/pisolino" ||
+    fail "could not install pisolino"
+install -m 755 "$work_dir/pisolino/pisolino-shell" "$bin_dir/pisolino-shell" ||
+    fail "could not install pisolino-shell; pisolino was replaced"
 
 echo "Installed $("$bin_dir/pisolino" --version 2>/dev/null || echo pisolino) to $bin_dir"
 

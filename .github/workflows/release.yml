@@ -38,7 +38,14 @@ jobs:
         run: |
           mkdir -p dist/pisolino
           cp target/${{ matrix.target }}/release/pisolino README.md dist/pisolino/
+          cp shells/herdr/pisolino-shell dist/pisolino/
+          chmod 755 dist/pisolino/pisolino-shell
           tar -C dist -czf pisolino-${{ matrix.target }}.tar.gz pisolino
+          for file in pisolino/pisolino pisolino/pisolino-shell; do
+            tar -tzf pisolino-${{ matrix.target }}.tar.gz | grep -qx "$file" || exit 1
+          done
+          tar -tvzf pisolino-${{ matrix.target }}.tar.gz | grep -q '^-rwx.*pisolino/pisolino$'
+          tar -tvzf pisolino-${{ matrix.target }}.tar.gz | grep -q '^-rwx.*pisolino/pisolino-shell$'
 
       - uses: actions/upload-artifact@v4
         with:
