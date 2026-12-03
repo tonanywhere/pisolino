@@ -50,11 +50,23 @@ zsh tests/shells/zsh.zsh
 bash tests/shells/bash.bash
 ```
 
+The Herdr launcher has its own contract test. It applies the same freshness
+check as the lifecycle harness and covers zsh and bash startup, a custom
+`ZDOTDIR`, an rc file that already evaluates `pisolino init`, a missing or
+failing `pisolino`, an unknown or invalid `$SHELL`, and `HERDR_AGENT` staying
+unset:
+
+```sh
+sh tests/shells/herdr.sh
+```
+
+The gate syntax-checks and runs this test.
+
 The installer test builds a local release archive in a temporary directory,
 checks a clean install, an install with an Oh My Zsh checkout, and an install
 shadowed by another `pisolino` on `PATH`, and checks that a checksum mismatch,
-an archive without the binary, and a release that cannot provide `pisolino
-init` are rejected before anything is installed:
+an archive without the binary or `pisolino-shell`, and a release that cannot
+provide `pisolino init` are rejected before anything is installed:
 
 ```sh
 sh tests/install.sh
@@ -72,9 +84,10 @@ under `setsid --ctty` (from util-linux) so each supervisor run has a controlling
 terminal; a Python `preexec_fn` would deadlock after fork. A hung supervisor
 run's process group is killed so no server outlives a test. It also fails if
 `target/release/pisolino` is older than `Cargo.toml`, `Cargo.lock`, the
-non-test `src/**/*.rs`, or `shells/**`, so a stale build cannot produce a green
-run. Unit-test siblings (`src/**/*_tests.rs`) are ignored because a release
-build does not compile them.
+non-test `src/**/*.rs`, or the embedded `shells/bash` and `shells/zsh`
+wrappers, so a stale build cannot produce a green run. Unit-test siblings
+(`src/**/*_tests.rs`) are ignored because a release build does not compile
+them.
 
 ## Screen snapshots
 

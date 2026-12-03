@@ -11,6 +11,15 @@
   risk cutting off live work. Returning to idle resets the idle timer.
 - **Wrappers need agents on `PATH` at load.** An agent added to `PATH` after
   the shell starts isn't wrapped until you start a new shell.
+- **Herdr native restore may run agents outside pisolino.** Herdr's native
+  agent restore may relaunch a reported agent without the wrapper, so a
+  restored pane may be unsupervised. See
+  [compatibility.md](compatibility.md#herdr-restore).
+- **Herdr panes are non-login.** `pisolino-shell` ignores
+  `shell_mode = "login"` and reads `.zshenv`/`.zshrc` (or `~/.bashrc`), not
+  `.zprofile`, `.zlogin`, `~/.bash_profile`, or `~/.profile`. A system
+  `/etc/zsh/zshenv` that sets or defaults `ZDOTDIR` can bypass the shim or
+  make it source `$HOME` instead of the user's directory.
 - **Unknown launch options are handled per agent.** Codex and OpenCode run the
   launch unsupervised. Claude, OMP, and Pi stay supervised but never hibernate
   when an unknown short flag or an unknown `--option value` pair is present.

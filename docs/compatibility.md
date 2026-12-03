@@ -258,14 +258,19 @@ the animation keeps running.
 
 ### Herdr restore
 
-Herdr is a terminal multiplexer that keeps agent panes running across app
-closes and restarts. Pisolino supervises one live client and keeps no state for
-a pane that is not running, so a Herdr server restart cannot restore a
-hibernated session through pisolino; Herdr restores the layout and, for
-supported agents, the session reference its integration reported.
+Herdr is a terminal multiplexer that keeps agent panes running across detach
+and reattach. Pisolino supervises one live client and keeps no state for a
+pane that is not running, so a Herdr server restart cannot restore a hibernated
+session through pisolino; Herdr restores the layout and, for supported agents,
+the session reference its integration reported.
+
+Herdr's native agent restore may relaunch a reported agent outside pisolino,
+so a restored pane may not be supervised until an agent is started through a
+wrapper again.
 
 Codex reports that reference only at the first turn, not on launch. A Codex
-pane from a resumed session or without a first message is not restored.
+pane from a resumed session or without a first message is not restored; see
+[limitations.md](limitations.md#codex).
 
 ## OMP adapter
 
