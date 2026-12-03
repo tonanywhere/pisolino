@@ -1,0 +1,9 @@
+id = "tonanywhere.pisolino"
+name = "pisolino"
+version = "0.20.0"
+min_herdr_version = "0.9.5"
+description = "let your coding agents take a little nap 😴. Idle-timeout screensaver for your bash/zsh and Herdr that hibernates Codex, Claude Code, OMP, Pi and OpenCode sessions and resumes them on a keystroke."
+platforms = ["linux"]
+
+[[build]]
+command = ["sh", "install.sh"]
