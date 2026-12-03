@@ -28,8 +28,9 @@ sh scripts/verify.sh
 ```
 
 It checks the current working tree, including uncommitted edits, and requires
-the version in `Cargo.toml` to match the root package in `Cargo.lock`. It does
-not require a version increase against any other branch.
+the version in `Cargo.toml` to match the root package in `Cargo.lock` and the
+version in `herdr-plugin.toml`. It does not require a version increase against
+any other branch.
 
 `just verify` runs the same script; `just verify BRANCH [required|none]` runs
 the merge check described below.
@@ -118,7 +119,7 @@ the target before its cleanliness check. Shellsaver discovery resolves a sibling
 siblings.
 
 A merge requires the merged stable version to exceed target HEAD and match
-`Cargo.lock`.
+`Cargo.lock` and `herdr-plugin.toml`.
 
 ## Skip the version bump
 
@@ -143,9 +144,10 @@ versions. After one branch lands, a rerun catches a parallel task that picked
 the same next version.
 
 Maintainer only: `just bump-patch` or `just bump-minor` on the clean candidate
-branch updates `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` (via `git cliff`,
-rules in `cliff.toml`) and commits them. After the merge, `just tag` tags
-`main` and pushes the tag, which starts the release workflow.
+branch updates `Cargo.toml`, `Cargo.lock`, `herdr-plugin.toml`, and
+`CHANGELOG.md` (via `git cliff`, rules in `cliff.toml`) and commits them.
+After the merge, `just tag` tags `main` and pushes the tag, which starts the
+release workflow.
 
 ## Rebuild and reinstall
 
