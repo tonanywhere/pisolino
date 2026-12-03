@@ -3,14 +3,17 @@
 [![CI](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml/badge.svg)](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/tonanywhere/pisolino#license)
 
-Puts idle AI coding agents to sleep and wakes the same session with a keypress.
+Puts idle AI coding agents to sleep and wakes the exact same session with a
+keypress, in the same pane.
 
-A single Rust binary that sits between your shell and your agent.
+A single Rust binary between your shell and your agent, with an idle screen
+while a session sleeps.
 
 Pisolino never connects to the internet and sends no telemetry. It only talks
 to your agent over local sockets.
 
-Works on Linux with bash or Zsh. macOS and other systems are not supported.
+Works on Linux with bash or Zsh, in a terminal or in Herdr. macOS and other
+systems are not supported.
 
 ## Supported agents
 
@@ -19,7 +22,7 @@ Version details are in [docs/compatibility.md](docs/compatibility.md).
 
 ## Install
 
-### 1. Install Pisolino
+### Install in a terminal
 
 ```bash
 curl -fsSL https://pisolino.dev/install.sh | sh
@@ -29,9 +32,7 @@ The script downloads the latest release and checks its SHA-256 checksum.
 You can [read it first](https://pisolino.dev/install.sh). Prefer Cargo or
 building from source? See [docs/install.md](docs/install.md).
 
-### 2. Turn it on
-
-Add one line to your shell's rc file, then start a new shell.
+Then add one line to your shell's rc file and start a new shell.
 
 **bash**, in `~/.bashrc`:
 
@@ -44,6 +45,24 @@ eval "$(pisolino init bash)"
 ```zsh
 eval "$(pisolino init zsh)"
 ```
+
+### Install as a Herdr plugin
+
+```bash
+herdr plugin install tonanywhere/pisolino
+```
+
+The plugin installs `pisolino` and `pisolino-shell`; it needs `git`, `curl`,
+`tar`, and `sha256sum` (or `shasum`), but no Rust toolchain. Herdr needs no
+`herdr integration install`. Add this to `~/.config/herdr/config.toml`:
+
+```toml
+[terminal]
+default_shell = "pisolino-shell"
+```
+
+Then reload Herdr and open a new pane; no `.bashrc`/`.zshrc` edit needed, and
+it works in bash and Zsh. Details: [Herdr setup](docs/install.md#use-with-herdr).
 
 ## Use
 
