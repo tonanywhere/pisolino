@@ -1,6 +1,7 @@
 # Pisolino
 
 [![CI](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml/badge.svg)](https://github.com/tonanywhere/pisolino/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tonanywhere/pisolino)](https://github.com/tonanywhere/pisolino/releases/latest)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/tonanywhere/pisolino#license)
 
 Puts idle AI coding agents to sleep and wakes the exact same session with a
