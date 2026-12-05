@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths: [Cargo.toml, Cargo.lock]
+    tags: ["v*"]
 
 permissions:
   contents: read
