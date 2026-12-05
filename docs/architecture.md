@@ -139,6 +139,23 @@ Codex's driver (`codex.rs`) keeps its WebSocket-proxying runtime in
 hidden subcommand that the binary runs instead of supervising (Claude's hook
 reporter).
 
+How state flows at runtime. For OMP, Pi, Claude, and OpenCode a reporter inside
+the client sends state snapshots; Codex has no reporter, and its runtime reads
+the proxied WebSocket traffic instead.
+
+```mermaid
+flowchart LR
+  subgraph Client["Client (agent process)"]
+    Reporter
+  end
+  subgraph Supervisor["Supervisor (pisolino)"]
+    Runtime["AgentRuntime (adapter)"] --> Lifecycle["Lifecycle and idle timer"]
+  end
+  Reporter -- state snapshots --> Runtime
+  Lifecycle -- hibernation decision --> Runtime
+  Runtime -- shutdown request --> Client
+```
+
 ## Steps
 
 1. Read `src/adapter/mod.rs` and one existing adapter end to end.
