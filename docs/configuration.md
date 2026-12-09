@@ -39,6 +39,27 @@ name in front of the same error as its flag, such as
 `PISOLINO_SHELLSAVER: unknown shellsaver`. `--help` and `--version` do not read
 the variables or the config file.
 
+## OpenCode 2 plugin overlay
+
+Every supervised OpenCode launch sets a reporter for both majors. For OpenCode
+2, `OPENCODE_CLI_CONFIG_CONTENT` carries a JSON overlay whose only key is
+`plugins`: the entries from `<opencode config dir>/cli.json`, then the injected
+reporter directory. Entries are copied verbatim except relative paths, which
+become absolute against `OPENCODE_CONFIG_DIR` when set, else
+`$XDG_CONFIG_HOME/opencode`, else `$HOME/.config/opencode`. Package names and
+`-name` disable entries stay as written.
+
+The overlay holds only `plugins` because OpenCode discards the whole overlay
+when a field fails its schema, and because an overlay array replaces the
+`cli.json` array instead of appending to it. A `cli.json` that cannot be read
+or parsed leaves only the reporter.
+
+If you already export `OPENCODE_CLI_CONFIG_CONTENT`, pisolino leaves it alone
+and the launch is unsupervised; see
+[compatibility.md](compatibility.md#opencode-adapter) for the launch rule.
+Auto-discovered plugin directories under the OpenCode config directory or the
+project still load.
+
 ## Shell wrappers
 
 Shell wrappers and the wrapper contract live under `shells/`; the binary

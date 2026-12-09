@@ -92,11 +92,25 @@
 
 ## OpenCode
 
-- **Unknown options run unsupervised.** So do listed subcommands, and any
-  launch when `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is set. Any other bare
-  word is a project path and stays supervised.
+- **Unknown options run unsupervised.** So do listed subcommands; see
+  [compatibility.md](compatibility.md#opencode-adapter) for the reporter
+  variables that also block supervision. Any other bare word is a project path
+  and stays supervised.
+- **`mini` and `--server` are unsupervised.** OpenCode 2's minimal interface and
+  an external server URL are not the supervised TUI.
 - **The home screen never hibernates.** Only a session with saved history can.
+  An OpenCode 2 session ID it does not know opens the home screen, and a wake
+  that lands there stays unknown instead of adopting another session.
 - **An option added upstream runs unsupervised** until the adapter's option
-  list is updated. The adapter does not check the OpenCode version.
+  list is updated. The adapter does not probe the installed version; the
+  reporter names its major instead.
+- **An OpenCode upgrade during hibernation needs a relaunch.** The saved
+  session and options are for the major that wrote them. If `opencode` changes
+  major while a session is hibernated, relaunch the command and resume by
+  hand; pisolino does not migrate between majors.
+- **OpenCode 2 default mode needs port 49374.** Its shared background service
+  listens there unless `service set port` changed it. If another program holds
+  the port, OpenCode 2 fails before drawing the TUI. That is upstream behavior;
+  pisolino does not route around it.
 
 Details and hibernation blockers are in [compatibility.md](compatibility.md).

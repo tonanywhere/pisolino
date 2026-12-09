@@ -140,9 +140,9 @@ byte order, not on a snapshot.
 
 `tests/fake-bin/<agent>-<shape>` is a fixture's identity: `codex-0.162.1` and
 `codex-0.166.0` emulate those Codex wire shapes, `omp-snapshot-v1` the OMP
-snapshot protocol, `pi-1.5.2` the Pi snapshot protocol, `opencode-1.19.6` the
-OpenCode TUI-plugin snapshot protocol, and `claude-2.1.311` the Claude Code
-hook payloads and Ctrl-C behavior.
+snapshot protocol, `pi-1.5.2` the Pi snapshot protocol, `opencode-1.19.6` and
+`opencode-2.4.6` the OpenCode 1 and OpenCode 2 TUI-plugin snapshot protocols,
+and `claude-2.1.311` the Claude Code hook payloads and Ctrl-C behavior.
 
 Codex fixtures also model the TUI's terminal behavior. `codex-0.162.1` closes
 on a second Ctrl-C and never queries the terminal. `codex-0.166.0` detaches on
@@ -152,6 +152,9 @@ SIGINT instead, as when the request lands after the TUI restores cooked mode.
 Tests stage each agent's latest shape; `fixtures.launch_env(shapes=...)` pins
 an older one, which is how `codex-0.162.1` stays covered. The golden header
 records the staged shape, so a new fixture forces a reviewed golden diff.
+OpenCode tests pin their major explicitly: v1 scenarios use `1.19.6` and v2
+scenarios use `2.4.6`, so a new scenario that forgets to pin silently runs the
+newest shape.
 The directory is the support policy — what is present is what is supported and
 what the gate runs; there is no separate pins list. A version that is
 wire-identical to a present shape adds no file: keep shapes, not versions.

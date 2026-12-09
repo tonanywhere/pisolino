@@ -7,8 +7,8 @@
   `tests/fake-bin/`.
 - OMP.
 - Pi.
-- OpenCode, using the TUI-plugin snapshot shape in
-  `tests/fake-bin/opencode-1.19.6`.
+- OpenCode, using the TUI-plugin snapshot shapes in
+  `tests/fake-bin/opencode-1.19.6` and `tests/fake-bin/opencode-2.4.6`.
 - Claude Code, using the hook protocol shape in `tests/fake-bin/claude-2.1.311`.
 - Rust is needed to build. The installed executable needs no Rust runtime and
   no Python interpreter.
@@ -338,39 +338,63 @@ unknown short option also disables hibernation, and Pi rejects it at launch.
 
 ## OpenCode adapter
 
-OpenCode's normal TUI remains in control. Pisolino loads its reporter as a
-private lifecycle TUI plugin through `OPENCODE_TUI_CONFIG`, a temporary JSON
-config whose `plugin` array names the injected plugin file; the user's global
-`tui.json` is never edited. It does not modify OpenCode's source, global
-settings, or user configuration.
+OpenCode 1 and OpenCode 2 keep their normal TUI. Pisolino injects a lifecycle
+reporter for each major without editing OpenCode's source, global settings, or
+user configuration: v1's reporter file travels through a temporary
+`OPENCODE_TUI_CONFIG`; v2's reporter directory travels through
+`OPENCODE_CLI_CONFIG_CONTENT`, an overlay whose only key is `plugins` (see
+[configuration.md](configuration.md#opencode-2-plugin-overlay)).
+
+Each reporter names its major in every state snapshot. Confirmed idle requires
+a known major; a second reporter that reports a different major leaves the
+state unknown.
 
 Hibernation requires a confirmed idle session with saved history: at least one
-user message and one completed assistant message. A snapshot is busy while any
-session is busy or retrying, including subagent sessions; a missing or
-uncomputable busy value is unknown and blocks hibernation. The home screen and
-other non-session routes have no session identity, so they never hibernate and
-they clear the resume target without revoking the connection.
+user message and one completed assistant message. For v1 a snapshot is busy
+while any session is busy or retrying, including subagent sessions. For v2 a
+snapshot is busy while any session appears in the active-execution map. A
+missing or uncomputable busy value is unknown and blocks hibernation. The
+home screen and other non-session routes have no session identity, so they
+never hibernate and they clear the resume target without revoking the
+connection; a wake that lands on the home screen therefore stays unknown.
+Before the first completed turn, a session has no saved history, so the adapter
+reports unknown rather than busy; hibernation is blocked either way.
+
+The default v2 launch is a TUI client of a detached background service that
+survives client exit; `--standalone` uses a private server that dies with the
+client. Pisolino keeps the launch mode it was given and never stops the shared
+server.
 
 Invocations that run unsupervised:
 
 - stdin is not a TTY;
-- `OPENCODE_TUI_CONFIG` or `OPENCODE_PURE` is already set, so the injected
-  plugin would be replaced or not loaded;
-- `--help`/`-h`, `--version`/`-v`, or `--pure` appears before `--`;
-- an option OpenCode 1.19.6 does not define appears (OpenCode exits 1 on it);
-- the first positional is a subcommand (`run`, `serve`, `auth`, `session`, and
-  the rest of OpenCode's command list).
+- `OPENCODE_TUI_CONFIG`, `OPENCODE_PURE`, or `OPENCODE_CLI_CONFIG_CONTENT` is
+  already set, so OpenCode would replace, block, or overwrite the reporter;
+- `--help`/`-h`, `--version`/`-v`, `--pure`, `--wizard`, `--completions`, or
+  `--server` appears before `--`;
+- an option neither OpenCode 1.19.6 nor OpenCode 2.4.6 defines appears;
+- the first positional is a subcommand from either table (`run`, `serve`,
+  `session`, `service`, `mini`, and the rest).
+
+Launch classification is the union of the older and newer option and
+subcommand tables. Resume replays only the options the reported major accepts;
+an option that major rejects blocks hibernation instead of producing a failed
+resume. OpenCode 2 exits 1 on an unknown flag, so a replay can never carry one.
+Replayed options keep their original token form: v1 keeps its remaining value
+and boolean options, including `--log-level` casing; v2 keeps `--standalone`,
+`--auto`, `--yolo`, `--dangerously-skip-permissions`, `--print-logs`, and
+`--log-level` with its lowercase choices only. One-shot selectors and input
+(`--continue/-c`, `--session/-s`, `--fork`, `--prompt/-p`) and the project
+positional are never replayed.
 
 Resume arguments are the confirmed project directory followed by the saved
-session: `opencode '<cwd>' '--session' 'ses_…'`. Replayed options such as
-`--model`, `--agent`, `--cors`, and `--log-level` keep their original token
-form, including `--model=a/b`. One-shot selectors and input
-(`--continue/-c`, `--session/-s`, `--fork`, `--prompt`) and the project
-positional are never replayed. OpenCode's own exit epilogue
-(`Continue  opencode -s <id>`) is left in place.
+session: `opencode '<cwd>' '--session' 'ses_…'`, plus the replayed options.
+OpenCode 2 prints the same kind of exit epilogue as v1
+(`Continue  opencode -s <id>`); both are left in place.
 
-The adapter tracks OpenCode 1.19.6. An option added upstream that this adapter
-does not know makes the launch unsupervised until the adapter is updated.
+The adapter tracks the OpenCode 1 and 2 shapes above and does not probe the
+installed version; see [limitations.md](limitations.md#opencode) for the
+unknown-option rule.
 
 ## Claude adapter
 
