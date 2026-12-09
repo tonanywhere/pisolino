@@ -1,7 +1,7 @@
 use crate::Result;
 use std::{ffi::OsString, io::Read};
 
-const VALUE_OPTIONS: &[&str] = &[
+const V1_VALUE_OPTIONS: &[&str] = &[
     "--model",
     "-m",
     "--session",
@@ -16,7 +16,9 @@ const VALUE_OPTIONS: &[&str] = &[
     "--replay-limit",
 ];
 
-const BOOLEAN_OPTIONS: &[&str] = &[
+const V2_VALUE_OPTIONS: &[&str] = &["--session", "-s", "--prompt", "-p", "--log-level"];
+
+const V1_BOOLEAN_OPTIONS: &[&str] = &[
     "--continue",
     "-c",
     "--fork",
@@ -37,8 +39,22 @@ const BOOLEAN_OPTIONS: &[&str] = &[
     "-v",
 ];
 
+const V2_BOOLEAN_OPTIONS: &[&str] = &[
+    "--continue",
+    "-c",
+    "--auto",
+    "--yolo",
+    "--dangerously-skip-permissions",
+    "--standalone",
+    "--print-logs",
+];
+
+const VALUE_OPTIONS: &[&[&str]] = &[V1_VALUE_OPTIONS, V2_VALUE_OPTIONS];
+const BOOLEAN_OPTIONS: &[&[&str]] = &[V1_BOOLEAN_OPTIONS, V2_BOOLEAN_OPTIONS];
+
 const SUBCOMMANDS: &[&str] = &[
     "acp",
+    "api",
     "mcp",
     "attach",
     "run",
@@ -47,13 +63,20 @@ const SUBCOMMANDS: &[&str] = &[
     "console",
     "providers",
     "auth",
+    "login",
     "agent",
     "upgrade",
+    "update",
     "uninstall",
     "serve",
     "web",
     "models",
+    "mini",
     "stats",
+    "service",
+    "reload",
+    "machine",
+    "pair",
     "export",
     "import",
     "github",
@@ -65,9 +88,30 @@ const SUBCOMMANDS: &[&str] = &[
     "completion",
 ];
 
-const ONE_SHOT_OPTIONS: &[&str] = &["--continue", "-c", "--session", "-s", "--fork", "--prompt"];
+const ONE_SHOT_OPTIONS: &[&str] = &[
+    "--continue",
+    "-c",
+    "--session",
+    "-s",
+    "--fork",
+    "--prompt",
+    "-p",
+];
 
-const UNSUPERVISED_OPTIONS: &[&str] = &["--help", "-h", "--version", "-v", "--pure"];
+const UNSUPERVISED_OPTIONS: &[&str] = &[
+    "--help",
+    "-h",
+    "--version",
+    "-v",
+    "--pure",
+    "--wizard",
+    "--completions",
+    "--server",
+];
+
+const V2_LOG_LEVELS: &[&str] = &[
+    "all", "trace", "debug", "info", "warn", "warning", "error", "fatal", "none",
+];
 
 fn long_option_name(value: &str) -> &str {
     if value.starts_with("--") {
@@ -85,12 +129,58 @@ fn in_table(table: &[&str], value: &str) -> bool {
     table.contains(&value)
 }
 
+fn in_group(tables: &[&[&str]], value: &str) -> bool {
+    tables.iter().any(|table| in_table(table, value))
+}
+
+fn replay_tables(major: u64) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    match major {
+        1 => Some((V1_VALUE_OPTIONS, V1_BOOLEAN_OPTIONS)),
+        2 => Some((V2_VALUE_OPTIONS, V2_BOOLEAN_OPTIONS)),
+        _ => None,
+    }
+}
+
+fn v2_log_level(raw: &str, next: Option<&OsString>, consumed: bool) -> bool {
+    let value = match raw.split_once('=') {
+        Some((_, value)) => Some(value),
+        None if consumed => next.and_then(|token| token.to_str()),
+        None => None,
+    };
+    value.is_some_and(|value| in_table(V2_LOG_LEVELS, value))
+}
+
+pub(super) fn replay_supported(options: &[OsString], major: u64) -> bool {
+    let Some((values, booleans)) = replay_tables(major) else {
+        return false;
+    };
+    let mut index = 0;
+    while index < options.len() {
+        let Some(text) = options[index].to_str() else {
+            return false;
+        };
+        let name = long_option_name(text);
+        if !in_table(values, name) && !in_table(booleans, name) {
+            return false;
+        }
+        let consumed = consumes_value(name, text, options.get(index + 1));
+        if major == 2
+            && name == "--log-level"
+            && !v2_log_level(text, options.get(index + 1), consumed)
+        {
+            return false;
+        }
+        index += if consumed { 2 } else { 1 };
+    }
+    true
+}
+
 fn consumes_value(name: &str, raw: &str, next: Option<&OsString>) -> bool {
-    if in_table(VALUE_OPTIONS, name) {
+    if in_group(VALUE_OPTIONS, name) {
         return !has_inline_value(raw)
             && next.is_some_and(|token| !token.to_string_lossy().starts_with('-'));
     }
-    in_table(BOOLEAN_OPTIONS, name)
+    in_group(BOOLEAN_OPTIONS, name)
         && !has_inline_value(raw)
         && next.is_some_and(|token| matches!(token.to_str(), Some("true") | Some("false")))
 }
@@ -115,7 +205,7 @@ fn unsupervised(args: &[OsString], stdin_is_tty: bool, reporter_blocked: bool) -
             return true;
         }
         if value.starts_with('-') {
-            if !in_table(VALUE_OPTIONS, name) && !in_table(BOOLEAN_OPTIONS, name) {
+            if !in_group(VALUE_OPTIONS, name) && !in_group(BOOLEAN_OPTIONS, name) {
                 return true;
             }
             index += if consumes_value(name, value, args.get(index + 1)) {

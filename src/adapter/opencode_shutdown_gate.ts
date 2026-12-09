@@ -1,5 +1,6 @@
 export type Snapshot = {
 	version: 1;
+	major: 1 | 2;
 	type: "snapshot";
 	seq: number;
 	auth: string;

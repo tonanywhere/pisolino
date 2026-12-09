@@ -7,6 +7,7 @@ pub(super) const OPENCODE_PROTOCOL_VERSION: u64 = 1;
 #[derive(Debug)]
 pub(crate) struct OpencodeRecord {
     pub(super) version: Option<u64>,
+    pub(super) major: Option<u64>,
     pub(super) record_type: Option<String>,
     pub(super) request_id: Option<String>,
     pub(super) seq: Option<u64>,
@@ -47,6 +48,7 @@ impl OpencodeRecord {
         };
         Ok(Self {
             version: count("version")?,
+            major: count("major")?,
             record_type: string("type")?,
             request_id: string("request_id")?,
             seq: count("seq")?,

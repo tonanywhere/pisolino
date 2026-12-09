@@ -234,6 +234,7 @@ async function tui(api: TuiApi): Promise<void> {
 		if (closed) return;
 		const record: Snapshot = {
 			version: 1,
+			major: 1,
 			type: "snapshot",
 			seq: ++nextSeq,
 			auth: token,
@@ -303,6 +304,8 @@ async function tui(api: TuiApi): Promise<void> {
 				observeAgain = false;
 				await observeDisplayedSession();
 			} while (observeAgain && !closed);
+		} catch {
+			return;
 		} finally {
 			observing = false;
 		}

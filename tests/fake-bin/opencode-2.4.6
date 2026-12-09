@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import sys
+import termios
+import time
+import tty
+
+
+SOCKET = os.environ['PISOLINO_OPENCODE_SOCKET']
+AUTH = os.environ['PISOLINO_OPENCODE_AUTH']
+SNAPSHOT_CWD = os.environ.get('FAKE_OPENCODE_CWD', os.getcwd())
+RECORD_ARGS = os.environ.get('FAKE_OPENCODE_RECORD_ARGS')
+SESSION_ID = os.environ.get('FAKE_OPENCODE_SESSION', 'ses_fakeopencode')
+ON_HOME = os.environ.get('FAKE_OPENCODE_FORGET_SESSION') == '1'
+
+LOG_LEVELS = {'all', 'trace', 'debug', 'info', 'warn', 'warning', 'error', 'fatal', 'none'}
+COMPLETION_SHELLS = {'bash', 'zsh', 'fish', 'powershell', 'sh', 'pwsh'}
+VALUE_FLAGS = {'--session': 'session', '-s': 'session', '--prompt': 'prompt', '-p': 'prompt',
+               '--log-level': 'log_level', '--server': 'server', '--completions': 'completions'}
+BOOLEAN_FLAGS = {'--standalone', '--auto', '--continue', '-c', '--yolo',
+                 '--dangerously-skip-permissions', '--wizard', '--print-logs'}
+
+
+def reject(message):
+    sys.stderr.write(f'{message}\n')
+    sys.exit(1)
+
+
+def parse_args(argv):
+    options = {}
+    positionals = []
+    index = 0
+    while index < len(argv):
+        value = argv[index]
+        if value == '--':
+            positionals.extend(argv[index + 1:])
+            break
+        if value.startswith('--') and '=' in value:
+            name, inline = value.split('=', 1)
+            if name in VALUE_FLAGS:
+                options[VALUE_FLAGS[name]] = inline
+                index += 1
+                continue
+            if name in BOOLEAN_FLAGS:
+                index += 1
+                continue
+            reject(f'Unrecognized flag: {name} in command opencode')
+        if value in VALUE_FLAGS:
+            if index + 1 >= len(argv):
+                reject(f'Missing value for flag {value}')
+            options[VALUE_FLAGS[value]] = argv[index + 1]
+            index += 2
+            continue
+        if value in BOOLEAN_FLAGS:
+            if index + 1 < len(argv) and argv[index + 1] in ('true', 'false'):
+                index += 2
+            else:
+                index += 1
+            continue
+        if value in ('--help', '-h'):
+            print('USAGE\n  opencode <subcommand> [flags] [<directory>]')
+            sys.exit(0)
+        if value in ('--version', '-v'):
+            print('opencode v2.4.6')
+            sys.exit(0)
+        if value.startswith('-'):
+            reject(f'Unrecognized flag: {value} in command opencode')
+        positionals.append(value)
+        index += 1
+    if len(positionals) > 1:
+        reject(f'Unexpected positional argument: "{positionals[1]}"')
+    log_level = options.get('log_level')
+    if log_level is not None and log_level not in LOG_LEVELS:
+        reject(f'Invalid value for flag --log-level: "{log_level}"')
+    session = options.get('session')
+    if session is not None and not session.startswith('ses'):
+        reject(f'Invalid value for flag --session: "{session}"')
+    completions = options.get('completions')
+    if completions is not None and completions not in COMPLETION_SHELLS:
+        reject(f'Invalid value for flag --completions: "{completions}"')
+    return options
+
+
+def reporter_directory():
+    content = os.environ.get('OPENCODE_CLI_CONFIG_CONTENT')
+    if not content:
+        sys.stderr.write('fake opencode 2 requires OPENCODE_CLI_CONFIG_CONTENT\n')
+        sys.exit(2)
+    try:
+        config = json.loads(content)
+        plugins = config['plugins']
+    except (ValueError, KeyError, TypeError):
+        sys.stderr.write('fake opencode 2 requires a plugins array\n')
+        sys.exit(2)
+    if not plugins:
+        sys.stderr.write('fake opencode 2 requires the injected reporter\n')
+        sys.exit(2)
+    entry = plugins[-1]
+    package = entry['package'] if isinstance(entry, dict) else entry
+    directory = Path(package)
+    if not (directory / 'tui.ts').is_file():
+        sys.stderr.write(f'fake opencode 2 reporter is missing: {directory}\n')
+        sys.exit(2)
+    return directory
+
+
+def send(stream, record):
+    stream.sendall((json.dumps(record, separators=(',', ':')) + '\n').encode())
+
+
+def snapshot(stream, seq, session_id, saved, busy):
+    send(stream, {
+        'version': 1,
+        'major': 2,
+        'type': 'snapshot',
+        'seq': seq,
+        'auth': AUTH,
+        'session_id': session_id,
+        'cwd': SNAPSHOT_CWD,
+        'saved_history': saved,
+        'busy': busy,
+    })
+
+
+options = parse_args(sys.argv[1:])
+reporter_directory()
+if RECORD_ARGS:
+    with open(RECORD_ARGS, 'a', encoding='utf-8') as record:
+        record.write(json.dumps(sys.argv[1:]) + '\n')
+
+requested = options.get('session')
+saved = os.environ.get('FAKE_OPENCODE_SAVED_HISTORY', '1') != '0'
+on_home = requested is not None and (ON_HOME or requested != SESSION_ID)
+
+stream = socket.socket(socket.AF_UNIX)
+stream.connect(SOCKET)
+stream.setblocking(False)
+saved_attrs = termios.tcgetattr(0)
+tty.setraw(0)
+os.write(1, b'OPENCODE_READY home\r\n' if on_home else b'OPENCODE_READY fake-opencode-session\r\n')
+seq = 1
+if on_home:
+    snapshot(stream, seq, None, False, None)
+else:
+    snapshot(stream, seq, SESSION_ID, saved, False)
+    if os.environ.get('FAKE_OPENCODE_SWITCH_IDENTITY') == '1':
+        seq += 1
+        snapshot(stream, seq, f'{SESSION_ID}-switched', saved, False)
+
+buffer = b''
+draft = b''
+accept_release = os.environ.get('FAKE_OPENCODE_ACCEPT_GATE')
+if requested is not None and not on_home:
+    time.sleep(0.2)
+    termios.tcsetattr(0, termios.TCSANOW, saved_attrs)
+    stream.close()
+    sys.exit(0)
+
+try:
+    while True:
+        readable, _, _ = select.select([stream, 0], [], [], 0.05)
+        if stream in readable:
+            data = stream.recv(65536)
+            if not data:
+                break
+            buffer += data
+            while b'\n' in buffer:
+                line, buffer = buffer.split(b'\n', 1)
+                if not line:
+                    continue
+                request = json.loads(line)
+                if request.get('type') == 'prepare_shutdown':
+                    send(stream, {**request, 'type': 'ready'})
+                elif request.get('type') == 'commit_shutdown':
+                    if draft:
+                        os.write(1, b'OPENCODE_DRAFT_SEEN\r\n')
+                    if accept_release:
+                        os.write(1, b'OPENCODE_COMMITTING\r\n')
+                        while not Path(accept_release).exists():
+                            time.sleep(0.001)
+                    send(stream, {**request, 'type': 'accepted'})
+                    time.sleep(0.25)
+                    os.write(1, b'OPENCODE_ACCEPTED\r\n')
+                    time.sleep(0.6)
+                    sys.exit(0)
+                elif request.get('type') == 'cancel_shutdown':
+                    seq += 1
+                    snapshot(stream, seq, None if on_home else SESSION_ID, False if on_home else saved, None if on_home else False)
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if b'Q' in data or b'\x03' in data:
+                os.write(1, b'OPENCODE_QUIT\r\n')
+                stream.close()
+                os.write(1, b'OPENCODE_SOCKET_CLOSED\r\n')
+                break
+            if not data:
+                break
+            draft += data
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, saved_attrs)
+    stream.close()
+sys.exit(0)

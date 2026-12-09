@@ -6,6 +6,7 @@ use super::{Agent, AgentDriver, AgentSpec, ManagedLaunch};
 use crate::Result;
 use std::{ffi::OsString, os::unix::net::UnixListener};
 
+mod cli_config;
 mod launch;
 mod protocol;
 mod runtime;
@@ -19,19 +20,24 @@ pub const SPEC: AgentSpec = AgentSpec {
 };
 
 pub fn agent(args: &[OsString], stdin_is_tty: bool) -> Result<Agent> {
-    agent_with(args, stdin_is_tty, |name| std::env::var_os(name).is_some())
+    agent_with(NAME, args, stdin_is_tty, |name| {
+        std::env::var_os(name).is_some()
+    })
 }
 
-fn agent_with(
+pub(super) fn agent_with(
+    program: &'static str,
     args: &[OsString],
     stdin_is_tty: bool,
     is_set: impl Fn(&str) -> bool,
 ) -> Result<Agent> {
-    let reporter_blocked = is_set("OPENCODE_TUI_CONFIG") || is_set("OPENCODE_PURE");
-    let driver = Driver::new(args, stdin_is_tty, reporter_blocked)?;
+    let reporter_blocked = is_set("OPENCODE_TUI_CONFIG")
+        || is_set("OPENCODE_PURE")
+        || is_set("OPENCODE_CLI_CONFIG_CONTENT");
+    let driver = Driver::new(program, args, stdin_is_tty, reporter_blocked)?;
     Ok(if driver.launch.unsupervised {
         Agent::Unsupervised {
-            program: NAME,
+            program,
             args: args.to_vec(),
             exec: true,
         }
@@ -41,12 +47,19 @@ fn agent_with(
 }
 
 pub struct Driver {
+    program: &'static str,
     launch: Launch,
 }
 
 impl Driver {
-    pub fn new(args: &[OsString], stdin_is_tty: bool, reporter_blocked: bool) -> Result<Self> {
+    pub fn new(
+        program: &'static str,
+        args: &[OsString],
+        stdin_is_tty: bool,
+        reporter_blocked: bool,
+    ) -> Result<Self> {
         Ok(Self {
+            program,
             launch: Launch::parse(args, stdin_is_tty, reporter_blocked)?,
         })
     }
@@ -54,11 +67,11 @@ impl Driver {
 
 impl AgentDriver for Driver {
     fn program(&self) -> &'static str {
-        NAME
+        self.program
     }
 
     fn label(&self) -> &'static str {
-        "opencode"
+        self.program
     }
 
     fn initial_args(&mut self) -> Vec<OsString> {
@@ -68,7 +81,7 @@ impl AgentDriver for Driver {
     fn resume_hint(&self, args: &[OsString]) -> String {
         format!(
             "Resume this session with\n{}",
-            crate::supervisor::resume_command(NAME, args)
+            crate::supervisor::resume_command(self.program, args)
         )
     }
 
@@ -98,6 +111,13 @@ impl AgentDriver for Driver {
             .ok_or("opencode plugin path is not valid UTF-8")?;
         let tui_config = serde_json::json!({ "plugin": [reporter] });
         std::fs::write(&tui_config_path, serde_json::to_vec(&tui_config)?)?;
+        let v2_reporter_directory = reporter_directory.path().join("v2");
+        std::fs::create_dir(&v2_reporter_directory)?;
+        std::fs::write(
+            v2_reporter_directory.join("tui.ts"),
+            include_str!("opencode_plugin_v2/tui.ts"),
+        )?;
+        let cli_config = serde_json::to_string(&cli_config::overlay(&v2_reporter_directory)?)?;
         let token = launch_token()?;
         let env = vec![
             (
@@ -109,6 +129,7 @@ impl AgentDriver for Driver {
                 "OPENCODE_TUI_CONFIG".into(),
                 tui_config_path.into_os_string(),
             ),
+            ("OPENCODE_CLI_CONFIG_CONTENT".into(), cli_config.into()),
         ];
         let runtime = OpencodeRuntime::new(
             socket_directory,

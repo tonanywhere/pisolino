@@ -8,6 +8,7 @@ fn snapshot(
 ) -> OpencodeRecord {
     OpencodeRecord {
         version: Some(1),
+        major: Some(1),
         record_type: Some("snapshot".into()),
         request_id: None,
         seq: Some(seq),
@@ -61,6 +62,207 @@ fn a_busy_snapshot_clears_the_target() {
     assert!(state.resume_target().is_none());
     assert!(!state.shutdown_eligible());
     assert_eq!(state.snapshot_seq(), Some(2));
+}
+
+#[test]
+fn idle_without_major_is_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = None;
+    state.observe(record);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+}
+
+#[test]
+fn second_reporter_with_other_major_is_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+
+    let mut other = snapshot(2, Some("session"), Some(true), Some(false));
+    other.major = Some(2);
+    state.observe(other);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+
+    state.observe(snapshot(3, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+
+    state.observe(snapshot(4, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+}
+
+#[test]
+fn wake_on_home_route_is_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    let mut confirmed = snapshot(1, Some("session"), Some(true), Some(false));
+    confirmed.major = Some(2);
+    state.observe(confirmed);
+    assert_eq!(state.state(), AgentState::Idle);
+    assert!(state.resume_target().is_some());
+
+    let mut home = snapshot(2, None, Some(false), None);
+    home.major = Some(2);
+    state.observe(home);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+}
+
+#[test]
+fn major_conflict_recovers_after_disconnect() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+    assert_eq!(state.major(), Some(1));
+
+    let mut other = snapshot(2, Some("session"), Some(true), Some(false));
+    other.major = Some(2);
+    state.observe(other);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert_eq!(state.major(), None);
+
+    state.disconnect();
+    let mut recovered = snapshot(1, Some("session"), Some(true), Some(false));
+    recovered.major = Some(2);
+    state.observe(recovered);
+    assert_eq!(state.state(), AgentState::Idle);
+    assert_eq!(state.major(), Some(2));
+    assert_eq!(
+        state
+            .resume_target()
+            .map(|target| target.session_id.as_str()),
+        Some("session")
+    );
+}
+
+#[test]
+fn unknown_major_after_idle_is_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+
+    let mut record = snapshot(2, Some("session"), Some(true), Some(false));
+    record.major = Some(3);
+    state.observe(record);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+    assert_eq!(state.snapshot_seq(), Some(2));
+    assert_eq!(state.major(), Some(1));
+}
+
+#[test]
+fn a_first_unknown_major_is_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = Some(3);
+    state.observe(record);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+    assert_eq!(state.major(), None);
+}
+
+#[test]
+fn busy_during_a_major_conflict_stays_unknown() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    let mut conflict = snapshot(2, Some("session"), Some(true), Some(false));
+    conflict.major = Some(2);
+    state.observe(conflict);
+    assert_eq!(state.state(), AgentState::Unknown);
+
+    let mut busy = snapshot(3, Some("session"), Some(true), Some(true));
+    busy.major = Some(1);
+    state.observe(busy);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+
+    let mut busy = snapshot(4, Some("session"), Some(true), Some(true));
+    busy.major = Some(1);
+    state.observe(busy);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert!(!state.shutdown_eligible());
+}
+
+#[test]
+fn empty_expected_token_revokes() {
+    let mut state = OpencodeState::new(String::new());
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.token = Some(String::new());
+    state.observe(record);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert_eq!(state.snapshot_seq(), None);
+}
+
+#[test]
+fn bad_seq_ends_a_major_conflict() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+
+    let mut conflict = snapshot(2, Some("session"), Some(true), Some(false));
+    conflict.major = Some(2);
+    state.observe(conflict);
+    assert_eq!(state.state(), AgentState::Unknown);
+
+    let mut bad = snapshot(3, Some("session"), Some(true), Some(false));
+    bad.seq = None;
+    state.observe(bad);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert_eq!(state.snapshot_seq(), None);
+
+    let mut recovered = snapshot(1, Some("session"), Some(true), Some(false));
+    recovered.major = Some(2);
+    state.observe(recovered);
+    assert_eq!(state.state(), AgentState::Idle);
+    assert_eq!(state.major(), Some(2));
+}
+
+#[test]
+fn missing_cwd_revokes() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+
+    let mut record = snapshot(2, Some("session"), Some(true), Some(false));
+    record.cwd = None;
+    state.observe(record);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+    assert_eq!(state.snapshot_seq(), None);
+}
+
+#[test]
+fn cwd_only_identity_change_requires_confirmation() {
+    let mut state = OpencodeState::new("secret".into());
+    state.observe(snapshot(1, Some("session"), Some(true), Some(false)));
+    assert_eq!(state.state(), AgentState::Idle);
+
+    let mut moved = snapshot(2, Some("session"), Some(true), Some(false));
+    moved.cwd = Some("/tmp/other".into());
+    state.observe(moved);
+    assert_eq!(state.state(), AgentState::Unknown);
+    assert!(state.resume_target().is_none());
+
+    let mut confirmed = snapshot(3, Some("session"), Some(true), Some(false));
+    confirmed.cwd = Some("/tmp/other".into());
+    state.observe(confirmed);
+    assert_eq!(state.state(), AgentState::Idle);
+    assert_eq!(
+        state.resume_target().map(|target| target.cwd.as_path()),
+        Some(std::path::Path::new("/tmp/other"))
+    );
 }
 
 #[test]

@@ -599,12 +599,14 @@ class LifecycleTests(unittest.TestCase):
                     'TMPDIR': str(root),
                     **fixtures.launch_env(root / 'fixtures')}
         settings = {'PISOLINO_DEBUG', 'PISOLINO_MINUTES', 'PISOLINO_SHELLSAVER',
-                    'PISOLINO_SHELLSAVER_ROOT'}
+                    'PISOLINO_SHELLSAVER_ROOT', 'OPENCODE_TUI_CONFIG', 'OPENCODE_PURE',
+                    'OPENCODE_CLI_CONFIG_CONTENT', 'OPENCODE_CONFIG_DIR'}
         for key in [key for key in self.env
                     if (key.startswith(('FAKE_CLAUDE_', 'FAKE_CODEX_', 'FAKE_OMP_', 'FAKE_OPENCODE_'))
                         and key != 'FAKE_CLAUDE_DIR')
                     or key in settings]:
             self.env.pop(key)
+        self.env['XDG_CONFIG_HOME'] = str(root / 'xdg')
         self.sessions = []
 
     def session(self, **kwargs):
@@ -612,6 +614,11 @@ class LifecycleTests(unittest.TestCase):
         self.sessions.append(session)
         session.wait(b'READY fixture-session')
         return session
+
+    def pin_opencode(self, shape):
+        self.env.update(fixtures.launch_env(
+            Path(self.directory.name) / f'fixtures-opencode-{shape}',
+            shapes={'opencode': shape}))
 
     def cmatrix_saver(self, mode):
         directory = Path(self.directory.name) / f'cmatrix-{mode}'
@@ -977,6 +984,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Resume this session with', session.output)
 
     def test_opencode_clean_exit_prints_one_exact_resume_hint_without_prompt(self):
+        self.pin_opencode('1.19.6')
         record = Path(self.directory.name) / 'opencode-argv.json'
         self.env.update({
             'FAKE_OPENCODE_CWD': "/tmp/opencode cwd/it's",
@@ -1005,6 +1013,7 @@ class LifecycleTests(unittest.TestCase):
         self.assert_screen(session, self._testMethodName)
 
     def test_opencode_hibernated_ctrl_c_replaces_idle_screen_with_resume_hint(self):
+        self.pin_opencode('1.19.6')
         self.env['FAKE_OPENCODE_CWD'] = "/tmp/opencode cwd/it's"
         session = TerminalSession(self.env, minutes='.01', agent='opencode')
         self.sessions.append(session)
@@ -1016,6 +1025,7 @@ class LifecycleTests(unittest.TestCase):
         self.assert_screen(session, self._testMethodName)
 
     def test_opencode_without_saved_history_does_not_print_resume_hint(self):
+        self.pin_opencode('1.19.6')
         self.env['FAKE_OPENCODE_SAVED_HISTORY'] = '0'
         session = TerminalSession(self.env, minutes='0', agent='opencode')
         self.sessions.append(session)
@@ -1025,6 +1035,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Resume this session with', session.output)
 
     def test_opencode_unconfirmed_identity_does_not_print_stale_resume_hint(self):
+        self.pin_opencode('1.19.6')
         self.env['FAKE_OPENCODE_SWITCH_IDENTITY'] = '1'
         session = TerminalSession(self.env, minutes='0', agent='opencode')
         self.sessions.append(session)
@@ -1034,6 +1045,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn(b'Resume this session with', session.output)
 
     def test_opencode_idle_hibernates_and_wakes_exact_session(self):
+        self.pin_opencode('1.19.6')
         record = Path(self.directory.name) / 'opencode-wake-argv.json'
         self.env.update({
             'FAKE_OPENCODE_CWD': "/tmp/opencode cwd/it's",
@@ -1043,7 +1055,7 @@ class LifecycleTests(unittest.TestCase):
             self.env,
             minutes='.01',
             agent='opencode',
-            agent_args=('--prompt', 'secret prompt'),
+            agent_args=('--prompt', 'secret prompt', '--log-level', 'debug'),
         )
         self.sessions.append(session)
         session.wait(b'OPENCODE_READY fake-opencode-session')
@@ -1057,10 +1069,106 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(
             recorded,
             [
-                ['--prompt', 'secret prompt'],
-                ['/tmp/opencode cwd/it\'s', '--session', 'ses_fakeopencode'],
+                ['--prompt', 'secret prompt', '--log-level', 'debug'],
+                [
+                    '/tmp/opencode cwd/it\'s',
+                    '--session',
+                    'ses_fakeopencode',
+                    '--log-level',
+                    'debug',
+                ],
             ],
         )
+
+    def test_opencode_v2_hibernates_and_wakes_same_session(self):
+        self.pin_opencode('2.4.6')
+        record = Path(self.directory.name) / 'opencode2-wake-argv.json'
+        self.env.update({
+            'FAKE_OPENCODE_CWD': "/tmp/opencode cwd/it's",
+            'FAKE_OPENCODE_RECORD_ARGS': str(record),
+        })
+        session = TerminalSession(
+            self.env,
+            minutes='.01',
+            agent='opencode',
+            agent_args=('--prompt', 'secret prompt', '--log-level', 'debug'),
+        )
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.wait(b'opencode client closed')
+        self.assertEqual(bytes(session.output).count(b'OPENCODE_READY fake-opencode-session'), 1)
+        session.send(b'x')
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        self.assertEqual(bytes(session.output).count(b'OPENCODE_READY fake-opencode-session'), 2)
+        session.finish()
+        recorded = [json.loads(line) for line in record.read_text().splitlines() if line]
+        self.assertEqual(
+            recorded,
+            [
+                ['--prompt', 'secret prompt', '--log-level', 'debug'],
+                [
+                    '/tmp/opencode cwd/it\'s',
+                    '--session',
+                    'ses_fakeopencode',
+                    '--log-level',
+                    'debug',
+                ],
+            ],
+        )
+        self.assert_screen(session, self._testMethodName)
+
+    def test_opencode_v2_wake_on_home_does_not_hibernate(self):
+        self.pin_opencode('2.4.6')
+        self.env['FAKE_OPENCODE_FORGET_SESSION'] = '1'
+        session = TerminalSession(self.env, minutes='.01', agent='opencode')
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.wait(b'opencode client closed')
+        session.send(b'x')
+        session.wait(b'OPENCODE_READY home')
+        time.sleep(2.5)
+        while session.read(.05):
+            pass
+        self.assertEqual(bytes(session.output).count(b'opencode client closed'), 1)
+        session.send(b'Q')
+        session.finish()
+        self.assert_screen(session, self._testMethodName)
+
+    def test_opencode_v2_shutdown_with_draft_restores_terminal(self):
+        self.pin_opencode('2.4.6')
+        self.env['FAKE_OPENCODE_CWD'] = "/tmp/opencode cwd/it's"
+        session = TerminalSession(self.env, minutes='.01', agent='opencode')
+        self.sessions.append(session)
+        session.wait(b'OPENCODE_READY fake-opencode-session')
+        session.send(b'draft text not sent')
+        session.wait(b'OPENCODE_DRAFT_SEEN')
+        session.wait(b'opencode client closed')
+        session.send(b'\x03')
+        session.finish()
+        self.assertEqual(bytes(session.output).count(b'Resume this session with'), 1)
+        self.assert_screen(session, self._testMethodName)
+
+    def test_opencode_v2_rejected_flag_is_not_replayed(self):
+        self.pin_opencode('2.4.6')
+        session = TerminalSession(
+            self.env,
+            minutes='0',
+            agent='opencode',
+            agent_args=('--log-level', 'DEBUG'),
+        )
+        self.sessions.append(session)
+        deadline = time.monotonic() + 8
+        while session.process.poll() is None and time.monotonic() < deadline:
+            session.read()
+        session.process.wait(timeout=8)
+        while session.read(0):
+            pass
+        output = bytes(session.output)
+        self.assertNotEqual(session.process.returncode, 0)
+        self.assertEqual(output.count(b'Invalid value for flag --log-level'), 1)
+        self.assertNotIn(b'Resume this session with', output)
+        self.assertEqual(termios.tcgetattr(session.slave), session.saved)
+        self.assert_screen(session, self._testMethodName)
 
     def test_omp_exit_drain_reply_reaches_client_and_idle_screen_wakes_exact_session(self):
         session = TerminalSession(self.env, minutes='.01', agent='omp')

@@ -11,6 +11,8 @@ pub(super) struct OpencodeIdentity {
 pub(crate) struct OpencodeState {
     expected_token: String,
     last_seq: Option<u64>,
+    major: Option<u64>,
+    major_conflict: bool,
     identity: Option<OpencodeIdentity>,
     identity_key: Option<String>,
     target: Option<ResumeTarget>,
@@ -24,6 +26,8 @@ impl OpencodeState {
         Self {
             expected_token,
             last_seq: None,
+            major: None,
+            major_conflict: false,
             identity: None,
             identity_key: None,
             target: None,
@@ -42,6 +46,8 @@ impl OpencodeState {
         self.clear_state();
         self.connected = false;
         self.last_seq = None;
+        self.major = None;
+        self.major_conflict = false;
         self.identity = None;
         self.identity_key = None;
         self.identity_needs_confirmation = false;
@@ -70,6 +76,19 @@ impl OpencodeState {
         }
         self.last_seq = Some(seq);
         self.connected = true;
+        let Some(major @ (1 | 2)) = record.major else {
+            self.clear_state();
+            return true;
+        };
+        if self.major_conflict || self.major.is_some_and(|previous| previous != major) {
+            self.major_conflict = true;
+            self.clear_state();
+            self.identity = None;
+            self.identity_key = None;
+            self.identity_needs_confirmation = false;
+            return true;
+        }
+        self.major = Some(major);
         let Some(session_id) = record.session_id else {
             self.identity = None;
             self.identity_key = None;
@@ -123,6 +142,13 @@ impl OpencodeState {
 
     pub(super) fn snapshot_seq(&self) -> Option<u64> {
         self.last_seq
+    }
+
+    pub(super) fn major(&self) -> Option<u64> {
+        if self.major_conflict {
+            return None;
+        }
+        self.major
     }
 
     pub(super) fn resume_target_id(&self) -> Option<&str> {

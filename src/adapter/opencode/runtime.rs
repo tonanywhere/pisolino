@@ -1,4 +1,5 @@
 use super::{
+    launch::replay_supported,
     protocol::{OpencodeDecoder, OpencodeRecord, MAX_RECORD_BYTES, OPENCODE_PROTOCOL_VERSION},
     state::OpencodeState,
 };
@@ -127,6 +128,12 @@ impl OpencodeRuntime {
             ),
             peer,
         )
+    }
+
+    fn replay_is_supported(&self) -> bool {
+        self.state
+            .major()
+            .is_some_and(|major| replay_supported(&self.replayed_options, major))
     }
 
     fn lose_connection(&mut self) {
@@ -437,7 +444,7 @@ impl AgentRuntime for OpencodeRuntime {
     }
 
     fn request_shutdown(&mut self) -> Result<bool> {
-        if !self.state.shutdown_eligible() {
+        if !self.state.shutdown_eligible() || !self.replay_is_supported() {
             return Ok(false);
         }
         let target = self
@@ -524,6 +531,9 @@ impl AgentRuntime for OpencodeRuntime {
     }
 
     fn state(&self) -> AgentState {
+        if self.state.state() == AgentState::Idle && !self.replay_is_supported() {
+            return AgentState::Unknown;
+        }
         self.state.state()
     }
 
@@ -536,6 +546,9 @@ impl AgentRuntime for OpencodeRuntime {
             .state
             .resume_target()
             .ok_or("no exact opencode resume target is available")?;
+        if !self.replay_is_supported() {
+            return Err("opencode resume would replay an option the client does not accept".into());
+        }
         let mut args = vec![
             target.cwd.clone().into_os_string(),
             "--session".into(),
@@ -547,8 +560,10 @@ impl AgentRuntime for OpencodeRuntime {
 
     fn diagnostics(&self) -> String {
         format!(
-            "opencode state={:?} connected={} pending={} accepted={}",
+            "opencode state={:?} major={:?} replay={} connected={} pending={} accepted={}",
             self.state(),
+            self.state.major(),
+            self.replay_is_supported(),
             self.stream.is_some(),
             self.pending.is_some(),
             self.accepted

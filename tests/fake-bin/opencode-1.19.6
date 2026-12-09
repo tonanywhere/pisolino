@@ -37,6 +37,7 @@ def send(stream, record):
 def snapshot(stream, seq=1, session_id='ses_fakeopencode'):
     send(stream, {
         'version': 1,
+        'major': 1,
         'type': 'snapshot',
         'seq': seq,
         'auth': AUTH,

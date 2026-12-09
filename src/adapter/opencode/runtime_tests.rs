@@ -9,7 +9,7 @@ use crate::adapter::{
 use serde_json::Value;
 use std::{ffi::OsString, io::Write, os::unix::ffi::OsStringExt, time::Instant};
 
-const VALID_OBSERVATION: &[u8] = b"{\"version\":1,\"type\":\"snapshot\",\"seq\":1,\"auth\":\"secret\",\"session_id\":\"session\",\"cwd\":\"/tmp\",\"saved_history\":true,\"busy\":false}\n";
+const VALID_OBSERVATION: &[u8] = b"{\"version\":1,\"major\":1,\"type\":\"snapshot\",\"seq\":1,\"auth\":\"secret\",\"session_id\":\"session\",\"cwd\":\"/tmp\",\"saved_history\":true,\"busy\":false}\n";
 
 #[test]
 fn a_valid_record_after_fail_closed_cannot_restore_state() {
@@ -116,6 +116,81 @@ fn resume_args_put_cwd_then_session_then_replayed_options() {
         runtime.resume_args().unwrap(),
         args(&["/tmp/p", "--session", "ses_1", "--model", "a/b"])
     );
+}
+
+#[test]
+fn v2_rejected_replay_option_blocks_hibernation() {
+    let (mut runtime, _peer) = test_runtime();
+    runtime.replayed_options = args(&["--model", "x"]);
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = Some(2);
+    runtime.observe_test(record);
+    assert_eq!(runtime.state(), AgentState::Unknown);
+    assert!(!runtime.request_shutdown().unwrap());
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
+    assert!(runtime.resume_args().is_err());
+}
+
+#[test]
+fn v2_log_level_uppercase_blocks_hibernation() {
+    let launch = Launch::parse(&args(&["--log-level", "DEBUG"]), true, false).unwrap();
+    assert_eq!(launch.replayed_options, args(&["--log-level", "DEBUG"]));
+    let (mut runtime, _peer) = test_runtime();
+    runtime.replayed_options = launch.replayed_options;
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = Some(2);
+    runtime.observe_test(record);
+    assert_eq!(runtime.state(), AgentState::Unknown);
+    assert!(!runtime.request_shutdown().unwrap());
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::NotRequested);
+    assert!(runtime.resume_args().is_err());
+}
+
+#[test]
+fn v2_replay_drops_one_shot_session() {
+    let launch = Launch::parse(&args(&["--session", "old", "--standalone"]), true, false).unwrap();
+    let (mut runtime, _peer) = test_runtime();
+    runtime.replayed_options = launch.replayed_options;
+    let mut record = snapshot(1, Some("new"), Some(true), Some(false));
+    record.major = Some(2);
+    runtime.observe_test(record);
+    assert_eq!(runtime.state(), AgentState::Idle);
+    assert!(runtime.request_shutdown().unwrap());
+    assert_eq!(runtime.shutdown_status(), ShutdownStatus::Preparing);
+    assert_eq!(
+        runtime.resume_args().unwrap(),
+        args(&["/tmp", "--session", "new", "--standalone"])
+    );
+}
+
+#[test]
+fn v1_rejects_a_v2_only_replay_option() {
+    let (mut runtime, _peer) = test_runtime();
+    runtime.replayed_options = args(&["--standalone"]);
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = Some(1);
+    runtime.observe_test(record);
+    assert_eq!(runtime.state(), AgentState::Unknown);
+    assert!(!runtime.request_shutdown().unwrap());
+    assert!(runtime.resume_args().is_err());
+}
+
+#[test]
+fn diagnostics_report_the_major_and_replay_support() {
+    let (mut runtime, _peer) = test_runtime();
+    runtime.replayed_options = args(&["--model", "x"]);
+    let mut record = snapshot(1, Some("session"), Some(true), Some(false));
+    record.major = Some(2);
+    runtime.observe_test(record);
+    let diagnostics = runtime.diagnostics();
+    assert!(diagnostics.contains("major=Some(2)"), "{diagnostics}");
+    assert!(diagnostics.contains("replay=false"), "{diagnostics}");
+
+    let (mut runtime, _peer) = test_runtime();
+    runtime.observe_test(snapshot(1, Some("session"), Some(true), Some(false)));
+    let diagnostics = runtime.diagnostics();
+    assert!(diagnostics.contains("major=Some(1)"), "{diagnostics}");
+    assert!(diagnostics.contains("replay=true"), "{diagnostics}");
 }
 
 #[test]
