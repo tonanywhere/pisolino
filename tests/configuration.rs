@@ -201,15 +201,11 @@ fn hypervisor_arguments_precede_the_option_terminator() {
         panic!("codex must be supervised");
     };
     let initial = driver.initial_args();
-    let launch = driver.launch(&initial).unwrap();
-    let terminator = launch.args.iter().position(|arg| arg == "--").unwrap();
-    let remote = launch
-        .args
-        .iter()
-        .position(|arg| arg == "--remote")
-        .unwrap();
+    let connected = codex::connected_args(&initial, std::path::Path::new("/tmp/pisolino.sock"));
+    let terminator = connected.iter().position(|arg| arg == "--").unwrap();
+    let remote = connected.iter().position(|arg| arg == "--remote").unwrap();
     assert!(remote < terminator);
-    assert_eq!(launch.args[terminator + 1], "initial prompt");
+    assert_eq!(connected[terminator + 1], "initial prompt");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 const NAME: &str = "codex";
@@ -612,16 +612,7 @@ impl AgentDriver for Driver {
             self.permissions = None;
         }
         let endpoint = Endpoint::new()?;
-        let mut connected = args.to_vec();
-        let remote = [
-            "--remote".into(),
-            format!("unix://{}", endpoint.path.display()).into(),
-        ];
-        if let Some(index) = connected.iter().position(|arg| arg == "--") {
-            connected.splice(index..index, remote);
-        } else {
-            connected.extend(remote);
-        }
+        let connected = connected_args(args, &endpoint.path);
         let runtime = CodexRuntime::new(
             endpoint,
             self.upstream.clone(),
@@ -635,6 +626,20 @@ impl AgentDriver for Driver {
             runtime: Box::new(runtime),
         })
     }
+}
+
+pub fn connected_args(args: &[OsString], socket: &Path) -> Vec<OsString> {
+    let mut connected = args.to_vec();
+    let remote = [
+        "--remote".into(),
+        format!("unix://{}", socket.display()).into(),
+    ];
+    if let Some(index) = connected.iter().position(|arg| arg == "--") {
+        connected.splice(index..index, remote);
+    } else {
+        connected.extend(remote);
+    }
+    connected
 }
 
 impl Drop for Driver {
